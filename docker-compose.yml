@@ -4,7 +4,7 @@ name: snapfix
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       SNAPFIX_DB: snapfix
