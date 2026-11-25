@@ -1,4 +1,9 @@
 version: 2
+
+# Major-version policy: SnapFix stays on .NET 10 (LTS), Node 24 (LTS) and PostgreSQL 17 until a
+# deliberate upgrade. The ignore rules below only exclude NEWER major versions; patch and minor
+# updates within the supported majors (including security fixes) are never excluded.
+# Upgrading a major is a planned change: update the code/images and these rules together.
 updates:
   - package-ecosystem: nuget
     directory: /
@@ -9,6 +14,18 @@ updates:
         patterns: ["Microsoft.*", "Npgsql*", "EFCore.*"]
       test:
         patterns: ["xunit*", "Testcontainers*", "NetArchTest*", "Microsoft.NET.Test.Sdk"]
+    ignore:
+      # .NET runtime-bound packages: their major version tracks the .NET major (11.x requires net11.0).
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "EFCore.*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /web
@@ -17,6 +34,10 @@ updates:
     groups:
       dev-tooling:
         dependency-type: development
+    ignore:
+      # Node type definitions should match the supported Node runtime major (engines: >=22.22).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -27,9 +48,23 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # .NET SDK/runtime images (Dependabot classifies these tags as SemVer, e.g. 10.0 -> 11.0).
+      - dependency-name: "dotnet/sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/aspnet"
+        update-types: ["version-update:semver-major"]
+      # Suffixed tags (24-bookworm-slim) are not classified as SemVer, so use an explicit range.
+      # Bumps to newer 24.x tags are still allowed.
+      - dependency-name: "node"
+        versions: [">= 25"]
 
   # Image tags in docker-compose.yml (e.g. postgres:17-alpine), which the docker ecosystem above does not read.
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Suffixed tag (17-alpine) is not classified as SemVer, so use an explicit range.
+      - dependency-name: "postgres"
+        versions: [">= 18"]
