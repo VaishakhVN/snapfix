@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SnapFix.Api/SnapFix.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SnapFix.IntegrationTests/SnapFix.IntegrationTests.csproj" />
+    <Project Path="tests/SnapFix.UnitTests/SnapFix.UnitTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,120 @@
+import type { components } from "./schema";
+
+export type Session = components["schemas"]["SessionResponse"];
+export type Shop = components["schemas"]["ShopResponse"];
+export type LoginRequest = components["schemas"]["LoginRequest"];
+type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
+
+/** Matches AntiforgeryValidationFilter.ProblemType on the server. */
+const ANTIFORGERY_PROBLEM_TYPE = "urn:snapfix:problem:antiforgery";
+
+/** An RFC 7807 problem returned by the API, or a transport failure mapped onto one. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly title: string;
+  readonly type: string | undefined;
+
+  constructor(status: number, title: string, type?: string) {
+    super(title);
+    this.name = "ApiError";
+    this.status = status;
+    this.title = title;
+    this.type = type;
+  }
+}
+
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+interface RequestOptions {
+  method?: Method;
+  body?: unknown;
+}
+
+let antiforgeryToken: Promise<AntiforgeryToken> | null = null;
+
+/**
+ * Forget the cached antiforgery token. Tokens are bound to the signed-in identity, so this must
+ * be called after login and logout.
+ */
+export function resetAntiforgeryToken(): void {
+  antiforgeryToken = null;
+}
+
+function getAntiforgeryToken(): Promise<AntiforgeryToken> {
+  antiforgeryToken ??= send<AntiforgeryToken>("/api/auth/antiforgery", "GET", undefined, undefined).catch(
+    (error: unknown) => {
+      antiforgeryToken = null;
+      throw error;
+    },
+  );
+  return antiforgeryToken;
+}
+
+/**
+ * Calls the SnapFix API on the current origin. Mutating requests carry the antiforgery header;
+ * if the server rejects a stale token, a fresh one is fetched and the request retried once.
+ */
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? "GET";
+  if (method === "GET") {
+    return send<T>(path, method, options.body, undefined);
+  }
+
+  try {
+    return await send<T>(path, method, options.body, await getAntiforgeryToken());
+  } catch (error) {
+    if (error instanceof ApiError && error.type === ANTIFORGERY_PROBLEM_TYPE) {
+      resetAntiforgeryToken();
+      return send<T>(path, method, options.body, await getAntiforgeryToken());
+    }
+    throw error;
+  }
+}
+
+async function send<T>(
+  path: string,
+  method: Method,
+  body: unknown,
+  antiforgery: AntiforgeryToken | undefined,
+): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (antiforgery) {
+    headers[antiforgery.headerName] = antiforgery.token;
+  }
+
+  const init: RequestInit = { method, headers, credentials: "same-origin" };
+  if (body !== undefined) {
+    init.body = JSON.stringify(body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(new URL(path, window.location.origin), init);
+  } catch {
+    throw new ApiError(0, "Could not reach SnapFix. Check your connection and try again.");
+  }
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  try {
+    const problem = (await response.json()) as { title?: unknown; type?: unknown };
+    const title = typeof problem.title === "string" ? problem.title : response.statusText;
+    const type = typeof problem.type === "string" ? problem.type : undefined;
+    return new ApiError(response.status, title || "Request failed.", type);
+  } catch {
+    return new ApiError(response.status, response.statusText || "Request failed.");
+  }
+}

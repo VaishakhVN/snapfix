@@ -1,0 +1,47 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,yml,yaml,ts,tsx,js,mjs,css,html,md,props,csproj,slnx}]
+indent_size = 2
+
+[*.cs]
+# Style
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_prefer_braces = when_multiline:suggestion
+csharp_style_var_for_built_in_types = true:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_var_elsewhere = true:suggestion
+dotnet_sort_system_directives_first = true
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_diagnostic.IDE0005.severity = warning   # unnecessary usings
+dotnet_diagnostic.IDE0161.severity = warning   # file-scoped namespaces
+
+# Analyzer tuning (each suppression is deliberate)
+# CA2007: ASP.NET Core has no SynchronizationContext; ConfigureAwait(false) is noise here.
+dotnet_diagnostic.CA2007.severity = none
+# CA1515: public types are needed for WebApplicationFactory<Program> and EF model discovery.
+dotnet_diagnostic.CA1515.severity = none
+# CA1848/CA1873: LoggerMessage source generators are worth it on hot paths; revisit when there are any.
+dotnet_diagnostic.CA1848.severity = suggestion
+dotnet_diagnostic.CA1873.severity = suggestion
+# CA1062: nullable reference types already cover argument null checks.
+dotnet_diagnostic.CA1062.severity = none
+
+[**/Migrations/*.cs]
+generated_code = true
+dotnet_diagnostic.IDE0005.severity = none
+dotnet_diagnostic.IDE0161.severity = none
+dotnet_diagnostic.CA1861.severity = none
+
+[tests/**.cs]
+# Test method names use underscores for readability.
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1001.severity = none
+dotnet_diagnostic.CA2234.severity = none

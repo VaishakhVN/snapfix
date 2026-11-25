@@ -1,0 +1,112 @@
+using SnapFix.Api.Development;
+using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Infrastructure.Web;
+using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Modules.Shops;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Don't advertise the server software ("Server: Kestrel") in every response.
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
+}
+
+var connectionString = builder.Configuration.GetConnectionString("Database");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException("Connection string 'Database' is not configured.");
+}
+
+// Persistence and tenancy. Note: no EnableRetryOnFailure, because Npgsql's retrying execution
+// strategy rejects the explicit transactions that TenantUnitOfWork relies on.
+builder.Services.AddDbContext<AppDbContext>(options => AppDbContext.Configure(options, connectionString));
+builder.Services.AddScoped<TenantContext>();
+builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
+builder.Services.AddScoped<TenantUnitOfWork>();
+builder.Services.AddSingleton(TimeProvider.System);
+
+// Web
+builder.Services.AddProblemDetails();
+// The committed OpenAPI contract must be byte-identical on every machine (see OpenApiContractTests).
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, _, _) =>
+    {
+        // The SPA calls the API on its own origin; a host-specific server URL would differ per machine.
+        document.Servers?.Clear();
+        return Task.CompletedTask;
+    });
+    options.AddOperationTransformer((operation, _, _) =>
+    {
+        // XML doc comments carry the OS's line endings; collapse them so Windows and Linux agree.
+        operation.Summary = OpenApiText.Normalize(operation.Summary);
+        operation.Description = OpenApiText.Normalize(operation.Description);
+        return Task.CompletedTask;
+    });
+});
+builder.Services.AddSnapFixRateLimiting(builder.Configuration);
+// Antiforgery refuses to issue a Secure-only cookie on a plain-HTTP request. The local stack runs on
+// http://localhost, so local config (only) relaxes this; everywhere else it requires HTTPS.
+var allowAntiforgeryOverHttp = builder.Configuration.GetValue<bool>("Security:AllowAntiforgeryOverHttp");
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = AntiforgeryValidationFilter.HeaderName;
+    options.Cookie.Name = AntiforgeryValidationFilter.CookieName;
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = allowAntiforgeryOverHttp ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
+builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", tags: ["ready"]);
+
+// Modules
+builder.Services.AddIdentityModule();
+
+var app = builder.Build();
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseMiddleware<SecurityHeadersMiddleware>();
+
+// The production SPA build is copied into wwwroot, so the app is served from one origin.
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.UseRouting();
+app.UseAuthentication();
+app.UseMiddleware<TenantResolutionMiddleware>();
+app.UseRateLimiter();
+app.UseAuthorization();
+
+app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") });
+
+if (!app.Environment.IsProduction())
+{
+    app.MapOpenApi();
+}
+
+var api = app.MapGroup("/api").AddEndpointFilter<AntiforgeryValidationFilter>();
+api.MapAuthEndpoints();
+api.MapShopEndpoints();
+
+// Unknown /api routes are 404s, never the SPA's index.html.
+app.Map("/api/{**rest}", () => TypedResults.NotFound()).ExcludeFromDescription();
+app.MapFallbackToFile("index.html");
+
+await DevSeeder.SeedAsync(app, CancellationToken.None);
+
+await app.RunAsync();
+
+/// <summary>Entry point; public so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
+public partial class Program;

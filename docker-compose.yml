@@ -1,0 +1,61 @@
+# Local stack: PostgreSQL -> one-shot migrations -> API (+ SPA) on http://localhost:8080
+#   cp .env.example .env && docker compose up --build
+name: snapfix
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      SNAPFIX_DB: snapfix
+      SNAPFIX_MIGRATOR_PASSWORD: ${SNAPFIX_MIGRATOR_PASSWORD:?set in .env}
+      SNAPFIX_APP_PASSWORD: ${SNAPFIX_APP_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432" # loopback only; lets `dotnet run` use the same database
+    healthcheck:
+      # TCP probe: during first-run init the temporary server only listens on a Unix socket,
+      # so this stays "unhealthy" until the init script (roles, database) has finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d snapfix"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      target: migrator
+    command:
+      - --connection
+      - Host=postgres;Database=snapfix;Username=snapfix_migrator;Password=${SNAPFIX_MIGRATOR_PASSWORD};GSS Encryption Mode=Disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: app
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Database: Host=postgres;Database=snapfix;Username=snapfix_app;Password=${SNAPFIX_APP_PASSWORD};Maximum Pool Size=20;GSS Encryption Mode=Disable
+      Seed__Enabled: "true"
+      Seed__OwnerPassword: ${SEED_OWNER_PASSWORD:?set in .env}
+      Security__AllowAntiforgeryOverHttp: "true" # local stack is plain http://localhost
+      RateLimiting__Login__PermitLimit: "100" # local only: repeated E2E runs share one client IP
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # The runtime image has no curl; bash's /dev/tcp is enough for a readiness probe.
+      test: ["CMD", "bash", "-c", 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && head -n1 <&3 | grep -q " 200 "']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

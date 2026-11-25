@@ -1,0 +1,98 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using SnapFix.Api.Development;
+using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.IntegrationTests.Fixtures;
+using Testcontainers.PostgreSql;
+
+[assembly: AssemblyFixture(typeof(IntegrationFixture))]
+
+namespace SnapFix.IntegrationTests.Fixtures;
+
+/// <summary>
+/// One PostgreSQL container for the whole test run, bootstrapped with the same
+/// <c>db/init/01-roles.sh</c> as docker-compose and migrated as <c>snapfix_migrator</c>.
+/// The API under test connects as <c>snapfix_app</c>, exactly like production.
+/// </summary>
+public sealed class IntegrationFixture : IAsyncLifetime
+{
+    private const string DatabaseName = "snapfix";
+    private const string MigratorPassword = "test-migrator-password";
+    private const string AppPassword = "test-app-password";
+
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17-alpine")
+        .WithResourceMapping(new FileInfo(RepoPath("db/init/01-roles.sh")), "/docker-entrypoint-initdb.d/")
+        .WithEnvironment("SNAPFIX_DB", DatabaseName)
+        .WithEnvironment("SNAPFIX_MIGRATOR_PASSWORD", MigratorPassword)
+        .WithEnvironment("SNAPFIX_APP_PASSWORD", AppPassword)
+        .Build();
+
+    private SnapFixApiFactory? _api;
+
+    /// <summary>The default API instance shared by tests that need no special configuration.</summary>
+    public SnapFixApiFactory Api => _api ?? throw new InvalidOperationException("Fixture not initialized.");
+
+    public string MigratorConnectionString => ConnectionString("snapfix_migrator", MigratorPassword);
+
+    public string AppConnectionString(int? maxPoolSize = null)
+    {
+        // Like every environment, cap the pool well below PostgreSQL's max_connections so excess
+        // concurrency queues in the pool instead of failing with "too many clients".
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionString("snapfix_app", AppPassword)) { MaxPoolSize = 20 };
+        if (maxPoolSize is { } size)
+        {
+            builder.MaxPoolSize = size;
+            // A distinct application name gives this caller its own, separate pool.
+            builder.ApplicationName = $"snapfix-tests-pool-{size}-{Guid.NewGuid():N}";
+        }
+
+        return builder.ConnectionString;
+    }
+
+    public async ValueTask InitializeAsync()
+    {
+        await _container.StartAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        AppDbContext.Configure(options, MigratorConnectionString);
+        await using (var db = new AppDbContext(options.Options, new TenantContext()))
+        {
+            await db.Database.MigrateAsync();
+        }
+
+        _api = new SnapFixApiFactory(AppConnectionString());
+        await ShopProvisioner.EnsureRolesAsync(_api.Services);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_api is not null)
+        {
+            await _api.DisposeAsync();
+        }
+
+        await _container.DisposeAsync();
+    }
+
+    private string ConnectionString(string username, string password) =>
+        new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        {
+            Database = DatabaseName,
+            Username = username,
+            Password = password,
+        }.ConnectionString;
+
+    internal static string RepoPath(string relativePath)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "SnapFix.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory is null
+            ? throw new InvalidOperationException("Could not locate the repository root (SnapFix.slnx).")
+            : Path.Combine(directory.FullName, relativePath);
+    }
+}

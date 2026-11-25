@@ -1,0 +1,39 @@
+# SnapFix: notes for AI coding agents
+
+Read README.md and docs/adr/ first. These are the rules that are easy to get wrong.
+
+## Commands
+- Build: `dotnet build SnapFix.slnx` (warnings are errors)
+- Format check: `dotnet format SnapFix.slnx --verify-no-changes`
+- Backend tests: `dotnet test SnapFix.slnx` (integration tests need Docker running)
+- Frontend (in `web/`): `npm run lint`, `npm run typecheck`, `npm test`
+- E2E: `docker compose up -d --build --wait` then `cd web && npm run e2e`
+- Frontend tooling needs Node >= 22.22. On older Node, run it in `node:24` via Docker.
+
+## Architecture rules (enforced by tests)
+- One API project; modules live in `src/SnapFix.Api/Modules/<Name>`. A module may use another
+  module only through its `Contracts` namespace (`ArchitectureTests`).
+- `Modules/*/Domain` types must not reference ASP.NET Core, EF Core or Npgsql.
+- `Infrastructure` must not reference modules, except `Infrastructure.Persistence` (AppDbContext is
+  the persistence composition root).
+- No MediatR, no AutoMapper, no generic repositories. Endpoints are minimal APIs with `TypedResults`.
+
+## Tenancy (security-critical)
+- Tenant-owned entities implement `ITenantOwned`. Their tables need `EnableTenantRls` in the
+  migration; `DatabaseRoleTests` fails otherwise. Platform tables (tenants, users) have no RLS.
+- Tenant-scoped endpoints must go through `TenantUnitOfWorkFilter` (or `TenantUnitOfWork` in
+  jobs). It sets `app.tenant_id` with `set_config(..., true)` (transaction-local). Never use a
+  session-level `SET`.
+- The tenant comes only from the auth cookie claim (or a job row), never from request input.
+- Do not enable `EnableRetryOnFailure`: it conflicts with the explicit transactions.
+- Connection strings set `Maximum Pool Size` well below PostgreSQL `max_connections`.
+
+## API conventions
+- Errors are RFC 7807 ProblemDetails. State-changing endpoints require the antiforgery header.
+- After an API change, refresh `web/openapi/snapfix.v1.json` and run `npm run gen:api`
+  (see README). CI fails if they drift.
+
+## Product guardrails (from the approved plan)
+- The AI must never invent availability, diagnoses, inventory or prices. Staff confirm bookings
+  and every consequential action.
+- AI model ids are configuration, verified against the provider. Never hard-code them.

@@ -1,0 +1,35 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      microsoft:
+        patterns: ["Microsoft.*", "Npgsql*", "EFCore.*"]
+      test:
+        patterns: ["xunit*", "Testcontainers*", "NetArchTest*", "Microsoft.NET.Test.Sdk"]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      dev-tooling:
+        dependency-type: development
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Image tags in docker-compose.yml (e.g. postgres:17-alpine), which the docker ecosystem above does not read.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
