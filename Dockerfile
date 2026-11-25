@@ -22,13 +22,13 @@ RUN dotnet publish src/SnapFix.Api/SnapFix.Api.csproj -c Release -o /out/app --n
 RUN dotnet ef migrations bundle --project src/SnapFix.Api/SnapFix.Api.csproj --configuration Release -o /out/efbundle
 
 # ---- Migrator image ----------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS migrator
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS migrator
 COPY --from=build /out/efbundle /efbundle
 USER $APP_UID
 ENTRYPOINT ["/efbundle"]
 
 # ---- App image ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS app
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS app
 WORKDIR /app
 COPY --from=build /out/app ./
 COPY --from=web /web/dist ./wwwroot
