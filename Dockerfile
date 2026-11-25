@@ -4,7 +4,7 @@
 #   --target migrator  EF Core migration bundle, run once per deploy before the app starts
 
 # ---- SPA ---------------------------------------------------------------------------------
-FROM node:24-bookworm-slim AS web
+FROM node:25-bookworm-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-fund --no-audit
