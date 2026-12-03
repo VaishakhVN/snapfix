@@ -8,7 +8,7 @@ Written 2026-12-02 for a fresh Claude chat that will work on Milestone 2. Verifi
 | [`plan.md`](plan.md) | The approved plan (source of truth for requirements) and recorded deviations |
 | [`adr/`](adr) | Why the architecture is the way it is |
 | [`../CLAUDE.md`](../CLAUDE.md) | Commands and rules that are easy to get wrong |
-| [`session-handoff.md`](session-handoff.md) | History: the 2026-11-25 pause, with corrections |
+| [`session-handoff.md`](session-handoff.md) | Current Milestone 2 state and what remains |
 
 ## 1. Project goals
 
