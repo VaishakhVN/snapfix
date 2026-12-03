@@ -102,7 +102,7 @@ public sealed class DatabaseRoleTests(IntegrationFixture fixture)
             new HashSet<string>
             {
                 "shop_profiles", "shop_schedules", "opening_periods", "closures", "services",
-                "customers", "customer_contacts", "conversations", "messages", "consent_events",
+                "customers", "customer_contacts", "conversations", "messages", "message_photos", "consent_events",
             },
             checkedTables.ToHashSet());
         Assert.Empty(violations);

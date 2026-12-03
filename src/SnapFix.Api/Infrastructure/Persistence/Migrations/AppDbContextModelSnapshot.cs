@@ -498,7 +498,6 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Sequence"));
 
                     b.Property<string>("Text")
-                        .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("text");
@@ -519,6 +518,55 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_messages_channel", "channel = 'Simulated'");
 
                             t.HasCheckConstraint("ck_messages_text", "text <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.MessagePhoto", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("content_type");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("integer")
+                        .HasColumnName("height");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("integer")
+                        .HasColumnName("width");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_message_photos");
+
+                    b.HasIndex("TenantId", "MessageId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ix_message_photos_tenant_id_message_id_position");
+
+                    b.ToTable("message_photos", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_message_photos_position", "position BETWEEN 0 AND 2");
+
+                            t.HasCheckConstraint("ck_message_photos_size", "width > 0 AND height > 0 AND width::bigint * height <= 40000000");
+
+                            t.HasCheckConstraint("ck_message_photos_type", "content_type IN ('image/jpeg', 'image/png', 'image/webp')");
                         });
                 });
 
@@ -978,6 +1026,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_messages_conversations_tenant_id_conversation_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.MessagePhoto", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Message", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_message_photos_messages_tenant_id_message_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Identity.ApplicationUser", b =>

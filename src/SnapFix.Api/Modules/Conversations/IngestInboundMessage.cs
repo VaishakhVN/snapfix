@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Conversations.Domain;
+using SnapFix.Api.Modules.Conversations.Photos;
 using SnapFix.Api.Modules.Shops.Contracts;
 
 namespace SnapFix.Api.Modules.Conversations;
@@ -19,7 +22,11 @@ internal sealed class IngestInboundMessage(
     TenantUnitOfWork unitOfWork,
     ITenantContext tenant,
     ChannelEndpointDirectory endpoints,
-    IShopLocaleReader locales)
+    IShopLocaleReader locales,
+    PhotoProcessor processor,
+    BlobStore blobs,
+    JobEnqueuer jobs,
+    ILogger<IngestInboundMessage> logger)
 {
     public async Task<IngestResult> HandleAsync(InboundMessage message, CancellationToken cancellationToken)
     {
@@ -30,7 +37,8 @@ internal sealed class IngestInboundMessage(
         }
 
         var errors = InboundMessageRules.Validate(
-            message.Channel, message.ProviderMessageId, message.From, message.Text, message.ReceivedAt);
+            message.Channel, message.ProviderMessageId, message.From, message.Text, message.Photos.Count,
+            message.ReceivedAt);
         if (errors.Count > 0)
         {
             return new IngestResult(IngestOutcome.Invalid, Errors: errors);
@@ -42,6 +50,25 @@ internal sealed class IngestInboundMessage(
             return new IngestResult(IngestOutcome.UnknownEndpoint);
         }
 
+        var photos = new List<StoredPhoto>();
+        if (message.Photos.Count > 0)
+        {
+            // Before any work that a repeated message would only waste.
+            await using (await unitOfWork.BeginReadOnlyAsync(cancellationToken))
+            {
+                if (await FindDuplicateAsync(message, cancellationToken) is { } duplicate)
+                {
+                    return duplicate;
+                }
+            }
+
+            // No transaction is open while photos are decoded or uploaded.
+            if (await PreparePhotosAsync(tenantId, message.Photos, photos, cancellationToken) is { } failure)
+            {
+                return failure;
+            }
+        }
+
         await using (var transaction = await unitOfWork.BeginAsync(cancellationToken))
         {
             if (await FindDuplicateAsync(message, cancellationToken) is { } duplicate)
@@ -51,6 +78,12 @@ internal sealed class IngestInboundMessage(
 
             if (await TryStoreAsync(tenantId, message, cancellationToken) is { } messageId)
             {
+                if (!await TryAddPhotosAsync(tenantId, messageId, photos, cancellationToken))
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return new IngestResult(IngestOutcome.StorageUnavailable);
+                }
+
                 await transaction.CommitAsync(cancellationToken);
                 return new IngestResult(IngestOutcome.Stored, messageId);
             }
@@ -64,6 +97,84 @@ internal sealed class IngestInboundMessage(
             return await FindDuplicateAsync(message, cancellationToken)
                 ?? throw new InvalidOperationException("The message conflicted with one that does not exist.");
         }
+    }
+
+    /// <summary>
+    /// Cleans every photo, commits a cleanup job for each, then uploads them. Files are deleted only by those jobs,
+    /// so a request that fails or loses to a duplicate cannot touch another's files. Null on success.
+    /// </summary>
+    private async Task<IngestResult?> PreparePhotosAsync(
+        Guid tenantId, IReadOnlyList<byte[]> inputs, List<StoredPhoto> photos, CancellationToken cancellationToken)
+    {
+        foreach (var input in inputs)
+        {
+            var result = await processor.ProcessAsync(input, cancellationToken);
+            if (result.Photo is null)
+            {
+                return new IngestResult(IngestOutcome.Invalid, Errors: new Dictionary<string, string[]>
+                {
+                    [$"photos[{photos.Count}]"] = [result.Error.Describe()],
+                });
+            }
+
+            photos.Add(new StoredPhoto(Guid.NewGuid(), result.Photo));
+        }
+
+        await using (var transaction = await unitOfWork.BeginAsync(cancellationToken))
+        {
+            foreach (var photo in photos)
+            {
+                photo.CleanupJobId = await jobs.EnqueueAsync(
+                    DeleteUnreferencedPhoto.Kind, photo.Id, orderingKey: null, DeleteUnreferencedPhoto.Delay, cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        try
+        {
+            foreach (var photo in photos)
+            {
+                await blobs.UploadAsync(
+                    MessagePhoto.BlobName(tenantId, photo.Id), photo.Photo.Content, photo.Photo.ContentType, cancellationToken);
+            }
+
+            return null;
+        }
+        catch (StorageException exception)
+        {
+            logger.LogError(exception, "Photos of an inbound message could not be stored");
+            return new IngestResult(IngestOutcome.StorageUnavailable);
+        }
+    }
+
+    /// <summary>False if a cleanup job has been due, so that its file may be gone. The caller must then roll back.</summary>
+    private async Task<bool> TryAddPhotosAsync(
+        Guid tenantId, Guid messageId, List<StoredPhoto> photos, CancellationToken cancellationToken)
+    {
+        if (photos.Count == 0)
+        {
+            return true;
+        }
+
+        if (!await jobs.TryHoldBackAsync([.. photos.Select(p => p.CleanupJobId)], cancellationToken))
+        {
+            logger.LogError("Storing an inbound message took so long that its photos are being cleaned up");
+            return false;
+        }
+
+        for (var position = 0; position < photos.Count; position++)
+        {
+            var (id, photo) = (photos[position].Id, photos[position].Photo);
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO message_photos (id, tenant_id, message_id, position, content_type, width, height)
+                VALUES ({id}, {tenantId}, {messageId}, {position}, {photo.ContentType}, {photo.Width}, {photo.Height})
+                """,
+                cancellationToken);
+        }
+
+        return true;
     }
 
     private async Task<IngestResult?> FindDuplicateAsync(InboundMessage message, CancellationToken cancellationToken)
@@ -99,10 +210,11 @@ internal sealed class IngestInboundMessage(
         var conversationId = conversationIds.Single();
 
         var messageId = Guid.CreateVersion7();
+        var text = string.IsNullOrWhiteSpace(message.Text) ? null : message.Text;
         var inserted = await db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO messages (id, tenant_id, conversation_id, channel, provider_message_id, text, received_at)
-            VALUES ({messageId}, {tenantId}, {conversationId}, {channel}, {message.ProviderMessageId}, {message.Text}, {receivedAt})
+            VALUES ({messageId}, {tenantId}, {conversationId}, {channel}, {message.ProviderMessageId}, {text}, {receivedAt})
             ON CONFLICT (tenant_id, channel, provider_message_id) DO NOTHING
             """,
             cancellationToken);
@@ -180,5 +292,14 @@ internal sealed class IngestInboundMessage(
             VALUES ({Guid.CreateVersion7()}, {tenantId}, {contactId}, {messageId}, {changeName}, {locale}, {now})
             """,
             cancellationToken);
+    }
+
+    private sealed class StoredPhoto(Guid id, CleanPhoto photo)
+    {
+        public Guid Id { get; } = id;
+
+        public CleanPhoto Photo { get; } = photo;
+
+        public Guid CleanupJobId { get; set; }
     }
 }

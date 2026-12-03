@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- A measurement, run by hand (measure.sh). Not in the solution, CI or any image. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SnapFix.Api\SnapFix.Api.csproj" />
+    <Compile Include="..\SnapFix.UnitTests\Conversations\TestPhotos.cs" />
+  </ItemGroup>
+</Project>

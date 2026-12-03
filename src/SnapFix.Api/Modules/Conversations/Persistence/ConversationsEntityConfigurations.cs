@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SnapFix.Api.Modules.Conversations.Domain;
+using SnapFix.Api.Modules.Conversations.Photos;
 
 namespace SnapFix.Api.Modules.Conversations.Persistence;
 
@@ -89,6 +90,27 @@ internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
         builder.HasIndex(m => new { m.TenantId, m.ConversationId, m.Sequence }).IsUnique();
         builder.HasOne<Conversation>().WithMany()
             .HasForeignKey(m => new { m.TenantId, m.ConversationId }).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class MessagePhotoConfiguration : IEntityTypeConfiguration<MessagePhoto>
+{
+    public void Configure(EntityTypeBuilder<MessagePhoto> builder)
+    {
+        builder.ToTable("message_photos", table =>
+        {
+            table.HasCheckConstraint("ck_message_photos_position", $"position BETWEEN 0 AND {PhotoRules.MaxPerMessage - 1}");
+            table.HasCheckConstraint("ck_message_photos_type", "content_type IN ('image/jpeg', 'image/png', 'image/webp')");
+            table.HasCheckConstraint(
+                "ck_message_photos_size",
+                $"width > 0 AND height > 0 AND width::bigint * height <= {PhotoRules.MaxPixels}");
+        });
+        builder.HasKey(p => new { p.TenantId, p.Id });
+        builder.Property(p => p.Id).ValueGeneratedNever();
+        builder.Property(p => p.ContentType).HasMaxLength(20);
+        builder.HasIndex(p => new { p.TenantId, p.MessageId, p.Position }).IsUnique();
+        builder.HasOne<Message>().WithMany()
+            .HasForeignKey(p => new { p.TenantId, p.MessageId }).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

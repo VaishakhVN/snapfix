@@ -70,7 +70,8 @@ public sealed class Message : ITenantOwned
 
     public string ProviderMessageId { get; private set; } = string.Empty;
 
-    public string Text { get; private set; } = string.Empty;
+    /// <summary>As sent. Null if there are only photos.</summary>
+    public string? Text { get; private set; }
 
     public DateTimeOffset ReceivedAt { get; private set; }
 }
