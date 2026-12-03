@@ -38,6 +38,10 @@ updates:
       # Node type definitions should match the supported Node runtime major (engines: >=22.22).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # TypeScript stays on 5.x until the tooling supports newer majors: typescript-eslint
+      # requires <6.1 and openapi-typescript requires ^5 (TypeScript 7 fails npm ci with ERESOLVE).
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
