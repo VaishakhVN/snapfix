@@ -179,10 +179,7 @@ export interface components {
             version: number;
             periods: components["schemas"]["WeeklyPeriod"][];
         };
-        /**
-         * @description One opening period in minutes after local midnight. Weekday is ISO: 1 is Monday and 7 is Sunday.
-         *     Half-open, so the shop is closed from ClosesMinute on; 1440 means 24:00.
-         */
+        /** @description One opening period in minutes after local midnight. Weekday is ISO: 1 is Monday and 7 is Sunday. Half-open, so the shop is closed from ClosesMinute on; 1440 means 24:00. */
         WeeklyPeriod: {
             /** Format: int32 */
             weekday: number;
