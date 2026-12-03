@@ -6,7 +6,7 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-`main` at **`49e3be3`** (#41). CI run 47061960815: backend, frontend and E2E passed.
+`main` at **`4e976ee`** (#42, services and pricing). CI run 47115103937: backend, frontend and E2E passed.
 
 | Step | Content | PRs |
 |---|---|---|
@@ -16,14 +16,13 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 | 3 | Editable profile, versions, read isolation, preflight | #33, #36 |
 | 4 | Weekly hours, closures, services and prices | #34, #35, #37 |
 | 5 | `GET /api/availability` | #38 |
-| 6 | UI: profile, weekly hours, closures | #39, #40, #41 |
+| 6 | UI: profile, weekly hours, closures, services and pricing | #39, #40, #41, #42 |
 
 ## Remaining Milestone 2 work
 
-1. **Step 6, services and pricing screen:** PR #42, open for the owner's review.
-2. **Step 6, availability screen:** not started. Show server-provided shop-local times, with offsets where
+1. **Next: Step 6, availability preview** (the last UI slice). Not started. Show server-provided shop-local times, with offsets where
    the clock is ambiguous, and say that bookings are not accounted for.
-3. **Step 7:** committed Playwright tests for the configuration screens (configure a service, then see it in
+2. **Step 7:** committed Playwright tests for the configuration screens (configure a service, then see it in
    the availability view; isolated data), then the M2 acceptance audit.
 
 ## Follow-ups
