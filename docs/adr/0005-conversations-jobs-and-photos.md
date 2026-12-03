@@ -281,6 +281,21 @@ or without photos.
 - A failed poll keeps the last messages visible and says they may be out of date. A draft reply survives polling.
 - Message text is always shown as plain text.
 
+**Approved for PR 6 (staff inbox):**
+- The list and the conversation are separate pages. Every loaded page is read again every 5 seconds while the tab is visible,
+  and items are shown once by ID. Each conversation has one request at a time, and an answer can only update its own.
+- **Temporary MVP restriction:** at most 5 pages are shown, 150 conversations or 250 messages, because every poll reads them
+  all. Anything older cannot be reached in the interface. **It must be lifted before production** (see "Obligations for
+  later").
+- A 401 stops polling and keeps the draft; staff can sign in in another tab. A 404 shows "Conversation not found".
+- Drafts are kept for each conversation in memory only, and cleared on sign-in and sign-out. A reload loses them.
+- When nobody knows whether a reply was saved, its text is locked and "Try again" repeats its client ID. Editing takes a
+  new ID after a warning that the first version may already have been sent.
+- A customer who opted out cannot be replied to, and the draft is kept. The server still decides.
+- A photo loads only on demand. Its link is kept in memory, reused until 30 seconds before it expires, and replaced once if
+  the photo fails.
+- Times are the shop's. Text is plain.
+
 ## 9. Dependencies
 Checked 2026-12-03 against NuGet, the GitHub advisory database and the Azurite repository.
 
@@ -385,6 +400,8 @@ unique delivery key, the decode limit or metadata removal must each fail a test.
 - **Before production (decide by M7):** enforce `tenants.is_active` everywhere together: sign-in, existing sessions,
   inbound messages, queued jobs and delivery. Decide what a customer of an inactive shop sees, and how opt-outs
   that arrive meanwhile are kept.
+- **Before production:** lift PR 6's limit of 5 pages, so that staff can reach every conversation and message. It needs
+  polling whose cost does not grow with the pages loaded.
 - **M8, production-readiness requirement: delivery.** Every real provider needs an explicit **idempotency** strategy and an
   explicit **reconciliation** strategy before it is used. Together they must cover the gap accepted in section 5: a
   delivery that happens after the reply was marked Blocked or Failed, and an outcome that is unknown after a crash or

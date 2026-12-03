@@ -3,3 +3,4 @@ export const STALE_EDIT = "urn:snapfix:problem:stale-edit";
 export const CURRENCY_IN_USE = "urn:snapfix:problem:currency-in-use";
 export const CURRENCY_CHANGED = "urn:snapfix:problem:currency-changed";
 export const SHOP_CONFIGURATION = "urn:snapfix:problem:shop-configuration";
+export const CONTACT_OPTED_OUT = "urn:snapfix:problem:contact-opted-out";
