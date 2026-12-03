@@ -4,6 +4,9 @@ version: 2
 # deliberate upgrade. The ignore rules below only exclude NEWER major versions; patch and minor
 # updates within the supported majors (including security fixes) are never excluded.
 # Upgrading a major is a planned change: update the code/images and these rules together.
+#
+# Groups contain minor and patch updates only. Other majors still arrive, each as its own PR, so one
+# incompatible major cannot block routine updates and a CI failure points at a single package.
 updates:
   - package-ecosystem: nuget
     directory: /
@@ -12,8 +15,11 @@ updates:
     groups:
       microsoft:
         patterns: ["Microsoft.*", "Npgsql*", "EFCore.*"]
+        exclude-patterns: ["Microsoft.NET.Test.Sdk"] # belongs to the test group
+        update-types: ["minor", "patch"]
       test:
         patterns: ["xunit*", "Testcontainers*", "NetArchTest*", "Microsoft.NET.Test.Sdk"]
+        update-types: ["minor", "patch"]
     ignore:
       # .NET runtime-bound packages: their major version tracks the .NET major (11.x requires net11.0).
       - dependency-name: "Microsoft.AspNetCore.*"
@@ -34,6 +40,7 @@ updates:
     groups:
       dev-tooling:
         dependency-type: development
+        update-types: ["minor", "patch"]
     ignore:
       # Node type definitions should match the supported Node runtime major (engines: >=22.22).
       - dependency-name: "@types/node"
