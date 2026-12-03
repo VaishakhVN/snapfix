@@ -34,6 +34,9 @@ from two to one (ADR 0005, section 7). Its migration is `MessagePhotos`.
 Not verified by PR 4: photos from a real phone, the Azurite image's own vulnerabilities, deployed storage (M7), and memory
 through the real upload route (PR 5).
 
+`tests/SnapFix.PhotoMemory` (the measurement's host) is outside the solution, CI and the images, so nothing checks that it
+still compiles. Build it by hand before relying on it, and first of all for PR 5's measurement.
+
 Not covered by PR 2's tests: a real process receiving a shutdown signal.
 
 Nothing calls `IngestInboundMessage` in a running API until PR 5.
@@ -43,7 +46,7 @@ Carried forward; ADR 0005 has the details:
 | When | What |
 |---|---|
 | PR 5 | Unique delivery key; token check just before hand-over; channel timeout; process kill around the delivery; order of simultaneous replies. Simulator route outside `TenantUnitOfWorkFilter`, as a guarded exception; 404 and 401; opt-out applied to replies. Upload route: `LimitPhotoRequests()`, antiforgery checked before the body is read, no ordinary form binding; repeat the memory measurement through it |
-| M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner. Managed identity, a provisioned container and https links for storage; dead-lettered photo cleanups |
+| M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner. Managed identity, a provisioned container and https links for storage; a vulnerability check of the Azurite image (deferred from PR 4); dead-lettered photo cleanups |
 | Before production | Enforce `tenants.is_active` everywhere together |
 | M8 | Erasure, including job rows, with an audited way around the append-only trigger on `consent_events` |
 
