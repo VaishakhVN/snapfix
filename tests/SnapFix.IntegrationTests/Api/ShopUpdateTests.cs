@@ -242,6 +242,26 @@ public sealed class ShopUpdateTests(IntegrationFixture fixture)
     }
 
     [Theory]
+    [InlineData("a\0b")]
+    [InlineData("\0")]
+    [InlineData("Shop\0")]
+    public async Task A_null_character_in_the_name_gives_400_and_the_name_and_version_stay_unchanged(string name)
+    {
+        // PostgreSQL cannot store U+0000 in text, so without validation this is a 500.
+        var (shop, client) = await SignedInOwnerAsync();
+        using var _ = client;
+        var before = await StoredRowAsync(shop);
+
+        using var response = await PutAsync(client, Edit with { Name = name });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(["name"], (await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct))!.Errors.Keys);
+        Assert.Equal(before, await StoredRowAsync(shop));
+        var now = await GetAsync(client);
+        Assert.Equal((shop.Name, 1), (now.Name, now.Version));
+    }
+
+    [Theory]
     [InlineData("version", null)]
     [InlineData("capacity", null)]
     [InlineData("name", null)]
