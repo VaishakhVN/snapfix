@@ -179,13 +179,22 @@ export interface components {
             version: number;
             periods: components["schemas"]["WeeklyPeriod"][];
         };
-        /** @description One opening period in minutes after local midnight. Weekday is ISO: 1 is Monday and 7 is Sunday. Half-open, so the shop is closed from ClosesMinute on; 1440 means 24:00. */
+        /** @description One opening period within one local date. The shop is closed from closesMinute on. */
         WeeklyPeriod: {
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description ISO weekday, 1-7: 1 is Monday and 7 is Sunday.
+             */
             weekday: number;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Minutes after local midnight, 0-1439. For example, 540 is 09:00.
+             */
             opensMinute: number;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Minutes after local midnight, 1-1440. 1440 is 24:00 and is valid only here, as a closing boundary.
+             */
             closesMinute: number;
         };
     };
