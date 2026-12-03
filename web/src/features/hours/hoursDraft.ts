@@ -1,6 +1,6 @@
 import type { WeeklyHours, WeeklyPeriod } from "../../api/client";
+import { END_OF_DAY, formatMinute, parseTime, timeText } from "../../format";
 
-export const END_OF_DAY = 1440;
 export const MAX_PERIODS = 4;
 
 /** ISO weekdays: 1 is Monday. */
@@ -36,32 +36,6 @@ interface Range {
   closes: number;
 }
 
-// --- Times ---
-
-function toText(minute: number): string {
-  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-}
-
-function toMinute(text: string): number | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text);
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
-}
-
-/** A time as the shop's locale writes it. The end of the day reads "midnight", unlike an opening at 00:00. */
-export function formatMinute(minute: number, locale: string): string {
-  if (minute === END_OF_DAY) return "midnight";
-  const options: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit", timeZone: "UTC" };
-  const date = Date.UTC(2026, 0, 1, 0, minute);
-  let text: string;
-  try {
-    text = new Intl.DateTimeFormat(locale, options).format(date);
-  } catch {
-    text = new Intl.DateTimeFormat("en", options).format(date);
-  }
-  // ICU separates "9:00" and "AM" with a narrow no-break space.
-  return text.replaceAll(String.fromCharCode(0x202f), " ");
-}
-
 export function formatRange({ opens, closes }: Range, locale: string): string {
   return `${formatMinute(opens, locale)} – ${formatMinute(closes, locale)}`;
 }
@@ -84,8 +58,8 @@ function byTime(a: Range, b: Range): number {
 }
 
 function toRange(period: PeriodDraft): Range | null {
-  const opens = toMinute(period.opens);
-  const closes = period.untilMidnight ? END_OF_DAY : toMinute(period.closes);
+  const opens = parseTime(period.opens);
+  const closes = period.untilMidnight ? END_OF_DAY : parseTime(period.closes);
   return opens === null || closes === null ? null : { opens, closes };
 }
 
@@ -117,8 +91,8 @@ function sameDay(a: readonly Range[], b: readonly Range[]): boolean {
 function toPeriodDrafts(ranges: readonly Range[], weekday: number): PeriodDraft[] {
   return ranges.map((range, index) => ({
     id: `${weekday}-${index}`,
-    opens: toText(range.opens),
-    closes: range.closes === END_OF_DAY ? "" : toText(range.closes),
+    opens: timeText(range.opens),
+    closes: range.closes === END_OF_DAY ? "" : timeText(range.closes),
     untilMidnight: range.closes === END_OF_DAY,
   }));
 }

@@ -7,6 +7,13 @@ export type Service = components["schemas"]["ServiceResponse"];
 export type WeeklyPeriod = components["schemas"]["WeeklyPeriod"];
 export type WeeklyHours = components["schemas"]["WeeklyHoursResponse"];
 export type UpdateWeeklyHoursRequest = components["schemas"]["UpdateWeeklyHoursRequest"];
+/** The generated type also allows strings for nullable integers, but the server sends only numbers or null. */
+export type Closure = Omit<components["schemas"]["ClosureResponse"], "startMinute" | "endMinute"> & {
+  startMinute: number | null;
+  endMinute: number | null;
+};
+export type CreateClosureRequest = components["schemas"]["CreateClosureRequest"];
+export type UpdateClosureRequest = components["schemas"]["UpdateClosureRequest"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 
