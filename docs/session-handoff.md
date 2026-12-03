@@ -22,7 +22,8 @@ that changed this line is documentation only.
 
 ## Remaining Milestone 2 work
 
-None. The follow-ups below were set aside. Milestone 3 (`plan.md` §2) is not started and not approved.
+None. The follow-ups below were set aside. Milestone 3 is in design: its scope was approved on 2026-12-03 and
+ADR 0005 is accepted. No M3 code exists.
 
 ## Follow-ups
 
