@@ -1,5 +1,6 @@
 using NodaTime;
 using SnapFix.Api.Development;
+using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
@@ -37,6 +38,7 @@ builder.Services.AddDbContext<AppDbContext>(options => AppDbContext.Configure(op
 builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<TenantUnitOfWork>();
+builder.Services.AddJobs(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IClock>(SystemClock.Instance); // scheduling works in NodaTime instants
 

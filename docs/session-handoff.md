@@ -1,4 +1,4 @@
-# SnapFix: session handoff (Milestone 2 complete)
+# SnapFix: session handoff (Milestone 3 in progress)
 
 Written 2026-12-03. **Live state beats this file:** check Git, CI and open PRs first.
 Earlier versions of this file (the 2026-11-25 pause) are in Git history. Milestone 1 evidence and the
@@ -6,8 +6,29 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-`main` at **`babcba7`** (#46, E2E tests and audit). CI run 47138377765: backend, frontend and E2E passed. The PR
-that changed this line is documentation only.
+`main` at **`23dba2f`** (#48, ADR 0005 accepted). CI run 47147342085 passed on its first attempt: backend (165 unit,
+358 integration), frontend (273 Vitest) and E2E (9 Playwright).
+
+## Milestone 3
+
+Scope and design are approved: [ADR 0005](adr/0005-conversations-jobs-and-photos.md) is the source of truth.
+**Each PR needs the owner's approval to start and to merge.**
+
+| PR | Content | Status |
+|---|---|---|
+| 1 | ADR 0005 | Merged (#48) |
+| 2 | Job runner, D3 architecture test | In review; see the open PRs |
+| 3 | Inbound messages, routing, opt-out records | Not started |
+| 4 | Photos and Azurite | Not started |
+| 5 | Inbox API, outbound delivery, simulated channel | Not started |
+| 6 | Staff inbox UI | Not started |
+| 7 | Customer Simulator UI | Not started |
+| 8 | E2E tests and acceptance audit | Not started |
+
+The job runner has no handlers yet, so it does nothing in a running API. PR 4 (photo cleanup) and PR 5 (delivery)
+add them. PR 4 must also measure photo memory (ADR 0005, section 7).
+
+## Milestone 2 (complete)
 
 | Step | Content | PRs |
 |---|---|---|
@@ -20,10 +41,7 @@ that changed this line is documentation only.
 | 6 | UI: profile, weekly hours, closures, services, availability preview | #39–#42, #44, #45 |
 | 7 | E2E tests with isolated data; [acceptance audit](milestone-2-audit.md) | #46 |
 
-## Remaining Milestone 2 work
-
-None. The follow-ups below were set aside. Milestone 3 is in design: its scope was approved on 2026-12-03 and
-ADR 0005 is accepted. No M3 code exists.
+Nothing remains. The follow-ups below were set aside and are not part of Milestone 3.
 
 ## Follow-ups
 
@@ -41,16 +59,17 @@ ADR 0005 is accepted. No M3 code exists.
 
 ## Rules to keep
 
-- **Leave the Docker volume `snapfix_pgdata` as it is:** it is not migrated. Run the preflight before any
-  upgrade (README). For demos use `docker compose -p snapfix-demo`, and for E2E
-  `COMPOSE_PROJECT_NAME=snapfix-e2e` (README). Each has its own volume.
+- **Leave the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata` as they are.** `snapfix_pgdata` is not
+  migrated, and neither is migrated for Milestone 3 without the owner's approval. Run the preflight before any
+  upgrade (README). For M3 demos use a new Compose project, and for E2E `COMPOSE_PROJECT_NAME=snapfix-e2e`.
 - Focused PRs. Merge only with the owner's approval and three green checks on the final commit, then verify
   `main`. Dependabot PRs (#18, #26–#29) are separate.
 - Show that guard tests catch a removed protection. Report what was not verified.
-- M4 and M7 obligations are listed in ADR 0004.
+- Later obligations are listed in ADR 0004 (M4, M7) and ADR 0005 (M4, M7, M8).
 
 ## To resume
 
-> SnapFix Milestone 2 is complete. Read `CLAUDE.md`, `docs/session-handoff.md`, `docs/milestone-2-audit.md`
-> and `docs/adr/0004-shop-configuration-and-availability.md`, then compare them with the live Git, CI and PR
-> state before doing anything. Do not start Milestone 3 until I approve.
+> SnapFix Milestone 3 is in progress. Read `CLAUDE.md`, `docs/session-handoff.md` and
+> `docs/adr/0005-conversations-jobs-and-photos.md`, then compare them with the live Git, CI, PR and Docker state
+> and report any differences. The handoff's baseline is `23dba2f`; `main` may be ahead of it. Do not start or merge a
+> PR until I approve it. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

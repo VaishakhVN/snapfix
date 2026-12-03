@@ -17,6 +17,7 @@ public sealed class DatabaseRoleTests(IntegrationFixture fixture)
     private static readonly HashSet<string> PlatformTablesWithTenantId =
     [
         "users", // login must find the user before any tenant is known
+        "jobs", // a runner claims a job before any tenant is known; only IDs, status and timing (JobStoreTests)
     ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
