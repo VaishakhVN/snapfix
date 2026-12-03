@@ -73,8 +73,8 @@ export async function addPhoto(shop: DisposableShop, image: Buffer): Promise<str
     VALUES ('${contact}', '${shop.id}', '${customer}', 'Simulated', '+15550100');
     INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at)
     VALUES ('${conversation}', '${shop.id}', '${contact}', now());
-    INSERT INTO messages (id, tenant_id, conversation_id, channel, provider_message_id, received_at)
-    VALUES ('${message}', '${shop.id}', '${conversation}', 'Simulated', '${message}', now());
+    INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, received_at)
+    VALUES ('${message}', '${shop.id}', '${conversation}', 'Simulated', 'Inbound', '${message}', now());
     INSERT INTO message_photos (id, tenant_id, message_id, position, content_type, width, height)
     VALUES ('${photo}', '${shop.id}', '${message}', 0, 'image/png', 2, 1);
     COMMIT;`);

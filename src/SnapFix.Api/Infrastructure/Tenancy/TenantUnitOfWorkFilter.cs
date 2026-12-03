@@ -14,12 +14,9 @@ public sealed class TenantUnitOfWorkFilter : IEndpointFilter
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var http = context.HttpContext;
-        var tenant = http.RequestServices.GetRequiredService<ITenantContext>();
-        if (!tenant.IsSet)
+        if (TenantScopedEndpoints.RefuseWithoutTenant(http) is { } refusal)
         {
-            return TypedResults.Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "This account is not associated with a shop.");
+            return refusal;
         }
 
         var unitOfWork = http.RequestServices.GetRequiredService<TenantUnitOfWork>();

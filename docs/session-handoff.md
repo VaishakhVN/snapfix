@@ -6,8 +6,8 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-The last code merge is **`6f8cd5f`** (#51, inbound messages). Its CI run 47186540812 passed on its first attempt: backend (230 unit,
-444 integration), frontend (273 Vitest) and E2E (9 Playwright).
+The last code merge is **`a285d6c`** (#52, photos). Its CI run 47201281677 passed on its first attempt: backend (252 unit,
+487 integration), frontend (273 Vitest) and E2E (10 Playwright).
 
 Before its merge, E2E on #49 hit its 15-minute limit while downloading Playwright's system packages, and passed
 unchanged on a rerun. If that recurs, cache or preinstall them in a separate CI PR.
@@ -22,33 +22,31 @@ Scope and design are approved: [ADR 0005](adr/0005-conversations-jobs-and-photos
 | 1 | ADR 0005 | Merged (#48) |
 | 2 | Job runner, D3 architecture test | Merged (#49) |
 | 3 | Inbound messages, routing, opt-out records | Merged (#51) |
-| 4 | Photos and Azurite | In review; see the open PRs |
-| 5 | Inbox API, outbound delivery, simulated channel | Not started |
+| 4 | Photos and Azurite | Merged (#52) |
+| 5 | Inbox API, outbound delivery, simulated channel | In review; see the open PRs |
 | 6 | Staff inbox UI | Not started |
 | 7 | Customer Simulator UI | Not started |
 | 8 | E2E tests and acceptance audit | Not started |
 
-PR 4 adds the first job handler (photo cleanup) and the photo link route. Its memory measurement lowered both photo limits
-from two to one (ADR 0005, section 7). Its migration is `MessagePhotos`.
+PR 4 lowered both photo limits from two to one (ADR 0005, section 7). Its migration is `MessagePhotos`.
 
-Not verified by PR 4: photos from a real phone, the Azurite image's own vulnerabilities, deployed storage (M7), and memory
-through the real upload route (PR 5).
+PR 5 adds the inbox API, replies with their delivery job, and the simulator routes, which call `IngestInboundMessage`. The
+simulator is on in Development and Docker Compose, and off otherwise. Its migration is `OutboundMessages`. The memory
+measurement through the real upload route passed, with a peak of 962 MiB of the 1536 allowed.
+
+Not verified: photos from a real phone, the Azurite image's own vulnerabilities and deployed storage (M7); a real process
+receiving a shutdown signal (PR 2); by a test, that no transaction is open while the channel is called (PR 5).
 
 `tests/SnapFix.PhotoMemory` (the measurement's host) is outside the solution, CI and the images, so nothing checks that it
-still compiles. Build it by hand before relying on it, and first of all for PR 5's measurement.
-
-Not covered by PR 2's tests: a real process receiving a shutdown signal.
-
-Nothing calls `IngestInboundMessage` in a running API until PR 5.
+still compiles. It was built for PR 5's measurement. Build it by hand again before relying on it.
 
 Carried forward; ADR 0005 has the details:
 
 | When | What |
 |---|---|
-| PR 5 | Unique delivery key; token check just before hand-over; channel timeout; process kill around the delivery; order of simultaneous replies. Simulator route outside `TenantUnitOfWorkFilter`, as a guarded exception; 404 and 401; opt-out applied to replies. Upload route: `LimitPhotoRequests()`, antiforgery checked before the body is read, no ordinary form binding; repeat the memory measurement through it |
 | M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner. Managed identity, a provisioned container and https links for storage; a vulnerability check of the Azurite image (deferred from PR 4); dead-lettered photo cleanups |
 | Before production | Enforce `tenants.is_active` everywhere together |
-| M8 | Erasure, including job rows, with an audited way around the append-only trigger on `consent_events` |
+| M8 | **Delivery, a production-readiness requirement:** an explicit idempotency and reconciliation strategy for every real provider, because a stalled process can deliver a reply already marked Blocked or Failed (accepted for the simulator). Erasure, including job rows, with an audited way around the append-only trigger on `consent_events` |
 
 ## Milestone 2 (complete)
 
@@ -93,5 +91,5 @@ Nothing remains. The follow-ups below were set aside and are not part of Milesto
 
 > SnapFix Milestone 3 is in progress. Read `CLAUDE.md`, `docs/session-handoff.md` and
 > `docs/adr/0005-conversations-jobs-and-photos.md`, then compare them with the live Git, CI, PR and Docker state
-> and report any differences. The handoff's baseline is `6f8cd5f`; `main` may be ahead of it. Do not start or merge a
+> and report any differences. The handoff's baseline is `a285d6c`; `main` may be ahead of it. Do not start or merge a
 > PR until I approve it. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

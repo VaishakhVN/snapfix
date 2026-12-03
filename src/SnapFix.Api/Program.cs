@@ -6,7 +6,9 @@ using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Conversations;
+using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Photos;
+using SnapFix.Api.Modules.Conversations.Simulator;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Shops;
@@ -91,6 +93,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", t
 // Modules
 builder.Services.AddIdentityModule();
 builder.Services.AddConversationsModule();
+builder.Services.Configure<SimulatorOptions>(builder.Configuration.GetSection(SimulatorOptions.SectionName));
 builder.Services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
 builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();
 
@@ -128,7 +131,12 @@ var api = app.MapGroup("/api").AddEndpointFilter<AntiforgeryValidationFilter>();
 api.MapAuthEndpoints();
 api.MapShopEndpoints();
 api.MapAvailabilityEndpoints();
+api.MapConversationEndpoints();
 api.MapPhotoEndpoints();
+if (app.Configuration.GetValue<bool>($"{SimulatorOptions.SectionName}:{nameof(SimulatorOptions.Enabled)}"))
+{
+    api.MapSimulatorEndpoints();
+}
 
 // Unknown /api routes are 404s, never the SPA's index.html.
 app.Map("/api/{**rest}", () => TypedResults.NotFound())

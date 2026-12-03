@@ -77,6 +77,7 @@ services:
       # Azurite's published development key. It is not a secret and opens nothing else.
       Storage__AccountKey: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
       Storage__AllowHttpLinks: "true" # local stack is plain http://localhost
+      Simulator__Enabled: "true" # local only
       RateLimiting__Login__PermitLimit: "100" # local only: repeated E2E runs share one client IP
     ports:
       - "127.0.0.1:8080:8080"

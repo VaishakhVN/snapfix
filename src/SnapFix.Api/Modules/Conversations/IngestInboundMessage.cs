@@ -23,6 +23,7 @@ internal sealed class IngestInboundMessage(
     ITenantContext tenant,
     ChannelEndpointDirectory endpoints,
     IShopLocaleReader locales,
+    ContactConsent consent,
     PhotoProcessor processor,
     BlobStore blobs,
     JobEnqueuer jobs,
@@ -213,8 +214,8 @@ internal sealed class IngestInboundMessage(
         var text = string.IsNullOrWhiteSpace(message.Text) ? null : message.Text;
         var inserted = await db.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO messages (id, tenant_id, conversation_id, channel, provider_message_id, text, received_at)
-            VALUES ({messageId}, {tenantId}, {conversationId}, {channel}, {message.ProviderMessageId}, {text}, {receivedAt})
+            INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, text, received_at)
+            VALUES ({messageId}, {tenantId}, {conversationId}, {channel}, 'Inbound', {message.ProviderMessageId}, {text}, {receivedAt})
             ON CONFLICT (tenant_id, channel, provider_message_id) DO NOTHING
             """,
             cancellationToken);
@@ -274,12 +275,7 @@ internal sealed class IngestInboundMessage(
             return;
         }
 
-        var latest = await db.Set<ConsentEvent>()
-            .Where(e => e.ContactId == contactId)
-            .OrderByDescending(e => e.Sequence)
-            .Select(e => (ConsentChange?)e.Change)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (change == (latest ?? ConsentChange.OptedIn))
+        if (change == await consent.ReadAsync(contactId, cancellationToken))
         {
             return;
         }

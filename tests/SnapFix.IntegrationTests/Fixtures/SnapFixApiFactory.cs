@@ -7,7 +7,7 @@ namespace SnapFix.IntegrationTests.Fixtures;
 /// Hosts the real API in memory. Settings go through <c>UseSetting</c> because Program.cs reads
 /// configuration before <c>Build()</c>, which later configuration callbacks would not affect.
 /// </summary>
-public sealed class SnapFixApiFactory(string connectionString, IReadOnlyDictionary<string, string>? settings = null)
+public class SnapFixApiFactory(string connectionString, IReadOnlyDictionary<string, string>? settings = null)
     : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -16,6 +16,8 @@ public sealed class SnapFixApiFactory(string connectionString, IReadOnlyDictiona
         builder.UseSetting("ConnectionStrings:Database", connectionString);
         // Tests share one in-memory client address; keep the default login limit out of the way.
         builder.UseSetting("RateLimiting:Login:PermitLimit", "10000");
+
+        builder.UseSetting("Simulator:Enabled", "true"); // off unless turned on
 
         foreach (var (key, value) in IntegrationFixture.StorageSettings)
         {

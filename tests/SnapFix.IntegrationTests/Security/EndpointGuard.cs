@@ -55,13 +55,19 @@ internal static class EndpointGuard
 
     /// <summary>Whose data: every endpoint is tenant-scoped and authenticated, or a named platform endpoint.</summary>
     public static IReadOnlyList<string> TenantViolations(
-        IEnumerable<Endpoint> endpoints, IReadOnlySet<string> platformEndpoints)
+        IEnumerable<Endpoint> endpoints, IReadOnlySet<string> platformEndpoints, IReadOnlySet<string> ownTransactionEndpoints)
     {
         var violations = new List<string>();
         foreach (var endpoint in ApiEndpoints(endpoints))
         {
             var isPlatform = platformEndpoints.Contains(Name(endpoint));
-            if (!TenantScopedEndpoints.IsTenantScoped(endpoint))
+            var hasOwnTransaction = TenantScopedEndpoints.HasOwnTransaction(endpoint);
+            if (hasOwnTransaction && !ownTransactionEndpoints.Contains(Name(endpoint)))
+            {
+                violations.Add($"{Describe(endpoint)}: opens its own transaction and has no named exemption.");
+            }
+
+            if (!TenantScopedEndpoints.IsTenantScoped(endpoint) && !hasOwnTransaction)
             {
                 if (!isPlatform)
                 {

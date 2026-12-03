@@ -110,6 +110,21 @@ public sealed class EndpointGuardRuleTests
         Assert.Contains("sign-in", Assert.Single(Tenancy(api =>
             Map(api, SafeMethods).RequireAuthorization().RequireTenant().AllowAnonymous())), StringComparison.Ordinal);
 
+    [Fact]
+    public void Rejects_an_own_transaction_without_a_named_exemption() =>
+        Assert.Contains("own transaction", Assert.Single(Tenancy(api =>
+            Map(api, SafeMethods).RequireAuthorization().RequireTenantWithOwnTransaction())), StringComparison.Ordinal);
+
+    [Fact]
+    public void Accepts_a_named_own_transaction_only_with_sign_in()
+    {
+        var named = new HashSet<string> { "x" };
+        Assert.Empty(EndpointGuard.TenantViolations(
+            Build(api => Map(api, SafeMethods).WithName("x").RequireAuthorization().RequireTenantWithOwnTransaction()), None, named));
+        Assert.Contains("sign-in", Assert.Single(EndpointGuard.TenantViolations(
+            Build(api => Map(api, SafeMethods).WithName("x").RequireTenantWithOwnTransaction()), None, named)), StringComparison.Ordinal);
+    }
+
     private static RouteHandlerBuilder Map(RouteGroupBuilder api, string[] methods) =>
         api.MapMethods("/x", methods, () => TypedResults.Ok());
 
@@ -117,7 +132,7 @@ public sealed class EndpointGuardRuleTests
         EndpointGuard.WriteViolations(Build(map), None);
 
     private static IReadOnlyList<string> Tenancy(Action<RouteGroupBuilder> map) =>
-        EndpointGuard.TenantViolations(Build(map), None);
+        EndpointGuard.TenantViolations(Build(map), None, None);
 
     private static List<Endpoint> Build(Action<RouteGroupBuilder> map)
     {

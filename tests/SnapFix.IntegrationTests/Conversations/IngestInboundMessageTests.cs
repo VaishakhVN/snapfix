@@ -107,8 +107,8 @@ public sealed class IngestInboundMessageTests(IntegrationFixture fixture)
         var winnerId = Guid.CreateVersion7();
         await winner.ExecuteAsync(
             $"""
-            INSERT INTO messages (id, tenant_id, conversation_id, channel, provider_message_id, text, received_at)
-            SELECT '{winnerId}', tenant_id, id, 'Simulated', 'same', 'winner', now() FROM conversations
+            INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, text, received_at)
+            SELECT '{winnerId}', tenant_id, id, 'Simulated', 'Inbound', 'same', 'winner', now() FROM conversations
             """, Ct);
         var losing = IngestAsync(shop, "same", "STOP", loser, at: DateTimeOffset.UtcNow.AddDays(1));
         await fixture.WaitUntilBlockedByAsync(winner, losing, Ct);
@@ -290,7 +290,7 @@ public sealed class IngestInboundMessageTests(IntegrationFixture fixture)
     [Theory]
     [InlineData("INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address) VALUES (gen_random_uuid(), '{b}', '{customer}', 'Simulated', '+15550109')")]
     [InlineData("INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at) VALUES (gen_random_uuid(), '{b}', '{contact}', now())")]
-    [InlineData("INSERT INTO messages (id, tenant_id, conversation_id, channel, provider_message_id, text, received_at) VALUES (gen_random_uuid(), '{b}', '{conversation}', 'Simulated', 'x', 'x', now())")]
+    [InlineData("INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, text, received_at) VALUES (gen_random_uuid(), '{b}', '{conversation}', 'Simulated', 'Inbound', 'x', 'x', now())")]
     [InlineData("INSERT INTO consent_events (id, tenant_id, contact_id, message_id, change, locale, occurred_at) VALUES (gen_random_uuid(), '{b}', '{contact}', '{message}', 'OptedOut', 'en', now())")]
     public async Task References_to_another_shops_rows_are_refused(string sql)
     {

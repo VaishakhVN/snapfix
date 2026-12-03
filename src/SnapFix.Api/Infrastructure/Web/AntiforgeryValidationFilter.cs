@@ -26,7 +26,9 @@ public sealed class AntiforgeryValidationFilter : IEndpointFilter
         }
 
         var antiforgery = http.RequestServices.GetRequiredService<IAntiforgery>();
-        if (!await antiforgery.IsRequestValidAsync(http))
+
+        // Only the header counts. Without it, ASP.NET would look in the form, and so read the whole body first.
+        if (string.IsNullOrEmpty(http.Request.Headers[HeaderName]) || !await antiforgery.IsRequestValidAsync(http))
         {
             return TypedResults.Problem(
                 statusCode: StatusCodes.Status400BadRequest,

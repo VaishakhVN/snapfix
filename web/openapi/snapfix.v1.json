@@ -1066,6 +1066,247 @@
         }
       }
     },
+    "/api/conversations": {
+      "get": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Returns 30 conversations, newest activity first.",
+        "operationId": "GetConversations",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/messages": {
+      "get": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Returns 50 messages of one conversation, newest first.",
+        "operationId": "GetMessages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/replies": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Queues a reply. Sending the same one again returns the original.",
+        "operationId": "CreateReply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/conversations/{id}/photos/{photoId}/link": {
       "get": {
         "tags": [
@@ -1126,6 +1367,281 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/simulator/endpoints": {
+      "get": {
+        "tags": [
+          "Simulator"
+        ],
+        "summary": "Returns the shop's simulated endpoints.",
+        "operationId": "GetSimulatorEndpoints",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimulatorEndpointResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/simulator/contacts": {
+      "get": {
+        "tags": [
+          "Simulator"
+        ],
+        "summary": "Returns the 100 simulated contacts with the newest activity.",
+        "operationId": "GetSimulatorContacts",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimulatorContactResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/simulator/contacts/{id}/deliveries": {
+      "get": {
+        "tags": [
+          "Simulator"
+        ],
+        "summary": "Returns the 50 newest replies that one contact received.",
+        "operationId": "GetSimulatorDeliveries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimulatorDeliveryResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/simulator/messages": {
+      "post": {
+        "tags": [
+          "Simulator"
+        ],
+        "summary": "Sends a message as a customer.",
+        "description": "The body is read only here, after the antiforgery check and within the limits, so the parameters must not bind anything from it.",
+        "operationId": "SendSimulatorMessage",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulatorMessageForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatorMessageResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatorMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1294,6 +1810,70 @@
         },
         "description": "Time the shop is closed, exactly as entered. Closures may overlap and are independent records."
       },
+      "ConversationPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationSummary"
+            },
+            "description": "Newest activity first. A conversation can move while pages are read, so it may repeat."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "For the next page. Null on the last one."
+          }
+        }
+      },
+      "ConversationSummary": {
+        "required": [
+          "id",
+          "contactAddress",
+          "isOptedOut",
+          "lastActivityAt",
+          "latestMessage"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The conversation.",
+            "format": "uuid"
+          },
+          "contactAddress": {
+            "type": "string",
+            "description": "The customer's address, E.164."
+          },
+          "isOptedOut": {
+            "type": "boolean",
+            "description": "Whether the shop may not reply."
+          },
+          "lastActivityAt": {
+            "type": "string",
+            "description": "When the newest message arrived or was written.",
+            "format": "date-time"
+          },
+          "latestMessage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The newest message.",
+                "$ref": "#/components/schemas/MessagePreview"
+              }
+            ]
+          }
+        }
+      },
       "CreateClosureRequest": {
         "required": [
           "firstDate",
@@ -1432,6 +2012,19 @@
           }
         }
       },
+      "IFormFile": {
+        "type": "string",
+        "format": "binary"
+      },
+      "IFormFileCollection": {
+        "type": [
+          "null",
+          "array"
+        ],
+        "items": {
+          "$ref": "#/components/schemas/IFormFile"
+        }
+      },
       "LoginRequest": {
         "required": [
           "email",
@@ -1444,6 +2037,134 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "MessagePage": {
+        "required": [
+          "contactAddress",
+          "isOptedOut",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "contactAddress": {
+            "type": "string",
+            "description": "The customer's address, E.164."
+          },
+          "isOptedOut": {
+            "type": "boolean",
+            "description": "Whether the shop may not reply."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageResponse"
+            },
+            "description": "Newest first."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "For the next, older page. Null on the last one."
+          }
+        }
+      },
+      "MessagePreview": {
+        "required": [
+          "direction",
+          "text",
+          "photoCount",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "Inbound or Outbound."
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Its first 100 characters. Null if it has only photos."
+          },
+          "photoCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "How many photos it has.",
+            "format": "int32"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Of a reply: Queued, Sent, Failed or Blocked."
+          }
+        }
+      },
+      "MessageResponse": {
+        "required": [
+          "id",
+          "direction",
+          "text",
+          "at",
+          "status",
+          "clientMessageId",
+          "photos"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The message.",
+            "format": "uuid"
+          },
+          "direction": {
+            "type": "string",
+            "description": "Inbound or Outbound."
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Plain text. Null if it has only photos."
+          },
+          "at": {
+            "type": "string",
+            "description": "When it arrived or was written.",
+            "format": "date-time"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Of a reply: Queued, Sent, Failed or Blocked."
+          },
+          "clientMessageId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Of a reply: the ID its client chose.",
+            "format": "uuid"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoResponse"
+            },
+            "description": "In the order sent."
           }
         }
       },
@@ -1463,6 +2184,37 @@
           }
         },
         "description": "A link that anyone holding it can use until it expires."
+      },
+      "PhotoResponse": {
+        "required": [
+          "id",
+          "width",
+          "height"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "width": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "height": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "Its link comes from a separate route."
       },
       "ProblemDetails": {
         "type": "object",
@@ -1499,6 +2251,39 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ReplyRequest": {
+        "required": [
+          "clientMessageId",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "clientMessageId": {
+            "type": "string",
+            "description": "Chosen by the client and kept when the reply is sent again after a failure.",
+            "format": "uuid"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Up to 2,000 characters."
+          }
+        }
+      },
+      "ReplyResponse": {
+        "required": [
+          "messageId"
+        ],
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -1559,26 +2344,35 @@
           "userId",
           "email",
           "tenantId",
-          "roles"
+          "roles",
+          "simulatorEnabled"
         ],
         "type": "object",
         "properties": {
           "userId": {
             "type": "string",
+            "description": "Who is signed in.",
             "format": "uuid"
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "description": "Their email."
           },
           "tenantId": {
             "type": "string",
+            "description": "Their shop.",
             "format": "uuid"
           },
           "roles": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Their roles."
+          },
+          "simulatorEnabled": {
+            "type": "boolean",
+            "description": "Whether the customer simulator exists, so that its screen can be hidden."
           }
         }
       },
@@ -1617,6 +2411,114 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "SimulatorContactResponse": {
+        "required": [
+          "id",
+          "address"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "address": {
+            "type": "string"
+          }
+        }
+      },
+      "SimulatorDeliveryResponse": {
+        "required": [
+          "messageId",
+          "text",
+          "deliveredAt"
+        ],
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SimulatorEndpointResponse": {
+        "required": [
+          "address"
+        ],
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          }
+        }
+      },
+      "SimulatorMessageForm": {
+        "required": [
+          "providerMessageId",
+          "from",
+          "to"
+        ],
+        "type": "object",
+        "properties": {
+          "providerMessageId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "description": "The customer's address, E.164."
+          },
+          "to": {
+            "type": "string",
+            "description": "One of the shop's endpoints."
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "photos": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "At most 3, of 10 MB each.",
+                "$ref": "#/components/schemas/IFormFileCollection"
+              }
+            ]
+          }
+        },
+        "description": "Describes the multipart body, which the route reads itself."
+      },
+      "SimulatorMessageResponse": {
+        "required": [
+          "messageId",
+          "isDuplicate"
+        ],
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Null if another contact used the provider ID first.",
+            "format": "uuid"
+          },
+          "isDuplicate": {
+            "type": "boolean",
+            "description": "Whether the provider ID was used before, so that nothing was stored."
           }
         }
       },
@@ -1835,6 +2737,9 @@
     },
     {
       "name": "Conversations"
+    },
+    {
+      "name": "Simulator"
     }
   ]
 }
