@@ -1,28 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
-import { apiFetch, type Shop } from "../../api/client";
-import { useLogout, useSession } from "../auth/session";
+import { PageLayout } from "../../app/PageLayout";
+import { useShop } from "./shop";
 
 export function ShopHomePage() {
-  const session = useSession();
-  const logout = useLogout();
-  const navigate = useNavigate();
-  const shop = useQuery({ queryKey: ["shop"], queryFn: () => apiFetch<Shop>("/api/shop") });
-
-  function handleLogout() {
-    logout.mutate(undefined, { onSettled: () => navigate("/login", { replace: true }) });
-  }
+  const shop = useShop();
 
   return (
-    <main className="shop-page">
-      <header className="topbar">
-        <span className="brand">SnapFix</span>
-        <span className="user">{session.data?.email}</span>
-        <button type="button" onClick={handleLogout} disabled={logout.isPending}>
-          Sign out
-        </button>
-      </header>
-
+    <PageLayout>
       {shop.isPending && <p role="status">Loading shop…</p>}
       {shop.isError && <p role="alert">Could not load your shop.</p>}
       {shop.data && (
@@ -38,6 +21,6 @@ export function ShopHomePage() {
           </dl>
         </section>
       )}
-    </main>
+    </PageLayout>
   );
 }

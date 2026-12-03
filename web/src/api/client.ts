@@ -2,6 +2,8 @@ import type { components } from "./schema";
 
 export type Session = components["schemas"]["SessionResponse"];
 export type Shop = components["schemas"]["ShopResponse"];
+export type UpdateShopRequest = components["schemas"]["UpdateShopRequest"];
+export type Service = components["schemas"]["ServiceResponse"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 
@@ -13,13 +15,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly title: string;
   readonly type: string | undefined;
+  /** Messages per field, from a validation problem. */
+  readonly errors: Readonly<Record<string, readonly string[]>>;
 
-  constructor(status: number, title: string, type?: string) {
+  constructor(
+    status: number,
+    title: string,
+    type?: string,
+    errors: Readonly<Record<string, readonly string[]>> = {},
+  ) {
     super(title);
     this.name = "ApiError";
     this.status = status;
     this.title = title;
     this.type = type;
+    this.errors = errors;
   }
 }
 
@@ -110,11 +120,20 @@ async function send<T>(
 
 async function toApiError(response: Response): Promise<ApiError> {
   try {
-    const problem = (await response.json()) as { title?: unknown; type?: unknown };
+    const problem = (await response.json()) as { title?: unknown; type?: unknown; errors?: unknown };
     const title = typeof problem.title === "string" ? problem.title : response.statusText;
     const type = typeof problem.type === "string" ? problem.type : undefined;
-    return new ApiError(response.status, title || "Request failed.", type);
+    return new ApiError(response.status, title || "Request failed.", type, toFieldMessages(problem.errors));
   } catch {
     return new ApiError(response.status, response.statusText || "Request failed.");
   }
+}
+
+function toFieldMessages(errors: unknown): Record<string, string[]> {
+  if (typeof errors !== "object" || errors === null) return {};
+  return Object.fromEntries(
+    Object.entries(errors)
+      .filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
+      .map(([field, messages]) => [field, messages.filter((message) => typeof message === "string")]),
+  );
 }
