@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using SnapFix.Api.Modules.Conversations.Photos;
 
 namespace SnapFix.Api.Modules.Conversations.Domain;
 
@@ -14,7 +15,7 @@ public static partial class InboundMessageRules
 
     /// <summary>Empty when the message is valid. Values are never repeated in the errors, which may be logged.</summary>
     public static Dictionary<string, string[]> Validate(
-        ChannelType channel, string providerMessageId, string from, string text, DateTimeOffset receivedAt)
+        ChannelType channel, string providerMessageId, string from, string text, int photos, DateTimeOffset receivedAt)
     {
         var errors = new Dictionary<string, string[]>();
         if (channel != ChannelType.Simulated)
@@ -34,9 +35,14 @@ public static partial class InboundMessageRules
             errors["from"] = ["The address must be E.164: + and 2 to 15 digits, not starting with 0, without formatting."];
         }
 
-        if (string.IsNullOrWhiteSpace(text) || text.Length > TextMaxLength || !IsStorable(text))
+        if (photos > PhotoRules.MaxPerMessage)
         {
-            errors["text"] = [$"Valid text of at most {TextMaxLength} characters is required."];
+            errors["photos"] = [$"At most {PhotoRules.MaxPerMessage} photos can be sent with a message."];
+        }
+
+        if ((string.IsNullOrWhiteSpace(text) && photos == 0) || text.Length > TextMaxLength || !IsStorable(text))
+        {
+            errors["text"] = [$"Valid text of at most {TextMaxLength} characters, or a photo, is required."];
         }
 
         if (receivedAt == default)

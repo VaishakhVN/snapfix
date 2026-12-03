@@ -15,6 +15,7 @@ integration and end-to-end tests.
 | API | ASP.NET Core (.NET 10), EF Core + Npgsql, ASP.NET Core Identity (cookie auth) |
 | Web | React 19, TypeScript, Vite, TanStack Query, React Router |
 | Database | PostgreSQL 17 with row-level security |
+| Photos | Azure Blob Storage (Azurite locally), SkiaSharp |
 | Tests | xUnit v3, Testcontainers, NetArchTest, Vitest + Testing Library + MSW, Playwright |
 | Delivery | Docker (multi-stage), docker compose, GitHub Actions |
 
@@ -39,10 +40,10 @@ Reset everything (including the database) with `docker compose down -v`.
 
 ### Inner-loop development
 
-Use the compose database with a hot-reloading API and SPA (requires .NET SDK 10 and Node ≥ 22.22):
+Use the compose database and photo storage (Azurite) with a hot-reloading API and SPA (requires .NET SDK 10 and Node ≥ 22.22):
 
 ```bash
-docker compose up -d postgres migrate
+docker compose up -d postgres migrate azurite
 dotnet run --project src/SnapFix.Api        # http://localhost:5080
 cd web && npm install && npm run dev        # http://localhost:5173 (proxies /api)
 ```
@@ -53,11 +54,11 @@ cd web && npm install && npm run dev        # http://localhost:5173 (proxies /ap
 dotnet test SnapFix.slnx                    # unit + integration (needs Docker for Testcontainers)
 (cd web && npm test)                        # frontend unit tests
 
-# End-to-end (Playwright), on a stack and database of its own. It uses ports 8080 and 5432.
+# End-to-end (Playwright), on a stack and database of its own. It uses ports 8080, 5432 and 10000.
 export COMPOSE_PROJECT_NAME=snapfix-e2e     # PowerShell: $env:COMPOSE_PROJECT_NAME = "snapfix-e2e"
 docker compose up -d --build --wait
 (cd web && npm run e2e)
-docker compose -p snapfix-e2e down -v       # deletes only the snapfix-e2e database
+docker compose -p snapfix-e2e down -v       # deletes only the snapfix-e2e database and photos
 unset COMPOSE_PROJECT_NAME                  # PowerShell: Remove-Item Env:COMPOSE_PROJECT_NAME
 ```
 
@@ -68,7 +69,7 @@ project in `down -v`, as above: a bare one can delete the everyday database.
 | Suite | What it proves |
 |---|---|
 | `tests/SnapFix.UnitTests` | Tenant context rules, domain validation, EF tenant guards, module boundaries (architecture tests) |
-| `tests/SnapFix.IntegrationTests` | Real PostgreSQL: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, health, OpenAPI contract |
+| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and Azurite: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, health, OpenAPI contract |
 | `web/src/**/*.test.tsx` | Login form behaviour, route guard, API client (antiforgery header, retry, problem details) |
 | `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags, configuring a shop and seeing its availability |
 

@@ -158,15 +158,49 @@ decoding. Any failure rejects the whole message.
 that result is stored. Animations keep their first frame. Original bytes and file names are never stored.
 
 **Load.** A 40-megapixel image needs about 160 MB decoded; rotating or re-encoding may need more at its peak.
-- At most **two photo requests** run at once per API instance, and 10 more wait. Queued requests wait before their
+- At most **one photo request** runs at a time per API instance, and 10 more wait. Queued requests wait before their
   body is read, before any image decoding and before the tenant transaction opens, so they hold no decoded image
   and no database connection. Further requests are refused with 429.
-- At most **two photo decodes** are active in total per API instance, whatever the number of photos. A message's
+- At most **one photo decode** is active in total per API instance, whatever the number of photos. A message's
   photos are processed one at a time, and each image is released before the next is decoded. A process-wide limit
   enforces this. A decode counts as active until its re-encoded result is complete.
-- PR 4 measures peak memory in the **runtime container** with two simultaneous maximum-size requests (three photos
-  each, at the byte and pixel limits, needing rotation). The result confirms the limit of two or lowers it, and
-  is recorded here.
+- Both limits were two until PR 4's memory measurement (below) lowered them, as agreed beforehand.
+
+**Memory, measured 2026-12-03 (PR 4).** `tests/SnapFix.PhotoMemory` runs the production request limits, processor and
+storage client in the real runtime image, limited to 2 GiB with no swap. It sends two simultaneous requests of three
+photos each, three rounds per format, every photo 7296 × 5472 (39.9 megapixels), 9.6 to 10.0 MiB and stored on its side.
+Pass: every request succeeds, nothing is killed, and the peak (cgroup `memory.peak`) is at most 1.5 GiB (1536 MiB).
+
+| Format | Peak, two active | Peak, one active |
+|---|---|---|
+| JPEG | 1284 MiB | 731 MiB |
+| JPEG, progressive | **1681 MiB: failed** | 889 MiB |
+| PNG | 1215 MiB | 692 MiB |
+| WebP, lossy | 1389 MiB | 868 MiB |
+| WebP, lossless | 1175 MiB | 699 MiB |
+
+Every request succeeded and nothing was killed, at either limit. Progressive JPEGs keep every coefficient while decoding.
+They were not in the agreed list, but any sender can choose them, so the limit became one.
+
+Limitations:
+- The host's route reads the multipart body itself, has no sign-in or database, and is not shipped or run in CI.
+  **PR 5 repeats the measurement through the real upload route.**
+- Docker Desktop on Windows (16 processors, 8 GB). Not a production size, and the garbage collector adapts to both.
+- `memory.peak` includes page cache. Each format had a new container, so long-run growth was not measured.
+- Generated images, not phone photos. Interlaced PNG was not measured, and it cannot be proved that no file costs more.
+- Decoding time was not limited. One slow upload or decode holds back every other photo request of the instance, for up
+  to the two minutes below plus any native decode. One request of three photos took 4 to 19 seconds here.
+
+**Approved for PR 4:**
+- The limits run after authorization, so anonymous requests take no slot, and before the body is read. A photo request is
+  cancelled two minutes after admission (408). A native decode cannot be interrupted, so it ends late.
+- 10 MB is 10,485,760 bytes, and 40 megapixels 40,000,000 pixels. The whole body may have 32 MiB.
+- JPEG and WebP are stored at quality 90, so lossless WebP becomes lossy. A photo above 20 MiB once re-encoded is refused.
+- Storage settings are required at startup. Readiness does not depend on storage. If an upload fails, no message is stored.
+- http links need an explicit setting (local only, off by default).
+- A `STOP` beside a photo opts out.
+- PNG orientation is read by the application, because Skia ignores it.
+- Metadata is tested with constructed files only. **Photos from a real phone are not verified.**
 
 **Storage.** One private container; names are random IDs under the tenant ID. Storage has no RLS, so a name
 is used only after an RLS-protected lookup of its `message_photos` row.
@@ -183,6 +217,16 @@ a link can use it until it expires** (accepted).
 **Unreferenced files.** Storage and PostgreSQL cannot commit together. Before uploading, a separate transaction
 commits a cleanup job for one hour later. It deletes the file if no `message_photos` row refers to it, and
 otherwise does nothing. The request must finish, or be cancelled, well within that hour.
+
+- Every attempt has random file names of its own, uploads never overwrite, and only the cleanup job deletes. A duplicate
+  that loses therefore cannot touch the winner's photos.
+- The transaction that stores a message first locks its cleanup jobs, and refuses if any has ever been due. A locked job
+  cannot be claimed, and a job claimed first makes the message fail, so cleanup never deletes a photo during ingestion.
+- A cleanup that fails five times is dead-lettered: the error is logged and the file stays (M7).
+
+**Link scope.** A link names one blob (`sr=b`) and grants only reading (`sp=r`). Tests try it against Azurite for another
+blob, listing, writing and deleting. Links and the account key do not appear in logs at any level: the storage SDK's own
+logging is off, its exceptions are not passed on, and Azurite runs with `--silent`.
 
 ## 8. API and screens
 | Route | Purpose |
@@ -227,7 +271,7 @@ These were not among decisions 1–9. Each is specified above.
 | B | Job timing, as in section 6 |
 | C | Ask the channel before setting Blocked or Failed |
 | D | A client message ID prevents duplicate replies |
-| E | Two photo requests and two photo decodes at once per API instance, subject to PR 4's memory measurement; 10 requests wait before decoding, and the rest are refused |
+| E | Two photo requests and two photo decodes at once per API instance, subject to PR 4's memory measurement (which made both one); 10 requests wait before decoding, and the rest are refused |
 | F | Unreferenced files are deleted by a job after one hour |
 | G | Separate, reusable photo links |
 | H | Phone addresses must already be E.164 |
@@ -274,7 +318,7 @@ migrated during M3 without the owner's approval. A new Compose project is used f
 - Wrong type, disguised type, HEIC, 10 MB and 40-megapixel boundaries, a fourth photo, truncated file: nothing stored.
 - No EXIF, GPS or text metadata in the stored bytes for each format, starting from real metadata; correct rotation.
 - Links expire, cannot be used for another file, and need a lookup in the right shop.
-- With two requests of three photos each, never more than two decodes are active; a queued request decodes nothing and
+- With two requests of three photos each, never more than one decode is active; a queued request decodes nothing and
   opens no transaction until it starts; a request beyond the queue gets 429.
 - A failed save leaves a file that the cleanup removes; a referenced file is kept.
 

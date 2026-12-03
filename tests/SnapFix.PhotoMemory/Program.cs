@@ -1,0 +1,157 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Microsoft.AspNetCore.WebUtilities;
+using SkiaSharp;
+using SnapFix.Api.Infrastructure.Storage;
+using SnapFix.Api.Infrastructure.Web;
+using SnapFix.Api.Modules.Conversations.Photos;
+using SnapFix.UnitTests.Conversations;
+
+// The memory measurement of ADR 0005, section 7. "serve" runs the production limits, processor and storage behind a
+// route that exists only here; "generate" and "load" run in other containers, so that they are not measured.
+return args switch
+{
+    ["generate", var directory] => Generate(directory),
+    ["load", var url, var directory, var format] => await LoadAsync(url, directory, format),
+    _ => await ServeAsync(args),
+};
+
+static async Task<int> ServeAsync(string[] args)
+{
+    var builder = WebApplication.CreateBuilder(args);
+    builder.Services.AddBlobStorage(builder.Configuration);
+    builder.Services.AddPhotoRequestLimits();
+    builder.Services.AddSingleton<PhotoDecodeGate>();
+    builder.Services.AddSingleton(services => new PhotoProcessor(services.GetRequiredService<PhotoDecodeGate>()));
+    var app = builder.Build();
+    await app.Services.GetRequiredService<BlobStore>().EnsureContainerAsync(CancellationToken.None);
+    app.UseRequestLimits();
+
+    app.MapPost("/photos", async (HttpRequest request, PhotoProcessor processor, BlobStore blobs, CancellationToken ct) =>
+    {
+        var boundary = request.ContentType!.Split("boundary=")[1].Trim('"');
+        var reader = new MultipartReader(boundary, request.Body);
+        var inputs = new List<byte[]>();
+        while (await reader.ReadNextSectionAsync(ct) is { } section)
+        {
+            using var buffer = new MemoryStream();
+            await section.Body.CopyToAsync(buffer, ct);
+            inputs.Add(buffer.ToArray());
+        }
+
+        // As ingestion does: every photo is cleaned, and all are kept, before the first upload.
+        var photos = new List<CleanPhoto>();
+        foreach (var input in inputs)
+        {
+            var result = await processor.ProcessAsync(input, ct);
+            if (result.Photo is null)
+            {
+                return Results.BadRequest(result.Error.ToString());
+            }
+
+            photos.Add(result.Photo);
+        }
+
+        foreach (var photo in photos)
+        {
+            await blobs.UploadAsync($"{Guid.Empty}/{Guid.NewGuid()}", photo.Content, photo.ContentType, ct);
+        }
+
+        GC.KeepAlive(inputs);
+        return Results.Ok(string.Join(", ", photos.Select(p => $"{p.Width}x{p.Height} {p.Content.Length}")));
+    }).LimitPhotoRequests();
+
+    app.MapGet("/memory", () => string.Create(
+        CultureInfo.InvariantCulture,
+        $"peak {Read("memory.peak") / 1048576.0:F0} MiB, limit {Read("memory.max") / 1048576.0:F0} MiB, "
+        + $"{File.ReadAllText("/sys/fs/cgroup/memory.events").ReplaceLineEndings(" ")}"));
+    await app.RunAsync();
+    return 0;
+
+    static long Read(string file) => long.Parse(File.ReadAllText($"/sys/fs/cgroup/{file}"), CultureInfo.InvariantCulture);
+}
+
+// One photo per format: 39.9 megapixels, just under 10 MB, stored on its side.
+static int Generate(string directory)
+{
+    const int width = 7296;
+    const int height = 5472;
+    foreach (var format in (SKEncodedImageFormat[])[SKEncodedImageFormat.Jpeg, SKEncodedImageFormat.Png, SKEncodedImageFormat.Webp])
+    {
+        // More noise makes a larger file: look for the most that fits.
+        var (low, high, best) = (0, 256, Array.Empty<byte>());
+        while (low < high)
+        {
+            var noise = (low + high + 1) / 2;
+            var photo = TestPhotos.WithMetadata(format, Encode(format, width, height, noise), orientation: 6);
+            if (photo.Length <= PhotoRules.MaxBytes)
+            {
+                (low, best) = (noise, photo);
+            }
+            else
+            {
+                high = noise - 1;
+            }
+        }
+
+        File.WriteAllBytes(Path.Combine(directory, $"{format.ToString().ToLowerInvariant()}.bin"), best);
+        Console.WriteLine($"{format}: {width}x{height}, {best.Length} bytes, noise {low}/256");
+    }
+
+    return 0;
+}
+
+static byte[] Encode(SKEncodedImageFormat format, int width, int height, int noise)
+{
+    var random = new Random(1);
+    using var bitmap = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+    var pixels = MemoryMarshal.Cast<byte, uint>(bitmap.GetPixelSpan());
+    for (var i = 0; i < pixels.Length; i++)
+    {
+        // Smooth, with noise in a share of the blocks.
+        var isNoise = (((i % width) >> 4) * 31 + ((i / width) >> 4) * 17) % 256 < noise;
+        pixels[i] = isNoise ? 0xFF000000 | (uint)random.Next(1 << 24) : 0xFF000000 | (uint)(((i % width) >> 5) & 0xFF);
+    }
+
+    using var map = bitmap.PeekPixels();
+    using var data = map.Encode(format, 90);
+    return data!.ToArray();
+}
+
+static async Task<int> LoadAsync(string url, string directory, string format)
+{
+    using var client = new HttpClient { BaseAddress = new Uri(url), Timeout = TimeSpan.FromMinutes(5) };
+    var photo = await File.ReadAllBytesAsync(Path.Combine(directory, $"{format}.bin"));
+    for (var attempt = 0; attempt < 60; attempt++)
+    {
+        try
+        {
+            await client.GetAsync(new Uri("/memory", UriKind.Relative));
+            break;
+        }
+        catch (HttpRequestException)
+        {
+            await Task.Delay(500);
+        }
+    }
+
+    for (var round = 1; round <= 3; round++)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var responses = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
+        {
+            using var content = new MultipartFormDataContent();
+            for (var i = 0; i < 3; i++)
+            {
+                content.Add(new ByteArrayContent(photo), "photos", $"{i}");
+            }
+
+            using var response = await client.PostAsync(new Uri("/photos", UriKind.Relative), content);
+            return $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}";
+        }));
+        Console.WriteLine($"{format} round {round}, {watch.Elapsed.TotalSeconds:F0} s: {string.Join(" | ", responses)}");
+    }
+
+    Console.WriteLine($"{format}: {await client.GetStringAsync(new Uri("/memory", UriKind.Relative))}");
+    return 0;
+}

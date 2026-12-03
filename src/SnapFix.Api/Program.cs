@@ -2,9 +2,11 @@ using NodaTime;
 using SnapFix.Api.Development;
 using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Conversations;
+using SnapFix.Api.Modules.Conversations.Photos;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Shops;
@@ -40,6 +42,7 @@ builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<TenantUnitOfWork>();
 builder.Services.AddJobs(builder.Configuration);
+builder.Services.AddBlobStorage(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IClock>(SystemClock.Instance); // scheduling works in NodaTime instants
 
@@ -71,6 +74,7 @@ builder.Services.AddOpenApi(options =>
     });
 });
 builder.Services.AddSnapFixRateLimiting(builder.Configuration);
+builder.Services.AddPhotoRequestLimits();
 // Antiforgery refuses to issue a Secure-only cookie on a plain-HTTP request. The local stack runs on
 // http://localhost, so local config (only) relaxes this; everywhere else it requires HTTPS.
 var allowAntiforgeryOverHttp = builder.Configuration.GetValue<bool>("Security:AllowAntiforgeryOverHttp");
@@ -109,8 +113,8 @@ app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
 app.UseMiddleware<TenantResolutionMiddleware>();
-app.UseRateLimiter();
 app.UseAuthorization();
+app.UseRequestLimits();
 
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") });
@@ -124,6 +128,7 @@ var api = app.MapGroup("/api").AddEndpointFilter<AntiforgeryValidationFilter>();
 api.MapAuthEndpoints();
 api.MapShopEndpoints();
 api.MapAvailabilityEndpoints();
+api.MapPhotoEndpoints();
 
 // Unknown /api routes are 404s, never the SPA's index.html.
 app.Map("/api/{**rest}", () => TypedResults.NotFound())
@@ -131,6 +136,11 @@ app.Map("/api/{**rest}", () => TypedResults.NotFound())
     .ClassifyWrite(WriteKind.Other) // accepts every method, but changes nothing
     .ExcludeFromDescription();
 app.MapFallbackToFile("index.html");
+
+if (app.Environment.IsDevelopment())
+{
+    await app.Services.GetRequiredService<BlobStore>().EnsureContainerAsync(CancellationToken.None);
+}
 
 await DevSeeder.SeedAsync(app, CancellationToken.None);
 

@@ -17,6 +17,8 @@ updates:
         patterns: ["Microsoft.*", "Npgsql*", "EFCore.*"]
         exclude-patterns: ["Microsoft.NET.Test.Sdk"] # belongs to the test group
         update-types: ["minor", "patch"]
+      skiasharp: # the managed and native packages must move together
+        patterns: ["SkiaSharp*"]
       test:
         patterns: ["xunit*", "Testcontainers*", "NetArchTest*", "Microsoft.NET.Test.Sdk"]
         update-types: ["minor", "patch"]

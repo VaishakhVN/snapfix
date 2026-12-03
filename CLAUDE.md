@@ -31,6 +31,10 @@ Requirements: docs/plan.md.
   `ChannelEndpointDirectory` for inbound messages. Until providers are authenticated (M8), `IngestInboundMessage`
   only compares the directory's tenant with the cookie's. Nothing else may use `channel_endpoints`
   (`InboundMessageArchitectureTests`).
+- Storage has no RLS. Build a blob name or link only after an RLS-protected lookup of its `message_photos` row. Links are
+  read-only for one blob. Never log a link or the account key.
+- Photos are deleted only by their cleanup job. Storing a message must hold its jobs back (`TryHoldBackAsync`).
+- Every route that accepts photos calls `LimitPhotoRequests()`.
 - `consent_events` is append-only (database trigger).
 - Do not enable `EnableRetryOnFailure`: it conflicts with the explicit transactions.
 - Connection strings set `Maximum Pool Size` well below PostgreSQL `max_connections`.

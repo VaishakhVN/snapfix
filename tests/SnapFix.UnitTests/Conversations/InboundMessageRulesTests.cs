@@ -63,6 +63,15 @@ public sealed class InboundMessageRulesTests
     }
 
     [Fact]
+    public void Photos_may_replace_text_but_are_limited()
+    {
+        Assert.Empty(Validate(text: " ", photos: 1));
+        Assert.Empty(Validate(photos: 3));
+        Assert.Contains("photos", Validate(photos: 4));
+        Assert.Contains("text", Validate(text: "a\0b", photos: 1));
+    }
+
+    [Fact]
     public void Provider_IDs_are_limited()
     {
         Assert.Empty(Validate(id: new string('x', 200)));
@@ -76,19 +85,19 @@ public sealed class InboundMessageRulesTests
     [Fact]
     public void Other_channels_and_a_missing_time_are_refused()
     {
-        Assert.Contains("channel", InboundMessageRules.Validate((ChannelType)1, "id", "+15550100", "Hi", Now));
-        Assert.Contains("receivedAt", InboundMessageRules.Validate(ChannelType.Simulated, "id", "+15550100", "Hi", default));
+        Assert.Contains("channel", InboundMessageRules.Validate((ChannelType)1, "id", "+15550100", "Hi", 0, Now));
+        Assert.Contains("receivedAt", InboundMessageRules.Validate(ChannelType.Simulated, "id", "+15550100", "Hi", 0, default));
     }
 
     [Fact]
     public void Logging_a_message_leaves_out_what_the_customer_sent()
     {
-        var logged = new InboundMessage(ChannelType.Simulated, "secret-id", "+15550100", "to", "secret text", Now).ToString();
+        var logged = new InboundMessage(ChannelType.Simulated, "secret-id", "+15550100", "to", "secret text", Now, Photos: []).ToString();
 
         Assert.DoesNotContain("secret", logged, StringComparison.Ordinal);
         Assert.DoesNotContain("+1555", logged, StringComparison.Ordinal);
     }
 
-    private static Dictionary<string, string[]> Validate(string id = "id", string from = "+15550100", string text = "Hi") =>
-        InboundMessageRules.Validate(ChannelType.Simulated, id, from, text, Now);
+    private static Dictionary<string, string[]> Validate(string id = "id", string from = "+15550100", string text = "Hi", int photos = 0) =>
+        InboundMessageRules.Validate(ChannelType.Simulated, id, from, text, photos, Now);
 }

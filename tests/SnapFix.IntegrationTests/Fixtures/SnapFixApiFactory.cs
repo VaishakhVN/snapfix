@@ -17,6 +17,11 @@ public sealed class SnapFixApiFactory(string connectionString, IReadOnlyDictiona
         // Tests share one in-memory client address; keep the default login limit out of the way.
         builder.UseSetting("RateLimiting:Login:PermitLimit", "10000");
 
+        foreach (var (key, value) in IntegrationFixture.StorageSettings)
+        {
+            builder.UseSetting(key, value);
+        }
+
         foreach (var (key, value) in settings ?? new Dictionary<string, string>())
         {
             builder.UseSetting(key, value);

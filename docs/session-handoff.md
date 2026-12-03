@@ -6,10 +6,10 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-The last code merge is **`05151c4`** (#49, the job runner). Its CI run 47179885899 passed on its first attempt: backend (196 unit,
-410 integration), frontend (273 Vitest) and E2E (9 Playwright).
+The last code merge is **`6f8cd5f`** (#51, inbound messages). Its CI run 47186540812 passed on its first attempt: backend (230 unit,
+444 integration), frontend (273 Vitest) and E2E (9 Playwright).
 
-Before the merge, E2E on #49 hit its 15-minute limit while downloading Playwright's system packages, and passed
+Before its merge, E2E on #49 hit its 15-minute limit while downloading Playwright's system packages, and passed
 unchanged on a rerun. If that recurs, cache or preinstall them in a separate CI PR.
 
 ## Milestone 3
@@ -21,27 +21,32 @@ Scope and design are approved: [ADR 0005](adr/0005-conversations-jobs-and-photos
 |---|---|---|
 | 1 | ADR 0005 | Merged (#48) |
 | 2 | Job runner, D3 architecture test | Merged (#49) |
-| 3 | Inbound messages, routing, opt-out records | In review; see the open PRs |
-| 4 | Photos and Azurite | Not started |
+| 3 | Inbound messages, routing, opt-out records | Merged (#51) |
+| 4 | Photos and Azurite | In review; see the open PRs |
 | 5 | Inbox API, outbound delivery, simulated channel | Not started |
 | 6 | Staff inbox UI | Not started |
 | 7 | Customer Simulator UI | Not started |
 | 8 | E2E tests and acceptance audit | Not started |
 
-The job runner has no handlers yet, so it does nothing in a running API. PR 4 (photo cleanup) and PR 5 (delivery)
-add them. PR 4 must also measure photo memory (ADR 0005, section 7).
+PR 4 adds the first job handler (photo cleanup) and the photo link route. Its memory measurement lowered both photo limits
+from two to one (ADR 0005, section 7). Its migration is `MessagePhotos`.
+
+Not verified by PR 4: photos from a real phone, the Azurite image's own vulnerabilities, deployed storage (M7), and memory
+through the real upload route (PR 5).
+
+`tests/SnapFix.PhotoMemory` (the measurement's host) is outside the solution, CI and the images, so nothing checks that it
+still compiles. Build it by hand before relying on it, and first of all for PR 5's measurement.
 
 Not covered by PR 2's tests: a real process receiving a shutdown signal.
 
-PR 3 adds no routes: nothing calls `IngestInboundMessage` in a running API until PR 5.
+Nothing calls `IngestInboundMessage` in a running API until PR 5.
 
-Carried forward from PR 2's review and PR 3's plan; ADR 0005 has the details:
+Carried forward; ADR 0005 has the details:
 
 | When | What |
 |---|---|
-| PR 4 | Recursive `HttpContext` check of handler constructors |
-| PR 5 | Unique delivery key; token check just before hand-over; channel timeout; process kill around the delivery; order of simultaneous replies. Simulator route outside `TenantUnitOfWorkFilter`, as a guarded exception; 404 and 401; opt-out applied to replies |
-| M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner |
+| PR 5 | Unique delivery key; token check just before hand-over; channel timeout; process kill around the delivery; order of simultaneous replies. Simulator route outside `TenantUnitOfWorkFilter`, as a guarded exception; 404 and 401; opt-out applied to replies. Upload route: `LimitPhotoRequests()`, antiforgery checked before the body is read, no ordinary form binding; repeat the memory measurement through it |
+| M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner. Managed identity, a provisioned container and https links for storage; a vulnerability check of the Azurite image (deferred from PR 4); dead-lettered photo cleanups |
 | Before production | Enforce `tenants.is_active` everywhere together |
 | M8 | Erasure, including job rows, with an audited way around the append-only trigger on `consent_events` |
 
@@ -88,5 +93,5 @@ Nothing remains. The follow-ups below were set aside and are not part of Milesto
 
 > SnapFix Milestone 3 is in progress. Read `CLAUDE.md`, `docs/session-handoff.md` and
 > `docs/adr/0005-conversations-jobs-and-photos.md`, then compare them with the live Git, CI, PR and Docker state
-> and report any differences. The handoff's baseline is `05151c4`; `main` may be ahead of it. Do not start or merge a
+> and report any differences. The handoff's baseline is `6f8cd5f`; `main` may be ahead of it. Do not start or merge a
 > PR until I approve it. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

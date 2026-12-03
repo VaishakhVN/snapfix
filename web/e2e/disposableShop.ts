@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 /** The password of every disposable account: the seeded owner's, whose hash is copied. */
 export const password = requiredEnv("SEED_OWNER_PASSWORD");
 
 export interface DisposableShop {
+  readonly id: string;
   readonly name: string;
   readonly ownerEmail: string;
   readonly staffEmail: string;
@@ -23,6 +24,7 @@ const repository = fileURLToPath(new URL("../..", import.meta.url));
 export function createDisposableShop(): DisposableShop {
   const id = randomUUID();
   const shop = {
+    id,
     name: `E2E ${id}`,
     ownerEmail: `owner-${id}@e2e.test`,
     staffEmail: `staff-${id}@e2e.test`,
@@ -57,15 +59,69 @@ export function createDisposableShop(): DisposableShop {
   return shop;
 }
 
-function psql(sql: string): string {
-  return execFileSync(
-    "docker",
-    // prettier-ignore
-    ["compose", "-p", composeProject(), "exec", "-T", "postgres",
-      "psql", "-U", "postgres", "-d", "snapfix", "-v", "ON_ERROR_STOP=1", "-qAt"],
-    { cwd: repository, input: sql, encoding: "utf8" },
-  ).trim();
+/**
+ * Gives the shop a conversation with one photo, and returns the path its link comes from. Straight into the
+ * database and Azurite, because no upload route exists yet. The photo is never processed here: any image will do.
+ */
+export async function addPhoto(shop: DisposableShop, image: Buffer): Promise<string> {
+  const [customer, contact, conversation, message, photo] = Array.from({ length: 5 }, () => randomUUID());
+  await uploadBlob(`${shop.id}/${photo}`, image);
+  psql(`
+    BEGIN;
+    INSERT INTO customers (id, tenant_id, created_at) VALUES ('${customer}', '${shop.id}', now());
+    INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
+    VALUES ('${contact}', '${shop.id}', '${customer}', 'Simulated', '+15550100');
+    INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at)
+    VALUES ('${conversation}', '${shop.id}', '${contact}', now());
+    INSERT INTO messages (id, tenant_id, conversation_id, channel, provider_message_id, received_at)
+    VALUES ('${message}', '${shop.id}', '${conversation}', 'Simulated', '${message}', now());
+    INSERT INTO message_photos (id, tenant_id, message_id, position, content_type, width, height)
+    VALUES ('${photo}', '${shop.id}', '${message}', 0, 'image/png', 2, 1);
+    COMMIT;`);
+  return `/api/conversations/${conversation}/photos/${photo}/link`;
 }
+
+/** Signed with Azurite's published development key, which opens nothing else. */
+async function uploadBlob(name: string, content: Buffer): Promise<void> {
+  const key = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+  const account = "devstoreaccount1";
+  const path = `/${account}/photos/${name}`;
+  const headers = {
+    "x-ms-blob-type": "BlockBlob",
+    "x-ms-date": new Date().toUTCString(),
+    "x-ms-version": "2021-12-02",
+  };
+  const signed = [
+    "PUT", "", "", content.length, "", "image/png", "", "", "", "", "", "",
+    ...Object.entries(headers).map(([header, value]) => `${header}:${value}`),
+    `/${account}${path}`,
+  ].join("\n");
+  const signature = createHmac("sha256", Buffer.from(key, "base64")).update(signed, "utf8").digest("base64");
+  const response = await fetch(`http://127.0.0.1:10000${path}`, {
+    method: "PUT",
+    headers: { ...headers, "Content-Type": "image/png", Authorization: `SharedKey ${account}:${signature}` },
+    body: new Uint8Array(content),
+  });
+  if (!response.ok) {
+    throw new Error(`The photo could not be stored: ${response.status}`);
+  }
+}
+
+/** Everything the stack has logged. */
+export const stackLogs = (): string => compose(["logs", "--no-color"]);
+
+function psql(sql: string): string {
+  const command = ["psql", "-U", "postgres", "-d", "snapfix", "-v", "ON_ERROR_STOP=1", "-qAt"];
+  return compose(["exec", "-T", "postgres", ...command], sql).trim();
+}
+
+const compose = (args: string[], input?: string): string =>
+  execFileSync("docker", ["compose", "-p", composeProject(), ...args], {
+    cwd: repository,
+    input,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
 
 /** Never a default: the everyday stack keeps its data. */
 function composeProject(): string {

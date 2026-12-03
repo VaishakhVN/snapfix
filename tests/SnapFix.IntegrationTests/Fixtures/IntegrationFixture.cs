@@ -1,9 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SnapFix.Api.Development;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.IntegrationTests.Fixtures;
+using Testcontainers.Azurite;
 using Testcontainers.PostgreSql;
 
 [assembly: AssemblyFixture(typeof(IntegrationFixture))]
@@ -28,7 +31,15 @@ public sealed class IntegrationFixture : IAsyncLifetime
         .WithEnvironment("SNAPFIX_APP_PASSWORD", AppPassword)
         .Build();
 
+    private readonly AzuriteContainer _storage = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:3.38.0").Build();
+
     private SnapFixApiFactory? _api;
+
+    /// <summary>
+    /// Azurite's published development key. Every API under test uses the same storage, because any of them may run
+    /// a cleanup job.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string?> StorageSettings { get; private set; } = new Dictionary<string, string?>();
 
     /// <summary>The default API instance shared by tests that need no special configuration.</summary>
     public SnapFixApiFactory Api => _api ?? throw new InvalidOperationException("Fixture not initialized.");
@@ -83,7 +94,16 @@ public sealed class IntegrationFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        await _container.StartAsync();
+        await Task.WhenAll(_container.StartAsync(), _storage.StartAsync());
+        var endpoint = _storage.GetBlobEndpoint().TrimEnd('/');
+        StorageSettings = new Dictionary<string, string?>
+        {
+            ["Storage:ServiceEndpoint"] = endpoint,
+            ["Storage:PublicEndpoint"] = endpoint,
+            ["Storage:AccountName"] = "devstoreaccount1",
+            ["Storage:AccountKey"] = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==",
+            ["Storage:AllowHttpLinks"] = "true",
+        };
 
         var options = new DbContextOptionsBuilder<AppDbContext>();
         AppDbContext.Configure(options, MigratorConnectionString);
@@ -94,6 +114,7 @@ public sealed class IntegrationFixture : IAsyncLifetime
 
         _api = new SnapFixApiFactory(AppConnectionString());
         await ShopProvisioner.EnsureRolesAsync(_api.Services);
+        await _api.Services.GetRequiredService<BlobStore>().EnsureContainerAsync(CancellationToken.None);
     }
 
     public async ValueTask DisposeAsync()
@@ -104,6 +125,7 @@ public sealed class IntegrationFixture : IAsyncLifetime
         }
 
         await _container.DisposeAsync();
+        await _storage.DisposeAsync();
     }
 
     private string ConnectionString(string username, string password) =>

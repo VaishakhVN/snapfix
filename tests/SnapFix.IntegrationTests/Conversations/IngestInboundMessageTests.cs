@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Domain;
@@ -330,7 +333,10 @@ public sealed class IngestInboundMessageTests(IntegrationFixture fixture)
     public async Task Text_and_addresses_reach_neither_the_logs_nor_the_jobs()
     {
         var logs = new RecordingLogs();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(IntegrationFixture.StorageSettings).Build();
         var services = new ServiceCollection();
+        services.AddJobs(configuration);
+        services.AddBlobStorage(configuration);
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         services.AddDbContext<AppDbContext>(o => AppDbContext.Configure(o, fixture.AppConnectionString()));
         services.AddScoped<TenantContext>();
@@ -368,7 +374,7 @@ public sealed class IngestInboundMessageTests(IntegrationFixture fixture)
     }
 
     private static InboundMessage NewMessage(string id, string text, string from, string to, DateTimeOffset? at = null) =>
-        new(ChannelType.Simulated, id, from, to, text, at ?? DateTimeOffset.UtcNow);
+        new(ChannelType.Simulated, id, from, to, text, at ?? DateTimeOffset.UtcNow, Photos: []);
 
     private Task<string> ReadAsync(Guid shop, string sql) => fixture.ReadAsTenantAsync(shop, sql, Ct);
 
