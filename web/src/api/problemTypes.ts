@@ -1,3 +1,4 @@
 /** Match ProblemTypes on the server. */
 export const STALE_EDIT = "urn:snapfix:problem:stale-edit";
 export const CURRENCY_IN_USE = "urn:snapfix:problem:currency-in-use";
+export const CURRENCY_CHANGED = "urn:snapfix:problem:currency-changed";
