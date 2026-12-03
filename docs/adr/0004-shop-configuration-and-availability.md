@@ -66,6 +66,9 @@ record them. Section 9 records further details approved with this ADR.
 - Records may overlap and stay independent: deleting one leaves the others effective. They may fall
   outside current hours.
 - The optional reason is internal and never in the availability response.
+- On create and update, dates and both minute fields must be sent; both minutes null means all day. The
+  reason may be omitted or null, and either on a full update removes it. It is one line. The calendar's
+  two extreme dates are refused.
 
 **Fit:** a repair must lie within one uninterrupted open period, after closures, on one shop-local
 date. Ending exactly at closing is allowed. A service too long for every period is allowed, with an

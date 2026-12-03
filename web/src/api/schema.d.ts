@@ -178,7 +178,7 @@ export interface components {
             /** @description Internal note. Never shown to customers. */
             reason: null | string;
         };
-        /** @description A new closure. Every field must be present: null minutes mean all day, so leaving them out by mistake must not close the shop for longer than intended. */
+        /** @description A new closure. Dates and minutes must be present: both minutes null means all day, so leaving them out by mistake must not close the shop for longer than intended. The reason may be left out. */
         CreateClosureRequest: {
             /**
              * Format: date
@@ -200,8 +200,8 @@ export interface components {
              * @description Minutes after local midnight, 1-1440, or null for an all-day closure. 1440 is 24:00.
              */
             endMinute: null | number | string;
-            /** @description Optional internal note, at most 200 characters. Do not enter health or personal details. */
-            reason: null | string;
+            /** @description Optional internal note, one line of at most 200 characters. Omitted or null means no reason, also when replacing a closure that had one. Do not enter health or personal details. */
+            reason?: null | string;
         };
         HttpValidationProblemDetails: {
             type?: null | string;
@@ -246,7 +246,7 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
-        /** @description A complete replacement. Version is the one the edit was based on; a stale one is refused. */
+        /** @description A complete replacement: leaving out the reason removes it. Version is the one the edit was based on; a stale one is refused. */
         UpdateClosureRequest: {
             /** Format: int32 */
             version: number;
@@ -270,8 +270,8 @@ export interface components {
              * @description Minutes after local midnight, 1-1440, or null for an all-day closure. 1440 is 24:00.
              */
             endMinute: null | number | string;
-            /** @description Optional internal note, at most 200 characters. Do not enter health or personal details. */
-            reason: null | string;
+            /** @description Optional internal note, one line of at most 200 characters. Omitted or null means no reason, also when replacing a closure that had one. Do not enter health or personal details. */
+            reason?: null | string;
         };
         /** @description A whole profile. Version is the one the edit was based on; a stale one is refused. */
         UpdateShopRequest: {

@@ -380,11 +380,31 @@ public sealed class ClosureTests(IntegrationFixture fixture)
     }
 
     [Theory]
+    [InlineData(null)] // left out
+    [InlineData("null")]
+    public async Task The_reason_is_optional_and_a_full_replacement_without_one_removes_it(string? json)
+    {
+        var (_, client) = await SignedInOwnerAsync();
+        using var dispose = client;
+        using var createContent = Json(Body("reason", json));
+        using var created = await client.Http.PostAsync("/api/shop/closures", createContent, Ct);
+        var existing = await CreateAsync(client, Holiday);
+        Assert.Equal("Holiday", existing.Reason);
+
+        using var editContent = Json(Body("reason", json));
+        using var edited = await client.Http.PutAsync($"/api/shop/closures/{existing.Id}", editContent, Ct);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        Assert.All(await ListAsync(client), c => Assert.Null(c.Reason));
+        Assert.Equal(2, (await ListAsync(client)).Count);
+    }
+
+    [Theory]
     [InlineData("firstDate", null)]
     [InlineData("lastDate", null)]
     [InlineData("startMinute", null)] // leaving minutes out must not silently mean "all day"
     [InlineData("endMinute", null)]
-    [InlineData("reason", null)]
     [InlineData("firstDate", "\"2026-02-30\"")]
     [InlineData("firstDate", "\"01/06/2026\"")]
     [InlineData("firstDate", "\"2026-06-01T10:00:00Z\"")]

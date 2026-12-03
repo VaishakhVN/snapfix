@@ -18,8 +18,8 @@ public sealed record ClosureResponse(
     [property: Description("Internal note. Never shown to customers.")] string? Reason);
 
 /// <summary>
-/// A new closure. Every field must be present: null minutes mean all day, so leaving them out by
-/// mistake must not close the shop for longer than intended.
+/// A new closure. Dates and minutes must be present: both minutes null means all day, so leaving them
+/// out by mistake must not close the shop for longer than intended. The reason may be left out.
 /// </summary>
 public sealed record CreateClosureRequest(
     [property: Description("First closed local date.")]
@@ -34,11 +34,13 @@ public sealed record CreateClosureRequest(
     [property: Description("Minutes after local midnight, 1-1440, or null for an all-day closure. 1440 is 24:00.")]
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)]
     int? EndMinute,
-    [property: Description("Optional internal note, at most 200 characters. Do not enter health or personal details.")]
-    [property: JsonRequired]
-    string? Reason);
+    [property: Description("Optional internal note, one line of at most 200 characters. Omitted or null means no reason, also when replacing a closure that had one. Do not enter health or personal details.")]
+    string? Reason = null);
 
-/// <summary>A complete replacement. Version is the one the edit was based on; a stale one is refused.</summary>
+/// <summary>
+/// A complete replacement: leaving out the reason removes it. Version is the one the edit was based on;
+/// a stale one is refused.
+/// </summary>
 public sealed record UpdateClosureRequest(
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] int Version,
     [property: Description("First closed local date.")]
@@ -53,6 +55,5 @@ public sealed record UpdateClosureRequest(
     [property: Description("Minutes after local midnight, 1-1440, or null for an all-day closure. 1440 is 24:00.")]
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)]
     int? EndMinute,
-    [property: Description("Optional internal note, at most 200 characters. Do not enter health or personal details.")]
-    [property: JsonRequired]
-    string? Reason);
+    [property: Description("Optional internal note, one line of at most 200 characters. Omitted or null means no reason, also when replacing a closure that had one. Do not enter health or personal details.")]
+    string? Reason = null);
