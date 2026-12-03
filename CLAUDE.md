@@ -23,8 +23,8 @@ Requirements: docs/plan.md.
 ## Tenancy (security-critical)
 - Tenant-owned entities implement `ITenantOwned`. Their tables need `EnableTenantRls` in the
   migration; `DatabaseRoleTests` fails otherwise. Platform tables (tenants, users) have no RLS.
-- Tenant-scoped endpoints must go through `TenantUnitOfWorkFilter` (or `TenantUnitOfWork` in
-  jobs). It sets `app.tenant_id` with `set_config(..., true)` (transaction-local). Never use a
+- Tenant-scoped endpoints must go through `TenantUnitOfWorkFilter`, added with `.RequireTenant()` (or
+  `TenantUnitOfWork` in jobs). It sets `app.tenant_id` with `set_config(..., true)` (transaction-local). Never use a
   session-level `SET`.
 - The tenant comes only from the auth cookie claim (or a job row), never from request input.
 - Do not enable `EnableRetryOnFailure`: it conflicts with the explicit transactions.
@@ -32,6 +32,8 @@ Requirements: docs/plan.md.
 
 ## API conventions
 - Errors are RFC 7807 ProblemDetails. State-changing endpoints require the antiforgery header.
+- Every state-changing `/api` endpoint calls `.ClassifyWrite(...)`. Configuration writes require the
+  `ManageShopConfiguration` policy (`EndpointGuardTests`).
 - After an API change, refresh `web/openapi/snapfix.v1.json` and run `npm run gen:api`
   (see README). CI fails if they drift.
 

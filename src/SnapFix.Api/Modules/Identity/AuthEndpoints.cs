@@ -24,10 +24,12 @@ public static class AuthEndpoints
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitPolicies.Login)
             .WithName("Login")
+            .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
         auth.MapPost("/logout", Logout)
             .RequireAuthorization()
             .WithName("Logout")
+            .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
         auth.MapGet("/me", GetSession)

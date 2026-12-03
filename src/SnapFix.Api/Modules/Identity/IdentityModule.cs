@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Modules.Identity.Contracts;
 
 namespace SnapFix.Api.Modules.Identity;
 
@@ -10,7 +11,10 @@ public static class IdentityModule
     public static IServiceCollection AddIdentityModule(this IServiceCollection services)
     {
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
-        services.AddAuthorization();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(AuthorizationPolicies.ManageShopConfiguration, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireRole(Roles.Owner));
 
         services.AddIdentityCore<ApplicationUser>(options =>
             {

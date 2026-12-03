@@ -13,7 +13,7 @@ public static class ShopEndpoints
         var shop = api.MapGroup("/shop")
             .WithTags("Shop")
             .RequireAuthorization()
-            .AddEndpointFilter<TenantUnitOfWorkFilter>();
+            .RequireTenant();
 
         shop.MapGet("/", GetCurrentShop)
             .WithName("GetCurrentShop")
