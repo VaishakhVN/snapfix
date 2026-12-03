@@ -177,6 +177,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns when a service could be performed, from hours, closures and duration. It does not account for bookings. */
+        get: operations["GetAvailability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -184,6 +201,47 @@ export interface components {
         AntiforgeryTokenResponse: {
             token: string;
             headerName: string;
+        };
+        /** @description Possible starts for one service. They reflect opening hours, closures and the service's duration, and do not account for bookings. Each slot is an alternative, not part of a set to book together. */
+        AvailabilityResponse: {
+            /** Format: uuid */
+            serviceId: string;
+            /** @description The shop's IANA time zone. Every date and time here is in it. */
+            timeZone: string;
+            /**
+             * Format: date
+             * @description First shop-local date asked for, inclusive.
+             */
+            from: string;
+            /**
+             * Format: date
+             * @description Last shop-local date asked for, inclusive.
+             */
+            to: string;
+            /**
+             * Format: date
+             * @description First bookable shop-local date: today. Earlier dates have no slots.
+             */
+            bookableFrom: string;
+            /**
+             * Format: date
+             * @description Last bookable shop-local date, inclusive. Later dates have no slots.
+             */
+            bookableTo: string;
+            /** @description In time order. */
+            slots: components["schemas"]["AvailableSlot"][];
+        };
+        AvailableSlot: {
+            /**
+             * Format: date-time
+             * @description Shop-local start with its UTC offset. Show this local time as it is.
+             */
+            start: string;
+            /**
+             * Format: date-time
+             * @description Shop-local end with its UTC offset. Show this local time as it is.
+             */
+            end: string;
         };
         /** @description Time the shop is closed, exactly as entered. Closures may overlap and are independent records. */
         ClosureResponse: {
@@ -1225,6 +1283,77 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetAvailability: {
+        parameters: {
+            query?: {
+                serviceId?: string;
+                /** @description First shop-local date (YYYY-MM-DD), inclusive. Give both dates or neither; neither means 7 dates from today. */
+                from?: string;
+                /** @description Last shop-local date (YYYY-MM-DD), inclusive, at most 14 dates in all. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

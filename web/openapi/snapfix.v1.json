@@ -968,6 +968,103 @@
           }
         }
       }
+    },
+    "/api/availability": {
+      "get": {
+        "tags": [
+          "Availability"
+        ],
+        "summary": "Returns when a service could be performed, from hours, closures and duration. It does not account for bookings.",
+        "operationId": "GetAvailability",
+        "parameters": [
+          {
+            "name": "serviceId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First shop-local date (YYYY-MM-DD), inclusive. Give both dates or neither; neither means 7 dates from today.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Last shop-local date (YYYY-MM-DD), inclusive, at most 14 dates in all.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -984,6 +1081,75 @@
           },
           "headerName": {
             "type": "string"
+          }
+        }
+      },
+      "AvailabilityResponse": {
+        "required": [
+          "serviceId",
+          "timeZone",
+          "from",
+          "to",
+          "bookableFrom",
+          "bookableTo",
+          "slots"
+        ],
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "The shop's IANA time zone. Every date and time here is in it."
+          },
+          "from": {
+            "type": "string",
+            "description": "First shop-local date asked for, inclusive.",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "description": "Last shop-local date asked for, inclusive.",
+            "format": "date"
+          },
+          "bookableFrom": {
+            "type": "string",
+            "description": "First bookable shop-local date: today. Earlier dates have no slots.",
+            "format": "date"
+          },
+          "bookableTo": {
+            "type": "string",
+            "description": "Last bookable shop-local date, inclusive. Later dates have no slots.",
+            "format": "date"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableSlot"
+            },
+            "description": "In time order."
+          }
+        },
+        "description": "Possible starts for one service. They reflect opening hours, closures and the service's duration, and do not account for bookings. Each slot is an alternative, not part of a set to book together."
+      },
+      "AvailableSlot": {
+        "required": [
+          "start",
+          "end"
+        ],
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "description": "Shop-local start with its UTC offset. Show this local time as it is.",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "description": "Shop-local end with its UTC offset. Show this local time as it is.",
+            "format": "date-time"
           }
         }
       },
@@ -1565,6 +1731,9 @@
     },
     {
       "name": "Shop"
+    },
+    {
+      "name": "Availability"
     }
   ]
 }

@@ -1,9 +1,12 @@
+using NodaTime;
 using SnapFix.Api.Development;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Shops;
+using SnapFix.Api.Modules.Shops.Contracts;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,6 +38,7 @@ builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<TenantUnitOfWork>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IClock>(SystemClock.Instance); // scheduling works in NodaTime instants
 
 // Web
 builder.Services.AddProblemDetails();
@@ -79,6 +83,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", t
 
 // Modules
 builder.Services.AddIdentityModule();
+builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();
 
 var app = builder.Build();
 
@@ -113,6 +118,7 @@ if (!app.Environment.IsProduction())
 var api = app.MapGroup("/api").AddEndpointFilter<AntiforgeryValidationFilter>();
 api.MapAuthEndpoints();
 api.MapShopEndpoints();
+api.MapAvailabilityEndpoints();
 
 // Unknown /api routes are 404s, never the SPA's index.html.
 app.Map("/api/{**rest}", () => TypedResults.NotFound())
