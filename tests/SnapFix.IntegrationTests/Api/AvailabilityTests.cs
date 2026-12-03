@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -161,6 +162,66 @@ public sealed class AvailabilityTests(IntegrationFixture fixture)
         Assert.Equal([$"2026-06-01T09:00:00{offset}/2026-06-01T09:30:00{offset}"], Text(availability));
     }
 
+    // --- Ambiguous local times ---
+
+    [Fact]
+    public async Task A_repeated_start_is_ambiguous_even_when_only_its_second_occurrence_is_bookable()
+    {
+        await using var app = StartApp(Instant.FromUtc(2026, 10, 31, 12, 0));
+        var (_, owner) = await app.SignedInOwnerAsync();
+        using var dispose = owner;
+        await PutProfileAsync(owner, Chicago, version: 1);
+        await PutHoursAsync(owner, 1, new WeeklyPeriod(7, 90, 180)); // Sunday 01:30-03:00
+
+        // The first 01:30 runs into the second 01:00, when the shop is closed.
+        var service = await CreateServiceAsync(owner, minutes: 90);
+
+        var availability = await GetAsync(owner, $"serviceId={service}&from=2026-11-01&to=2026-11-01");
+
+        Assert.Equal(["2026-11-01T01:30:00-06:00/2026-11-01T03:00:00-06:00"], Text(availability));
+        var slot = Assert.Single(availability.Slots);
+        Assert.True(slot.StartIsAmbiguous);
+        Assert.False(slot.EndIsAmbiguous);
+    }
+
+    /// <summary>In the expected slots, * marks a time reported as ambiguous.</summary>
+    [Theory]
+    // Every occurrence of a repeated time, at both ends; the repeated hour excludes 02:00.
+    [InlineData(
+        Chicago, "2026-10-31T12:00Z", "2026-11-01", 60, 120, 60,
+        "01:00-05:00*/01:00-06:00* 01:15-05:00*/01:15-06:00* 01:30-05:00*/01:30-06:00* 01:45-05:00*/01:45-06:00* 01:00-06:00*/02:00-06:00")]
+    // Only the end.
+    [InlineData(Chicago, "2026-10-31T12:00Z", "2026-11-01", 45, 75, 30, "00:45-05:00/01:15-05:00*")]
+    // Notice leaves only the second 01:30.
+    [InlineData(Chicago, "2026-11-01T05:00Z", "2026-11-01", 90, 120, 30, "01:30-06:00*/02:00-06:00")]
+    // A half-hour rollback.
+    [InlineData(
+        "Australia/Lord_Howe", "2026-04-04T00:00Z", "2026-04-05", 75, 135, 30,
+        "01:15+11:00/01:45+11:00* 01:30+11:00*/01:30+10:30* 01:45+11:00*/01:45+10:30* 01:30+10:30*/02:00+10:30 01:45+10:30*/02:15+10:30")]
+    // A spring change, where the offsets differ but no time repeats.
+    [InlineData(
+        Chicago, "2026-03-07T12:00Z", "2026-03-08", 90, 210, 30,
+        "01:30-06:00/03:00-05:00 01:45-06:00/03:15-05:00 03:00-05:00/03:30-05:00")]
+    // An ordinary Sunday.
+    [InlineData(Chicago, "2026-06-06T12:00Z", "2026-06-07", 90, 150, 60, "01:30-05:00/02:30-05:00")]
+    public async Task Each_end_of_a_slot_says_whether_its_own_local_time_is_ambiguous(
+        string zone, string now, string sunday, int opens, int closes, int minutes, string expected)
+    {
+        await using var app = StartApp(Instant.FromDateTimeOffset(DateTimeOffset.Parse(now, CultureInfo.InvariantCulture)));
+        var (_, owner) = await app.SignedInOwnerAsync();
+        using var dispose = owner;
+        await PutProfileAsync(owner, zone, version: 1);
+        await PutHoursAsync(owner, 1, new WeeklyPeriod(7, opens, closes));
+        var service = await CreateServiceAsync(owner, minutes);
+
+        var availability = await GetAsync(owner, $"serviceId={service}&from={sunday}&to={sunday}");
+
+        Assert.Equal(
+            expected.Split(' '),
+            availability.Slots.Select(s =>
+                $"{s.Start:HH:mmzzz}{(s.StartIsAmbiguous ? "*" : "")}/{s.End:HH:mmzzz}{(s.EndIsAmbiguous ? "*" : "")}"));
+    }
+
     // --- Who may read, and whose data ---
 
     [Fact]
@@ -254,7 +315,7 @@ public sealed class AvailabilityTests(IntegrationFixture fixture)
             document.RootElement.EnumerateObject().Select(p => p.Name));
         Assert.All(
             document.RootElement.GetProperty("slots").EnumerateArray(),
-            s => Assert.Equal(["start", "end"], s.EnumerateObject().Select(p => p.Name)));
+            s => Assert.Equal(["start", "end", "startIsAmbiguous", "endIsAmbiguous"], s.EnumerateObject().Select(p => p.Name)));
     }
 
     // --- Dates ---

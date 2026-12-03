@@ -242,6 +242,10 @@ export interface components {
              * @description Shop-local end with its UTC offset. Show this local time as it is.
              */
             end: string;
+            /** @description The start's local time happens twice, so show its offset. True even if only one occurrence is offered. */
+            startIsAmbiguous: boolean;
+            /** @description The end's local time happens twice, so show its offset. Independent of the start. */
+            endIsAmbiguous: boolean;
         };
         /** @description Time the shop is closed, exactly as entered. Closures may overlap and are independent records. */
         ClosureResponse: {

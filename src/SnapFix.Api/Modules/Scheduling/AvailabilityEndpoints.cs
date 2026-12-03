@@ -108,9 +108,16 @@ public static class AvailabilityEndpoints
             last.ToDateOnly(),
             bookableFrom.ToDateOnly(),
             bookableTo.ToDateOnly(),
-            [.. SlotGenerator.Generate(request).Select(
-                s => new AvailableSlot(s.Start.ToDateTimeOffset(), s.End.ToDateTimeOffset()))]));
+            [.. SlotGenerator.Generate(request).Select(s => new AvailableSlot(
+                s.Start.ToDateTimeOffset(),
+                s.End.ToDateTimeOffset(),
+                IsAmbiguous(s.Start, zone),
+                IsAmbiguous(s.End, zone)))]));
     }
+
+    /// <summary>Whether this local time happens twice, even if the other occurrence is not offered.</summary>
+    private static bool IsAmbiguous(OffsetDateTime time, DateTimeZone zone) =>
+        zone.MapLocal(time.LocalDateTime).Count > 1;
 
     private static Dictionary<string, string[]> Validate(
         Guid? serviceId, string? from, string? to, out (LocalDate First, LocalDate Last)? requested)
