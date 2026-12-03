@@ -668,6 +668,306 @@
           }
         }
       }
+    },
+    "/api/shop/services": {
+      "get": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Returns every service, by name.",
+        "operationId": "GetServices",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Adds a service. Owner only.",
+        "operationId": "CreateService",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/shop/services/{id}": {
+      "put": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Replaces one service. Owner only. The version must be the one the edit was based on.",
+        "operationId": "UpdateService",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateServiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Permanently removes one service. Owner only. Nothing references services in Milestone 2.",
+        "operationId": "DeleteService",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -796,6 +1096,48 @@
         },
         "description": "A new closure. Dates and minutes must be present: both minutes null means all day, so leaving them out by mistake must not close the shop for longer than intended. The reason may be left out."
       },
+      "CreateServiceRequest": {
+        "required": [
+          "name",
+          "durationMinutes",
+          "priceMin",
+          "priceMax"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "One line of 1-200 characters, without control characters. Surrounding spaces are removed."
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "description": "Minutes one bench is occupied, 1-1440.",
+            "format": "int32"
+          },
+          "priceMin": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Must be sent. Null for price on request, or a decimal string such as \"49.90\" from 0 up: digits with an optional period, no sign, exponent, separators or leading zeros, at most 9 whole digits and no more decimals than the currency has. Never rounded."
+          },
+          "priceMax": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Must be sent. Null exactly when priceMin is null; otherwise in the same format and at least priceMin. Equal to priceMin for a fixed price."
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The shop currency the owner saw when entering the prices. Required with prices; omitted or null without them. It is checked against the shop, never used to choose a currency."
+          }
+        },
+        "description": "A new service. Both prices must be present: null for price on request, \"0\" for free. Leaving them out by mistake must not change what the service costs."
+      },
       "HttpValidationProblemDetails": {
         "type": "object",
         "properties": {
@@ -895,6 +1237,58 @@
             ]
           }
         }
+      },
+      "ServiceResponse": {
+        "required": [
+          "id",
+          "version",
+          "name",
+          "durationMinutes",
+          "priceMin",
+          "priceMax",
+          "currency"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "description": "Minutes one bench is occupied, 1-1440.",
+            "format": "int32"
+          },
+          "priceMin": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Decimal string at the currency's precision, or null for price on request."
+          },
+          "priceMax": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Decimal string at the currency's precision, or null for price on request."
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "ISO 4217 code of the prices, or null for price on request."
+          }
+        },
+        "description": "A repair service. Both prices null means price on request; \"0\" to \"0\" means genuinely free."
       },
       "SessionResponse": {
         "required": [
@@ -1015,6 +1409,53 @@
           }
         },
         "description": "A complete replacement: leaving out the reason removes it. Version is the one the edit was based on; a stale one is refused."
+      },
+      "UpdateServiceRequest": {
+        "required": [
+          "version",
+          "name",
+          "durationMinutes",
+          "priceMin",
+          "priceMax"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string",
+            "description": "One line of 1-200 characters, without control characters. Surrounding spaces are removed."
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "description": "Minutes one bench is occupied, 1-1440.",
+            "format": "int32"
+          },
+          "priceMin": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Must be sent. Null for price on request, or a decimal string such as \"49.90\" from 0 up: digits with an optional period, no sign, exponent, separators or leading zeros, at most 9 whole digits and no more decimals than the currency has. Never rounded."
+          },
+          "priceMax": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Must be sent. Null exactly when priceMin is null; otherwise in the same format and at least priceMin. Equal to priceMin for a fixed price."
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The shop currency the owner saw when entering the prices. Required with prices; omitted or null without them. It is checked against the shop, never used to choose a currency."
+          }
+        },
+        "description": "A complete replacement. Version is the one the edit was based on; a stale one is refused."
       },
       "UpdateShopRequest": {
         "required": [

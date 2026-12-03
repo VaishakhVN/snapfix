@@ -29,6 +29,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
 
     public DbSet<ShopClosure> ShopClosures => Set<ShopClosure>();
 
+    public DbSet<ShopService> ShopServices => Set<ShopService>();
+
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
         options
             .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history"))

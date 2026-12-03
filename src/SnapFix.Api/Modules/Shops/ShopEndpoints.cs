@@ -6,6 +6,7 @@ using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Identity.Contracts;
 using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.Api.Modules.Shops.Domain;
+using SnapFix.Api.Modules.Shops.Persistence;
 
 namespace SnapFix.Api.Modules.Shops;
 
@@ -33,6 +34,7 @@ public static class ShopEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
         shop.MapHoursEndpoints();
         shop.MapClosureEndpoints();
+        shop.MapServiceEndpoints();
         return shop;
     }
 
@@ -83,6 +85,14 @@ public static class ShopEndpoints
         {
             // Another save committed between the read above and this update.
             return StaleEdit();
+        }
+        catch (DbUpdateException error) when (ShopCurrencyConstraint.IsViolatedBy(error.InnerException))
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "The currency cannot change while services have prices.",
+                detail: "Remove the price from every service, including free ones, then change the currency.",
+                type: ProblemTypes.CurrencyInUse);
         }
 
         return TypedResults.Ok(ToResponse(shop));

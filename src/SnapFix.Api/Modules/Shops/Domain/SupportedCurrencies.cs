@@ -22,8 +22,14 @@ public static class SupportedCurrencies
 
     private const string ThreeDecimals = "BHD IQD JOD KWD LYD OMR TND";
 
-    private static readonly FrozenSet<string> Codes =
-        $"{NoDecimals} {TwoDecimals} {ThreeDecimals}".Split(' ').ToFrozenSet(StringComparer.Ordinal);
+    private static readonly FrozenDictionary<string, int> Decimals =
+        new[] { (NoDecimals, 0), (TwoDecimals, 2), (ThreeDecimals, 3) }
+            .SelectMany(group => group.Item1.Split(' ').Select(code => (code, group.Item2)))
+            .ToFrozenDictionary(c => c.code, c => c.Item2, StringComparer.Ordinal);
 
-    public static bool IsSupported(string? code) => code is not null && Codes.Contains(code);
+    public static bool IsSupported(string? code) => DecimalPlaces(code) is not null;
+
+    /// <summary>How many decimals the currency has, or null when it is not supported.</summary>
+    public static int? DecimalPlaces(string? code) =>
+        code is not null && Decimals.TryGetValue(code, out var decimals) ? decimals : null;
 }
