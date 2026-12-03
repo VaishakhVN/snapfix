@@ -6,8 +6,11 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-`main` at **`23dba2f`** (#48, ADR 0005 accepted). CI run 47147342085 passed on its first attempt: backend (165 unit,
-358 integration), frontend (273 Vitest) and E2E (9 Playwright).
+`main` at **`05151c4`** (#49, the job runner). CI run 47179885899 passed on its first attempt: backend (196 unit,
+410 integration), frontend (273 Vitest) and E2E (9 Playwright).
+
+Before the merge, E2E on #49 hit its 15-minute limit while downloading Playwright's system packages, and passed
+unchanged on a rerun. If that recurs, cache or preinstall them in a separate CI PR.
 
 ## Milestone 3
 
@@ -17,7 +20,7 @@ Scope and design are approved: [ADR 0005](adr/0005-conversations-jobs-and-photos
 | PR | Content | Status |
 |---|---|---|
 | 1 | ADR 0005 | Merged (#48) |
-| 2 | Job runner, D3 architecture test | In review; see the open PRs |
+| 2 | Job runner, D3 architecture test | Merged (#49) |
 | 3 | Inbound messages, routing, opt-out records | Not started |
 | 4 | Photos and Azurite | Not started |
 | 5 | Inbox API, outbound delivery, simulated channel | Not started |
@@ -27,6 +30,18 @@ Scope and design are approved: [ADR 0005](adr/0005-conversations-jobs-and-photos
 
 The job runner has no handlers yet, so it does nothing in a running API. PR 4 (photo cleanup) and PR 5 (delivery)
 add them. PR 4 must also measure photo memory (ADR 0005, section 7).
+
+Not covered by PR 2's tests: a real process receiving a shutdown signal.
+
+Carried forward from PR 2's review; ADR 0005 has the details:
+
+| When | What |
+|---|---|
+| PR 3 | `HttpContext` rule for `IngestInboundMessage`; `CLAUDE.md` on `channel_endpoints` as a source of the tenant |
+| PR 4 | Recursive `HttpContext` check of handler constructors |
+| PR 5 | Unique delivery key; token check just before hand-over; channel timeout; process kill around the delivery; order of simultaneous replies |
+| M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner |
+| M8 | Erasure, including job rows |
 
 ## Milestone 2 (complete)
 
@@ -71,5 +86,5 @@ Nothing remains. The follow-ups below were set aside and are not part of Milesto
 
 > SnapFix Milestone 3 is in progress. Read `CLAUDE.md`, `docs/session-handoff.md` and
 > `docs/adr/0005-conversations-jobs-and-photos.md`, then compare them with the live Git, CI, PR and Docker state
-> and report any differences. The handoff's baseline is `23dba2f`; `main` may be ahead of it. Do not start or merge a
+> and report any differences. The handoff's baseline is `05151c4`; `main` may be ahead of it. Do not start or merge a
 > PR until I approve it. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.
