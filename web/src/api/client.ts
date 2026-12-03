@@ -16,6 +16,8 @@ export type Closure = Omit<components["schemas"]["ClosureResponse"], "startMinut
 };
 export type CreateClosureRequest = components["schemas"]["CreateClosureRequest"];
 export type UpdateClosureRequest = components["schemas"]["UpdateClosureRequest"];
+export type Availability = components["schemas"]["AvailabilityResponse"];
+export type AvailableSlot = components["schemas"]["AvailableSlot"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 

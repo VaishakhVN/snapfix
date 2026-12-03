@@ -428,3 +428,17 @@ label.check,
 .advisory p {
   margin: 0;
 }
+
+.slot-date h3 {
+  margin: 16px 0 4px;
+  font-size: 1rem;
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 4px 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}

@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router";
 import { LoginPage } from "../features/auth/LoginPage";
 import { RequireAuth } from "../features/auth/RequireAuth";
+import { AvailabilityPage } from "../features/availability/AvailabilityPage";
 import { ClosuresPage } from "../features/closures/ClosuresPage";
 import { HoursPage } from "../features/hours/HoursPage";
 import { ServicesPage } from "../features/services/ServicesPage";
@@ -13,6 +14,7 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/" element={<ShopHomePage />} />
+        <Route path="/availability" element={<AvailabilityPage />} />
         <Route path="/settings/profile" element={<ProfilePage />} />
         <Route path="/settings/hours" element={<HoursPage />} />
         <Route path="/settings/closures" element={<ClosuresPage />} />

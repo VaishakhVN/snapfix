@@ -101,8 +101,8 @@ end uses the actual duration.
   UI shows the server's local times, with offsets where the clock is ambiguous.
 - The injected clock is read once per request.
 
-#### Availability preview (agreed 2026-12-03; the screen is not built yet)
-Only the API flags in P1 are implemented. P2–P5 and the display of P1 are pending.
+#### Availability preview (agreed 2026-12-03)
+The API flags and the screen at `/availability` implement P1–P5.
 
 **P1. Ambiguous times.** Each slot has `startIsAmbiguous` and `endIsAmbiguous`. The server sets each
 independently with NodaTime: true when that local time happens twice in the shop's zone, even if only
