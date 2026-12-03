@@ -1,12 +1,11 @@
 using NodaTime;
+using SnapFix.Api.Modules.Shops.Contracts;
 
 namespace SnapFix.Api.Modules.Scheduling.Domain;
 
 /// <summary>Time the shop is closed, in local dates and times. Closures only remove availability.</summary>
 public sealed class Closure
 {
-    public const int MaxDates = 366;
-
     private readonly LocalDate _first;
     private readonly LocalDate _last;
     private readonly MinuteRange _minutes;
@@ -21,9 +20,9 @@ public sealed class Closure
     /// <summary>Closed on every date from <paramref name="first"/> to <paramref name="last"/>, both included.</summary>
     public static Closure AllDay(LocalDate first, LocalDate last)
     {
-        if (last < first || Period.DaysBetween(first, last) >= MaxDates)
+        if (!ClosureRules.IsValidDateRange(first.ToDateOnly(), last.ToDateOnly()))
         {
-            throw new ArgumentException($"A closure must cover 1-{MaxDates} dates in order.", nameof(last));
+            throw new ArgumentException($"A closure must cover 1-{ClosureRules.MaxDates} dates in order.", nameof(last));
         }
 
         return new Closure(first, last, new MinuteRange(0, WeeklyHours.MinutesPerDay));
