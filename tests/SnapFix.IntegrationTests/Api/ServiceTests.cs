@@ -350,6 +350,19 @@ public sealed class ServiceTests(IntegrationFixture fixture)
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData(""","priceMax":null""")]
+    [InlineData(""","priceMin":null""")]
+    public async Task Leaving_out_a_price_field_never_unprices_a_service(string prices)
+    {
+        // With nothing else wrong, only the missing field can refuse this.
+        foreach (var response in await SendBothAsync($$"""{"version":1,"name":"Screen","durationMinutes":30{{prices}}}"""))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
+    [Theory]
     [InlineData("0")]
     [InlineData("-1")]
     [InlineData("null")]
