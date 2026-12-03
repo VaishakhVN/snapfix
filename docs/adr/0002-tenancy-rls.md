@@ -47,7 +47,11 @@ column lacks an enabled, forced policy (the explicit allow-list holds `users`, s
   backend per transaction, so session state is unreliable there by definition.
   Transaction-local state is exactly the right granularity.
 - **Every tenant-scoped request is one transaction**, including reads. The cost is negligible at
-  this scale, and reads become consistent.
+  this scale.
+  *Correction (2026-12-02):* this ADR originally added that reads become consistent. That was wrong:
+  no isolation level is set, and under PostgreSQL's default, Read Committed, each statement sees its
+  own snapshot. [ADR 0004](0004-shop-configuration-and-availability.md) specifies one read-only
+  Repeatable Read transaction per tenant GET (not yet implemented).
 - **No `EnableRetryOnFailure`.** Npgsql's retrying execution strategy rejects user-initiated
   transactions. If retries are needed later, wrap the whole unit of work in
   `strategy.ExecuteAsync`.
