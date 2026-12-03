@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.Conversations.Domain;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Shops.Domain;
 
@@ -11,7 +12,7 @@ public sealed record ShopDefinition(string Name, string OwnerEmail, string TimeZ
 /// <summary>
 /// Creates a shop (tenant + profile) and its owner account in one transaction. Used by the
 /// development seeder and by tests. Self-service onboarding (W9) will replace it with a proper
-/// module once it exists; it lives here because it spans the Shops and Identity modules.
+/// module once it exists; it lives here because it spans the Shops, Identity and Conversations modules.
 /// </summary>
 public static class ShopProvisioner
 {
@@ -33,6 +34,7 @@ public static class ShopProvisioner
         db.Tenants.Add(tenant);
         db.ShopProfiles.Add(ShopProfile.Create(tenant.Id, shop.Name, shop.TimeZone, shop.Currency, shop.Locale));
         db.ShopSchedules.Add(ShopSchedule.Create(tenant.Id));
+        db.Add(ChannelEndpoint.CreateSimulated(tenant.Id));
         await db.SaveChangesAsync(cancellationToken);
 
         var owner = new ApplicationUser
