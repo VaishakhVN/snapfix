@@ -165,6 +165,7 @@ public sealed class ClosureTests(IntegrationFixture fixture)
         var (shopB, ownerB) = await SignedInOwnerAsync();
         using var disposeA = ownerA;
         using var disposeB = ownerB;
+        var closureA = await CreateAsync(ownerA, Lunch); // so "has closures" cannot stand in for "has this closure"
         var closureB = await CreateAsync(ownerB, Holiday);
         var before = await StoredAsync(shopB);
 
@@ -175,7 +176,7 @@ public sealed class ClosureTests(IntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.NotFound, put.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
         Assert.Equal(await ComparableProblemAsync(unknown), await ComparableProblemAsync(delete));
-        Assert.Empty(await ListAsync(ownerA));
+        Assert.Equal([closureA], await ListAsync(ownerA));
         Assert.Equal(before, await StoredAsync(shopB));
         Assert.Equal([closureB], await ListAsync(ownerB));
     }
@@ -246,6 +247,7 @@ public sealed class ClosureTests(IntegrationFixture fixture)
         var (_, client) = await SignedInOwnerAsync();
         using var dispose = client;
         var closure = await CreateAsync(client, Lunch);
+        var other = await CreateAsync(client, Holiday);
         (await DeleteAsync(client, closure.Id, 1)).EnsureSuccessStatusCode();
 
         using var edit = await PutAsync(client, closure.Id, Edit(closure, 1));
@@ -253,6 +255,7 @@ public sealed class ClosureTests(IntegrationFixture fixture)
 
         Assert.Equal(HttpStatusCode.NotFound, edit.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
+        Assert.Equal([other], await ListAsync(client));
     }
 
     [Theory]
