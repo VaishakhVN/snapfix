@@ -1,4 +1,4 @@
-# SnapFix: session handoff (Milestone 2)
+# SnapFix: session handoff (Milestone 2 complete)
 
 Written 2026-12-03. **Live state beats this file:** check Git, CI and open PRs first.
 Earlier versions of this file (the 2026-11-25 pause) are in Git history. Milestone 1 evidence and the
@@ -6,8 +6,8 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-`main` at **`a720e88`** (#45, availability preview). CI run 47134034607: backend, frontend and E2E passed.
-The closeout PR that changed this file adds the E2E tests and the audit; check whether it is merged.
+`main` at **`babcba7`** (#46, E2E tests and audit). CI run 47138377765: backend, frontend and E2E passed. The PR
+that changed this line is documentation only.
 
 | Step | Content | PRs |
 |---|---|---|
@@ -18,11 +18,11 @@ The closeout PR that changed this file adds the E2E tests and the audit; check w
 | 4 | Weekly hours, closures, services and prices | #34, #35, #37 |
 | 5 | `GET /api/availability` | #38 |
 | 6 | UI: profile, weekly hours, closures, services, availability preview | #39–#42, #44, #45 |
-| 7 | E2E tests with isolated data; [acceptance audit](milestone-2-audit.md) | closeout PR |
+| 7 | E2E tests with isolated data; [acceptance audit](milestone-2-audit.md) | #46 |
 
 ## Remaining Milestone 2 work
 
-None after the closeout PR merges. The follow-ups below were set aside. Next is Milestone 3 (`plan.md` §2).
+None. The follow-ups below were set aside. Milestone 3 (`plan.md` §2) is not started and not approved.
 
 ## Follow-ups
 
@@ -50,6 +50,6 @@ None after the closeout PR merges. The follow-ups below were set aside. Next is 
 
 ## To resume
 
-> Continue SnapFix Milestone 2. Read `CLAUDE.md`, `docs/session-handoff.md` and
-> `docs/adr/0004-shop-configuration-and-availability.md`, then compare them with the live Git, CI and PR
-> state before doing anything.
+> SnapFix Milestone 2 is complete. Read `CLAUDE.md`, `docs/session-handoff.md`, `docs/milestone-2-audit.md`
+> and `docs/adr/0004-shop-configuration-and-availability.md`, then compare them with the live Git, CI and PR
+> state before doing anything. Do not start Milestone 3 until I approve.
