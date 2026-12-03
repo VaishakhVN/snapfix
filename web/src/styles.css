@@ -442,3 +442,62 @@ label.check,
   margin: 0;
   padding: 0;
 }
+
+.preview {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.messages {
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.messages ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.message {
+  max-width: 85%;
+  align-self: flex-start;
+  border-left: 4px solid var(--border);
+  padding-left: 12px;
+}
+
+.message.outbound {
+  align-self: flex-end;
+  border-left-color: var(--accent);
+}
+
+.message-text {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.photo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.reply {
+  margin-top: 16px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

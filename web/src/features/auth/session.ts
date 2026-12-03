@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch, resetAntiforgeryToken, type LoginRequest, type Session } from "../../api/client";
+import { clearDrafts } from "../inbox/drafts";
 
 export const sessionQueryKey = ["session"] as const;
 
@@ -31,6 +32,7 @@ export function useLogin() {
     onSuccess: (session) => {
       resetAntiforgeryToken();
       // Drop anything cached for a previous user before showing the new one's data.
+      clearDrafts();
       queryClient.clear();
       queryClient.setQueryData(sessionQueryKey, session);
     },
@@ -43,8 +45,15 @@ export function useLogout() {
     mutationFn: () => apiFetch<undefined>("/api/auth/logout", { method: "POST" }),
     onSettled: () => {
       resetAntiforgeryToken();
+      clearDrafts();
       queryClient.clear();
       queryClient.setQueryData(sessionQueryKey, null);
     },
   });
+}
+
+/** Goes to the sign-in page when the server says that the session has ended. */
+export function useSignInAgain() {
+  const queryClient = useQueryClient();
+  return () => queryClient.setQueryData(sessionQueryKey, null);
 }

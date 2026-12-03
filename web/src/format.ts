@@ -28,6 +28,22 @@ export function formatDate(date: string, locale: string): string {
   });
 }
 
+/** A moment, as the shop's clock shows it. */
+export function formatInstant(instant: string, timeZone: string, locale: string): string {
+  const time = Date.parse(instant);
+  if (Number.isNaN(time)) return "";
+  const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+  for (const [language, zone] of [[locale, timeZone], ["en", timeZone]]) {
+    try {
+      const text = new Intl.DateTimeFormat(language, { ...options, timeZone: zone }).format(time);
+      return text.replaceAll(String.fromCharCode(0x202f), " ");
+    } catch {
+      // The browser does not know this locale or zone.
+    }
+  }
+  return `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
 function format(time: number, locale: string, options: Intl.DateTimeFormatOptions): string {
   let formatter: Intl.DateTimeFormat;
   try {

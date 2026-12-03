@@ -18,6 +18,19 @@ export type CreateClosureRequest = components["schemas"]["CreateClosureRequest"]
 export type UpdateClosureRequest = components["schemas"]["UpdateClosureRequest"];
 export type Availability = components["schemas"]["AvailabilityResponse"];
 export type AvailableSlot = components["schemas"]["AvailableSlot"];
+/** The generated types also allow strings for integers, but the server sends only numbers. */
+export type ConversationPage = Omit<components["schemas"]["ConversationPage"], "items"> & {
+  items: ConversationSummary[];
+};
+export type ConversationSummary = Omit<components["schemas"]["ConversationSummary"], "latestMessage"> & {
+  latestMessage: MessagePreview | null;
+};
+export type MessagePreview = Omit<components["schemas"]["MessagePreview"], "photoCount"> & { photoCount: number };
+export type MessagePage = Omit<components["schemas"]["MessagePage"], "items"> & { items: Message[] };
+export type Message = Omit<components["schemas"]["MessageResponse"], "photos"> & { photos: Photo[] };
+export type Photo = { id: string; width: number; height: number };
+export type PhotoLink = components["schemas"]["PhotoLinkResponse"];
+export type ReplyRequest = components["schemas"]["ReplyRequest"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 
@@ -52,6 +65,7 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 interface RequestOptions {
   method?: Method;
   body?: unknown;
+  signal?: AbortSignal;
 }
 
 let antiforgeryToken: Promise<AntiforgeryToken> | null = null;
@@ -81,15 +95,15 @@ function getAntiforgeryToken(): Promise<AntiforgeryToken> {
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? "GET";
   if (method === "GET") {
-    return send<T>(path, method, options.body, undefined);
+    return send<T>(path, method, options.body, undefined, options.signal);
   }
 
   try {
-    return await send<T>(path, method, options.body, await getAntiforgeryToken());
+    return await send<T>(path, method, options.body, await getAntiforgeryToken(), options.signal);
   } catch (error) {
     if (error instanceof ApiError && error.type === ANTIFORGERY_PROBLEM_TYPE) {
       resetAntiforgeryToken();
-      return send<T>(path, method, options.body, await getAntiforgeryToken());
+      return send<T>(path, method, options.body, await getAntiforgeryToken(), options.signal);
     }
     throw error;
   }
@@ -100,6 +114,7 @@ async function send<T>(
   method: Method,
   body: unknown,
   antiforgery: AntiforgeryToken | undefined,
+  signal?: AbortSignal,
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) {
@@ -112,6 +127,9 @@ async function send<T>(
   const init: RequestInit = { method, headers, credentials: "same-origin" };
   if (body !== undefined) {
     init.body = JSON.stringify(body);
+  }
+  if (signal) {
+    init.signal = signal;
   }
 
   let response: Response;

@@ -6,8 +6,8 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-The last code merge is **`a285d6c`** (#52, photos). Its CI run 47201281677 passed on its first attempt: backend (252 unit,
-487 integration), frontend (273 Vitest) and E2E (10 Playwright).
+The last code merge is **`6c2205e`** (#53, inbox API and delivery). Its CI run 47219196996 passed on its first attempt:
+backend (252 unit, 541 integration), frontend (273 Vitest) and E2E (10 Playwright).
 
 Before its merge, E2E on #49 hit its 15-minute limit while downloading Playwright's system packages, and passed
 unchanged on a rerun. If that recurs, cache or preinstall them in a separate CI PR.
@@ -23,8 +23,8 @@ Scope and design are approved: [ADR 0005](adr/0005-conversations-jobs-and-photos
 | 2 | Job runner, D3 architecture test | Merged (#49) |
 | 3 | Inbound messages, routing, opt-out records | Merged (#51) |
 | 4 | Photos and Azurite | Merged (#52) |
-| 5 | Inbox API, outbound delivery, simulated channel | In review; see the open PRs |
-| 6 | Staff inbox UI | Not started |
+| 5 | Inbox API, outbound delivery, simulated channel | Merged (#53) |
+| 6 | Staff inbox UI | In review; see the open PRs |
 | 7 | Customer Simulator UI | Not started |
 | 8 | E2E tests and acceptance audit | Not started |
 
@@ -33,6 +33,13 @@ PR 4 lowered both photo limits from two to one (ADR 0005, section 7). Its migrat
 PR 5 adds the inbox API, replies with their delivery job, and the simulator routes, which call `IngestInboundMessage`. The
 simulator is on in Development and Docker Compose, and off otherwise. Its migration is `OutboundMessages`. The memory
 measurement through the real upload route passed, with a peak of 962 MiB of the 1536 allowed.
+
+#53 first failed CI: a test reused a connection that the API was closing after refusing an upload unread. Over HTTP/1.1 such
+refusals now send `Connection: close`. Why Kestrel closed it was inferred, not seen in its logs, and the memory measurement
+was not repeated after that change.
+
+PR 6 is web only: the inbox at `/inbox`. It shows at most 5 pages, a **temporary MVP restriction**. It was checked in Chromium
+only, without screen readers, phones or many staff polling at once.
 
 Not verified: photos from a real phone, the Azurite image's own vulnerabilities and deployed storage (M7); a real process
 receiving a shutdown signal (PR 2); by a test, that no transaction is open while the channel is called (PR 5).
@@ -45,7 +52,7 @@ Carried forward; ADR 0005 has the details:
 | When | What |
 |---|---|
 | M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner. Managed identity, a provisioned container and https links for storage; a vulnerability check of the Azurite image (deferred from PR 4); dead-lettered photo cleanups |
-| Before production | Enforce `tenants.is_active` everywhere together |
+| Before production | Enforce `tenants.is_active` everywhere together. Lift the inbox's limit of 5 pages (PR 6) |
 | M8 | **Delivery, a production-readiness requirement:** an explicit idempotency and reconciliation strategy for every real provider, because a stalled process can deliver a reply already marked Blocked or Failed (accepted for the simulator). Erasure, including job rows, with an audited way around the append-only trigger on `consent_events` |
 
 ## Milestone 2 (complete)
@@ -91,5 +98,5 @@ Nothing remains. The follow-ups below were set aside and are not part of Milesto
 
 > SnapFix Milestone 3 is in progress. Read `CLAUDE.md`, `docs/session-handoff.md` and
 > `docs/adr/0005-conversations-jobs-and-photos.md`, then compare them with the live Git, CI, PR and Docker state
-> and report any differences. The handoff's baseline is `a285d6c`; `main` may be ahead of it. Do not start or merge a
+> and report any differences. The handoff's baseline is `6c2205e`; `main` may be ahead of it. Do not start or merge a
 > PR until I approve it. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.
