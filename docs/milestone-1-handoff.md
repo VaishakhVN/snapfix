@@ -158,7 +158,7 @@ only the Development configuration; actions are pinned by tag and images by tag,
 **Open dependency items**
 - **#18** Testcontainers 4.17 + xUnit 4: fails with `CS0618` at `IntegrationFixture.cs:24`. The build stops there, so xUnit 4 is **untested**. Review separately.
 - **#22** dev tooling, opened before #24. It passes CI but mixes the jest-dom 8 and jsdom 31 majors with routine updates. Not reviewed.
-- **Alert #2** (`cross-spawn`, critical, development-only): fixed on `main` by #23 (7.1.2; `npm audit` clean), but GitHub still listed it as open when this was written. Confirm that it closes.
+- **Alert #2** (`cross-spawn`, critical, development-only): **resolved**. Fixed on `main` by #23 (7.1.2; `npm audit` clean); GitHub closed the alert on 2026-12-03 at 02:31 UTC.
 
 ## 9. Milestone 2
 
@@ -174,7 +174,7 @@ only the Development configuration; actions are pinned by tag and images by tag,
 1. **What does capacity limit?** Appointments arrive in Milestone 4, so nothing occupies a bench yet. Recommendation: make the slot generator a pure function that takes occupied intervals; pass none in production and test it with synthetic ones.
 2. Can `Staff` edit configuration, or only `Owner`? Recommendation: Owner edits, Staff reads.
 3. Slot granularity, minimum notice, and how far ahead availability is shown.
-4. Must a repair finish before closing? Can hours cross midnight, or have several intervals per day (lunch)?
+4. The plan's tests imply a repair must finish before closing; confirm that. Can hours cross midnight, or have several intervals per day (lunch)?
 5. What happens to hours in a DST gap or overlap?
 6. Can currency change once services have prices? Is the price range optional?
 7. What happens when two people edit the same settings at once?
