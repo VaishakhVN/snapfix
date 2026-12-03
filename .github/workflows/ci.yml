@@ -56,6 +56,8 @@ jobs:
     needs: [backend, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: snapfix-e2e # tests that write refuse the everyday project
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

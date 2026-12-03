@@ -9,7 +9,8 @@ Requirements: docs/plan.md.
 - Format check: `dotnet format SnapFix.slnx --verify-no-changes`
 - Backend tests: `dotnet test SnapFix.slnx` (integration tests need Docker running)
 - Frontend (in `web/`): `npm run lint`, `npm run typecheck`, `npm test`
-- E2E: `docker compose up -d --build --wait` then `cd web && npm run e2e`
+- E2E: set `COMPOSE_PROJECT_NAME=snapfix-e2e`, then `docker compose up -d --build --wait` and
+  `cd web && npm run e2e` (README). Tests that write use `createDisposableShop`, never a seeded shop.
 - Frontend tooling needs Node >= 22.22. On older Node, run it in `node:24` via Docker.
 
 ## Architecture rules (enforced by tests)
