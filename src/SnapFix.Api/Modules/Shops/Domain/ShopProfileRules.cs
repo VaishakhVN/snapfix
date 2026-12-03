@@ -26,7 +26,8 @@ public static class ShopProfileRules
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (name?.Trim().Length is not (> 0 and <= NameMaxLength))
+        // PostgreSQL cannot store U+0000 in text.
+        if (name?.Trim().Length is not (> 0 and <= NameMaxLength) || name.Contains('\0', StringComparison.Ordinal))
         {
             errors["name"] = [$"Enter a shop name of 1-{NameMaxLength} characters."];
         }
