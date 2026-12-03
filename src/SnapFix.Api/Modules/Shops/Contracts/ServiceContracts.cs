@@ -20,14 +20,16 @@ public sealed record ServiceResponse(
 /// by mistake must not change what the service costs.
 /// </summary>
 public sealed record CreateServiceRequest(
-    [property: JsonRequired] string Name,
+    [property: Description("One line of 1-200 characters, without control characters. Surrounding spaces are removed.")]
+    [property: JsonRequired]
+    string Name,
     [property: Description("Minutes one bench is occupied, 1-1440.")]
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)]
     int DurationMinutes,
-    [property: Description("Decimal string such as \"49.90\" with no more decimals than the currency has, or null for price on request.")]
+    [property: Description("Must be sent. Null for price on request, or a decimal string such as \"49.90\" from 0 up: digits with an optional period, no sign, exponent, separators or leading zeros, at most 9 whole digits and no more decimals than the currency has. Never rounded.")]
     [property: JsonRequired]
     string? PriceMin,
-    [property: Description("Decimal string, at least priceMin, or null for price on request. Equal to priceMin for a fixed price.")]
+    [property: Description("Must be sent. Null exactly when priceMin is null; otherwise in the same format and at least priceMin. Equal to priceMin for a fixed price.")]
     [property: JsonRequired]
     string? PriceMax,
     [property: Description("The shop currency the owner saw when entering the prices. Required with prices; omitted or null without them. It is checked against the shop, never used to choose a currency.")]
@@ -36,14 +38,16 @@ public sealed record CreateServiceRequest(
 /// <summary>A complete replacement. Version is the one the edit was based on; a stale one is refused.</summary>
 public sealed record UpdateServiceRequest(
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] int Version,
-    [property: JsonRequired] string Name,
+    [property: Description("One line of 1-200 characters, without control characters. Surrounding spaces are removed.")]
+    [property: JsonRequired]
+    string Name,
     [property: Description("Minutes one bench is occupied, 1-1440.")]
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)]
     int DurationMinutes,
-    [property: Description("Decimal string such as \"49.90\" with no more decimals than the currency has, or null for price on request.")]
+    [property: Description("Must be sent. Null for price on request, or a decimal string such as \"49.90\" from 0 up: digits with an optional period, no sign, exponent, separators or leading zeros, at most 9 whole digits and no more decimals than the currency has. Never rounded.")]
     [property: JsonRequired]
     string? PriceMin,
-    [property: Description("Decimal string, at least priceMin, or null for price on request. Equal to priceMin for a fixed price.")]
+    [property: Description("Must be sent. Null exactly when priceMin is null; otherwise in the same format and at least priceMin. Equal to priceMin for a fixed price.")]
     [property: JsonRequired]
     string? PriceMax,
     [property: Description("The shop currency the owner saw when entering the prices. Required with prices; omitted or null without them. It is checked against the shop, never used to choose a currency.")]

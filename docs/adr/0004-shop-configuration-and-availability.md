@@ -146,7 +146,9 @@ One-sided, reversed and negative ranges are rejected. Empty never means zero.
 - Database checks require minimum, maximum and currency to be all present or all absent, with
   non-negative, ordered bounds.
 - On create and update, both price fields must be sent: both null means price on request, and "0" to "0"
-  means free. The currency the Owner saw is required with prices and left out without them.
+  means free. The currency the Owner saw is required with prices and left out without them. Service
+  names are one line of at most 200 characters. The API takes only strict decimal strings;
+  locale-aware price entry is the UI's job (Step 6).
 - Supported currencies are a documented, dated list based on ISO 4217.
 - Services are permanently deleted after confirmation. Nothing references them in M2.
 

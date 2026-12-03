@@ -241,15 +241,16 @@ export interface components {
         };
         /** @description A new service. Both prices must be present: null for price on request, "0" for free. Leaving them out by mistake must not change what the service costs. */
         CreateServiceRequest: {
+            /** @description One line of 1-200 characters, without control characters. Surrounding spaces are removed. */
             name: string;
             /**
              * Format: int32
              * @description Minutes one bench is occupied, 1-1440.
              */
             durationMinutes: number;
-            /** @description Decimal string such as "49.90" with no more decimals than the currency has, or null for price on request. */
+            /** @description Must be sent. Null for price on request, or a decimal string such as "49.90" from 0 up: digits with an optional period, no sign, exponent, separators or leading zeros, at most 9 whole digits and no more decimals than the currency has. Never rounded. */
             priceMin: null | string;
-            /** @description Decimal string, at least priceMin, or null for price on request. Equal to priceMin for a fixed price. */
+            /** @description Must be sent. Null exactly when priceMin is null; otherwise in the same format and at least priceMin. Equal to priceMin for a fixed price. */
             priceMax: null | string;
             /** @description The shop currency the owner saw when entering the prices. Required with prices; omitted or null without them. It is checked against the shop, never used to choose a currency. */
             currency?: null | string;
@@ -347,15 +348,16 @@ export interface components {
         UpdateServiceRequest: {
             /** Format: int32 */
             version: number;
+            /** @description One line of 1-200 characters, without control characters. Surrounding spaces are removed. */
             name: string;
             /**
              * Format: int32
              * @description Minutes one bench is occupied, 1-1440.
              */
             durationMinutes: number;
-            /** @description Decimal string such as "49.90" with no more decimals than the currency has, or null for price on request. */
+            /** @description Must be sent. Null for price on request, or a decimal string such as "49.90" from 0 up: digits with an optional period, no sign, exponent, separators or leading zeros, at most 9 whole digits and no more decimals than the currency has. Never rounded. */
             priceMin: null | string;
-            /** @description Decimal string, at least priceMin, or null for price on request. Equal to priceMin for a fixed price. */
+            /** @description Must be sent. Null exactly when priceMin is null; otherwise in the same format and at least priceMin. Equal to priceMin for a fixed price. */
             priceMax: null | string;
             /** @description The shop currency the owner saw when entering the prices. Required with prices; omitted or null without them. It is checked against the shop, never used to choose a currency. */
             currency?: null | string;
