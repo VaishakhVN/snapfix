@@ -230,3 +230,8 @@ button.secondary {
   border-radius: 6px;
   color: var(--muted);
 }
+
+.hint + .settings,
+.settings + .hint {
+  margin-top: 12px;
+}
