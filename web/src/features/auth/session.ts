@@ -19,6 +19,11 @@ export function useSession() {
   return useQuery({ queryKey: sessionQueryKey, queryFn: fetchSession, staleTime: 60_000, retry: false });
 }
 
+/** Decides only what is shown. The server decides what is allowed. */
+export function useIsOwner(): boolean {
+  return useSession().data?.roles.includes("Owner") ?? false;
+}
+
 export function useLogin() {
   const queryClient = useQueryClient();
   return useMutation({

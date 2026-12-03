@@ -4,6 +4,9 @@ export type Session = components["schemas"]["SessionResponse"];
 export type Shop = components["schemas"]["ShopResponse"];
 export type UpdateShopRequest = components["schemas"]["UpdateShopRequest"];
 export type Service = components["schemas"]["ServiceResponse"];
+export type WeeklyPeriod = components["schemas"]["WeeklyPeriod"];
+export type WeeklyHours = components["schemas"]["WeeklyHoursResponse"];
+export type UpdateWeeklyHoursRequest = components["schemas"]["UpdateWeeklyHoursRequest"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 
