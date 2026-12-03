@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router";
 import { LoginPage } from "../features/auth/LoginPage";
 import { RequireAuth } from "../features/auth/RequireAuth";
+import { ClosuresPage } from "../features/closures/ClosuresPage";
 import { HoursPage } from "../features/hours/HoursPage";
 import { ProfilePage } from "../features/shop/ProfilePage";
 import { ShopHomePage } from "../features/shop/ShopHomePage";
@@ -13,6 +14,7 @@ export function App() {
         <Route path="/" element={<ShopHomePage />} />
         <Route path="/settings/profile" element={<ProfilePage />} />
         <Route path="/settings/hours" element={<HoursPage />} />
+        <Route path="/settings/closures" element={<ClosuresPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
