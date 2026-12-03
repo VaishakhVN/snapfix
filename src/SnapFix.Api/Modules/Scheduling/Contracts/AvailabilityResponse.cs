@@ -17,4 +17,6 @@ public sealed record AvailabilityResponse(
 
 public sealed record AvailableSlot(
     [property: Description("Shop-local start with its UTC offset. Show this local time as it is.")] DateTimeOffset Start,
-    [property: Description("Shop-local end with its UTC offset. Show this local time as it is.")] DateTimeOffset End);
+    [property: Description("Shop-local end with its UTC offset. Show this local time as it is.")] DateTimeOffset End,
+    [property: Description("The start's local time happens twice, so show its offset. True even if only one occurrence is offered.")] bool StartIsAmbiguous,
+    [property: Description("The end's local time happens twice, so show its offset. Independent of the start.")] bool EndIsAmbiguous);

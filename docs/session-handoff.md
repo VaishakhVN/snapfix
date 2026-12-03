@@ -20,13 +20,18 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Remaining Milestone 2 work
 
-1. **Next: Step 6, availability preview** (the last UI slice). Not started. Show server-provided shop-local times, with offsets where
-   the clock is ambiguous, and say that bookings are not accounted for.
+1. **Next: Step 6, availability preview** (the last UI slice), in two PRs. The design is agreed: ADR 0004 §5,
+   P1–P5. PR 1 adds the API's ambiguity flags and records the decisions. PR 2 is the screen, not started.
 2. **Step 7:** committed Playwright tests for the configuration screens (configure a service, then see it in
    the availability view; isolated data), then the M2 acceptance audit.
 
 ## Follow-ups
 
+- **Services advisory on clock-change dates:** `hoursAdvisory` in
+  `web/src/features/services/serviceDraft.ts` says "no times can be offered" when a service is longer than
+  every weekly period. That looks false where a clock change lengthens open time: Chicago, 1 November
+  2026, hours 01:00–03:00, 150 minutes. Verify that example against the slot engine before changing the
+  wording. Keep the fix outside the preview slice.
 - **OpenAPI schema for closure minutes:** `startMinute` and `endMinute` should be number or null. The
   contract also says string, but the server sends and accepts only numbers. The client narrows the type
   in `web/src/api/client.ts`; remove that once the contract is right.

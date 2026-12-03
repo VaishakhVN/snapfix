@@ -101,6 +101,52 @@ end uses the actual duration.
   UI shows the server's local times, with offsets where the clock is ambiguous.
 - The injected clock is read once per request.
 
+#### Availability preview (agreed 2026-12-03; the screen is not built yet)
+Only the API flags in P1 are implemented. P2–P5 and the display of P1 are pending.
+
+**P1. Ambiguous times.** Each slot has `startIsAmbiguous` and `endIsAmbiguous`. The server sets each
+independently with NodaTime: true when that local time happens twice in the shop's zone, even if only
+one occurrence is offered. The preview shows the server's offset beside each flagged time. Comparing the
+offered slots is not enough: with Chicago hours of 01:30–03:00 on 1 November 2026, a 90-minute repair
+fits only at the second 01:30.
+
+**P2. Dates.** Previous and Next cover the 30-date horizon, seven shop-local dates at a time.
+- The first request, a service change and a wholly expired page omit both dates, so the server determines
+  today. Refresh, Previous and Next send explicit dates.
+- Next starts the day after the response's `to` and ends at most at `bookableTo`. Previous is disabled
+  when no valid earlier page remains, and Next on the last page. Both are disabled while loading and
+  after a failure.
+- The latest response's bookable window applies. After the shop's date rolls over, expired dates are
+  dropped from a partly valid page, and a wholly expired page reloads with both dates omitted.
+
+**P3. Freshness.** Availability is recalculated when the preview opens or reopens and a service is chosen,
+when the service changes, and on Previous, Next or Refresh. Refresh keeps the service and dates, under P2's
+rollover rules. There is no polling, automatic retry or "last updated" time.
+- Slots are hidden as soon as a request starts: "Calculating times…".
+- Only the latest request may update the screen, even if two ask for the same service and dates.
+- If it fails, slots stay hidden and an error with "Try again" is shown.
+- The page says "These times don't update automatically. Refresh to recalculate."
+
+**P4. Display.** After a successful response, every requested date within the latest bookable window is
+shown.
+- Slots are grouped by shop-local start date, in the server's order, including in a repeated hour.
+- Start and end are plain text with the server's clock values, never converted. The end's date is shown
+  when it differs from the start's.
+- Each empty date says "No times available", without guessing why. If the whole page is empty, the date
+  range stays visible and the message appears once. Loading and errors never use it.
+- The shop's time zone, the bookable window and the bookings limitation are shown.
+
+**P5. Service choice.** Each opening reloads the service list and requires an explicit choice, even with
+one service. No availability request is sent before it.
+- The selector shows name and duration in the Services page's order, uses ids, and is disabled while the
+  list loads. A list failure offers "Try again".
+- An empty list says "No services have been added yet.", with a link to Services for the Owner.
+- If the latest request gives the service 404: hide slots, clear the choice, reload the list and say "This
+  service no longer exists." Prompt for another only if services remain. If that reload fails, "Try again"
+  retries the list. A late 404 never clears a newer choice.
+- A `shop-configuration` 500 keeps the choice, hides slots, explains that the configuration prevents
+  calculation and offers "Try again".
+
 ### 6. Local time and DST
 - The core **NodaTime** package is approved, including in `Domain`. No Npgsql or JSON plugins.
 - `DateTimeZoneProviders.Tzdb` is the source for both shop-zone validation and scheduling.
@@ -303,6 +349,9 @@ dates.
 ### Availability endpoint
 - Default range, one date missing, invalid, reversed, 14 and 15 dates, and clipping at both ends.
 - Unknown and other-shop services give the same 404; the closure reason is absent.
+- Ambiguity flags: only the second 01:30 bookable (Chicago, 01:30–03:00, 90 minutes: start true, 03:00 end
+  false); only the end ambiguous; both occurrences; one left by notice; a half-hour rollback; false on a
+  spring change and an ordinary date. Swapped flags, and flags inferred from repeated slots, must fail.
 - An invalid stored zone gives a logged 500, and the Owner can still correct it; an invalid supplied
   zone gives 400. The clock is read once.
 - After a time-zone change, weekly hours and closures are unchanged and availability is recalculated

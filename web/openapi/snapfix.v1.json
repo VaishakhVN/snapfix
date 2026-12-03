@@ -1137,7 +1137,9 @@
       "AvailableSlot": {
         "required": [
           "start",
-          "end"
+          "end",
+          "startIsAmbiguous",
+          "endIsAmbiguous"
         ],
         "type": "object",
         "properties": {
@@ -1150,6 +1152,14 @@
             "type": "string",
             "description": "Shop-local end with its UTC offset. Show this local time as it is.",
             "format": "date-time"
+          },
+          "startIsAmbiguous": {
+            "type": "boolean",
+            "description": "The start's local time happens twice, so show its offset. True even if only one occurrence is offered."
+          },
+          "endIsAmbiguous": {
+            "type": "boolean",
+            "description": "The end's local time happens twice, so show its offset. Independent of the start."
           }
         }
       },
