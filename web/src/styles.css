@@ -333,7 +333,8 @@ label.check,
     padding-bottom: 8px;
   }
 
-  .period label:not(.check) {
+  .period > label:not(.check),
+  .period > .field {
     flex: 1 1 8rem;
   }
 }
