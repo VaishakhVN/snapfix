@@ -17,7 +17,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -278,6 +278,12 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("Capacity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("capacity");
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasMaxLength(3)
@@ -307,6 +313,13 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("time_zone");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_shop_profiles");
 
@@ -314,7 +327,12 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_shop_profiles_tenant_id");
 
-                    b.ToTable("shop_profiles", (string)null);
+                    b.ToTable("shop_profiles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_shop_profiles_capacity", "capacity BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_shop_profiles_version", "version >= 1");
+                        });
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.Tenant", b =>

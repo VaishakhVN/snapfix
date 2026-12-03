@@ -18,13 +18,21 @@ internal sealed class ShopProfileConfiguration : IEntityTypeConfiguration<ShopPr
 {
     public void Configure(EntityTypeBuilder<ShopProfile> builder)
     {
-        builder.ToTable("shop_profiles");
+        builder.ToTable("shop_profiles", table =>
+        {
+            table.HasCheckConstraint(
+                "ck_shop_profiles_capacity", $"capacity BETWEEN 1 AND {ShopProfileRules.MaxCapacity}");
+            table.HasCheckConstraint("ck_shop_profiles_version", "version >= 1");
+        });
         builder.HasKey(p => p.Id);
         builder.Property(p => p.Id).ValueGeneratedNever();
-        builder.Property(p => p.Name).HasMaxLength(ShopProfile.NameMaxLength);
-        builder.Property(p => p.TimeZone).HasMaxLength(64);
+        builder.Property(p => p.Name).HasMaxLength(ShopProfileRules.NameMaxLength);
+        builder.Property(p => p.TimeZone).HasMaxLength(ShopProfileRules.TimeZoneMaxLength);
         builder.Property(p => p.Currency).HasMaxLength(3).IsFixedLength();
-        builder.Property(p => p.Locale).HasMaxLength(16);
+        builder.Property(p => p.Locale).HasMaxLength(ShopProfileRules.LocaleMaxLength);
+        // The defaults also fill existing rows when the columns are added.
+        builder.Property(p => p.Capacity).HasDefaultValue(ShopProfileRules.DefaultCapacity);
+        builder.Property(p => p.Version).HasDefaultValue(1).IsConcurrencyToken();
 
         // One profile per shop.
         builder.HasIndex(p => p.TenantId).IsUnique();

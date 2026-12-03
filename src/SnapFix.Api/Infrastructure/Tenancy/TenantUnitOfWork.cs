@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using SnapFix.Api.Infrastructure.Persistence;
@@ -18,12 +19,32 @@ public sealed class TenantUnitOfWork(AppDbContext db, ITenantContext tenant)
 {
     public const string TenantSetting = "app.tenant_id";
 
-    public async Task<IDbContextTransaction> BeginAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// For writes: Read Committed, so a version-checked update that waited for a competing save
+    /// re-evaluates its condition against the committed row.
+    /// </summary>
+    public Task<IDbContextTransaction> BeginAsync(CancellationToken cancellationToken) =>
+        BeginAsync(IsolationLevel.ReadCommitted, readOnly: false, cancellationToken);
+
+    /// <summary>
+    /// For reads: one Repeatable Read snapshot for every statement, and writes are refused. Read-only
+    /// transactions at this level do not fail with serialization errors, so no retry is needed.
+    /// </summary>
+    public Task<IDbContextTransaction> BeginReadOnlyAsync(CancellationToken cancellationToken) =>
+        BeginAsync(IsolationLevel.RepeatableRead, readOnly: true, cancellationToken);
+
+    private async Task<IDbContextTransaction> BeginAsync(
+        IsolationLevel isolation, bool readOnly, CancellationToken cancellationToken)
     {
         var tenantId = tenant.TenantId.ToString();
-        var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var transaction = await db.Database.BeginTransactionAsync(isolation, cancellationToken);
         try
         {
+            if (readOnly)
+            {
+                await db.Database.ExecuteSqlAsync($"SET TRANSACTION READ ONLY", cancellationToken);
+            }
+
             await db.Database.ExecuteSqlAsync(
                 $"SELECT set_config('app.tenant_id', {tenantId}, true)", cancellationToken);
             return transaction;

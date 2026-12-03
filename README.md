@@ -81,6 +81,25 @@ A table with a `tenant_id` column **must** call `migrationBuilder.EnableTenantRl
 its migration. `DatabaseRoleTests` fails if one doesn't. Migrations run as a separate step (the
 `migrate` service / EF bundle), never at app startup.
 
+### Upgrading an existing database
+
+Starting the stack applies migrations, so check existing data first. In this order:
+
+1. Update the code, but do not start the stack.
+2. Run the preflight. It starts only PostgreSQL, reads each shop under its own tenant and changes nothing:
+   ```bash
+   docker compose run --rm --build preflight
+   ```
+3. **If it fails or is inconclusive (exit code 1), stop.** Do not start the new version. Correct the
+   reported data, or find out why the database has migrations but no shops, and run it again.
+4. Only after `Preflight passed.`, start the new version: `docker compose up --build`.
+
+A **confirmed fresh database** also passes: the report says `Fresh database: True`, which means neither
+the migration history nor the `tenants` table exists yet. A database that was migrated but has no shops
+is not fresh and is reported as inconclusive. A first run from a clean clone needs no preflight.
+
+Nothing enforces this order yet; automated deployments must (Milestone 7).
+
 ## Architecture
 
 - [ADR 0001: Modular monolith](docs/adr/0001-modular-monolith.md)

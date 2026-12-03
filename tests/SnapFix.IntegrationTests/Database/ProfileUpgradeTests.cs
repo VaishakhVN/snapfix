@@ -1,0 +1,206 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
+using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.Shops;
+using SnapFix.IntegrationTests.Fixtures;
+
+namespace SnapFix.IntegrationTests.Database;
+
+/// <summary>The path an existing database takes: preflight on the Milestone 1 schema, then migrate.</summary>
+public sealed class ProfileUpgradeTests(IntegrationFixture fixture)
+{
+    private const string Milestone1 = "20261020224856_InitialSchema";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Migrating_keeps_existing_profiles_and_gives_each_shop_the_defaults()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, Milestone1);
+        var a = await InsertShopAsync(app, "America/Chicago", "USD");
+        var b = await InsertShopAsync(app, "Europe/London", "GBP");
+        var before = new[] { await RowAsync(app, a), await RowAsync(app, b) };
+
+        await MigrateAsync(migrator, target: null);
+
+        Assert.Equal(before, new[] { await RowAsync(app, a), await RowAsync(app, b) });
+        Assert.Equal("1/1", await ScalarAsync(app, a, "SELECT capacity || '/' || version FROM shop_profiles"));
+        Assert.Equal("1/1", await ScalarAsync(app, b, "SELECT capacity || '/' || version FROM shop_profiles"));
+        Assert.True((await PreflightAsync(app)).Passed);
+    }
+
+    [Fact]
+    public async Task Preflight_passes_on_valid_profiles_before_the_migration_and_reports_counts()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, Milestone1);
+        await InsertShopAsync(app, "America/Chicago", "USD");
+        await InsertShopAsync(app, "Europe/London", "GBP", isActive: false);
+
+        var report = await PreflightAsync(app);
+
+        Assert.True(report.Passed);
+        Assert.False(report.IsFreshDatabase);
+        Assert.Equal((2, 2), (report.ExpectedTenants, report.InspectedProfiles));
+    }
+
+    [Fact]
+    public async Task Preflight_reports_invalid_values_and_missing_profiles()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, Milestone1);
+        await InsertShopAsync(app, "Europe/London", "GBP");
+        var badZone = await InsertShopAsync(app, "Not/AZone", "GBP");
+        var badCurrency = await InsertShopAsync(app, "Europe/London", "ZZZ");
+        var missing = await InsertShopAsync(app, zone: null, currency: null);
+
+        var report = await PreflightAsync(app);
+
+        Assert.False(report.Passed);
+        Assert.Equal((4, 3), (report.ExpectedTenants, report.InspectedProfiles));
+        Assert.Contains($"Tenant {badZone}: unknown time zone 'Not/AZone'.", report.Problems);
+        Assert.Contains($"Tenant {badCurrency}: unsupported currency 'ZZZ'.", report.Problems);
+        Assert.Contains($"Tenant {missing}: profile missing.", report.Problems);
+        Assert.Contains("Expected 4 profiles but inspected 3.", report.Problems);
+    }
+
+    [Fact]
+    public async Task Preflight_fails_when_the_tenant_context_is_never_set()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, Milestone1);
+        await InsertShopAsync(app, "Europe/London", "GBP");
+
+        // Row-level security hides every profile, which must not look like "nothing wrong".
+        var report = await ProfilePreflight.RunAsync(app, (_, _) => Task.CompletedTask, Ct);
+
+        Assert.False(report.Passed);
+        Assert.Equal((1, 0), (report.ExpectedTenants, report.InspectedProfiles));
+    }
+
+    [Fact]
+    public async Task Preflight_fails_when_row_level_security_does_not_limit_what_it_sees()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, Milestone1);
+        await InsertShopAsync(app, "Europe/London", "GBP");
+        await InsertShopAsync(app, "Europe/London", "GBP");
+        await ExecuteAsync(migrator, "ALTER TABLE shop_profiles DISABLE ROW LEVEL SECURITY");
+
+        var report = await PreflightAsync(app);
+
+        Assert.Contains(report.Problems, p => p.Contains("another shop's profile", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Preflight_passes_only_on_a_confirmed_fresh_database_when_there_are_no_tenants()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+
+        var fresh = await PreflightAsync(app);
+        await MigrateAsync(migrator, Milestone1);
+        var migratedButEmpty = await PreflightAsync(app);
+
+        Assert.True(fresh.Passed);
+        Assert.True(fresh.IsFreshDatabase);
+        Assert.False(migratedButEmpty.Passed);
+        Assert.Contains("Inconclusive", Assert.Single(migratedButEmpty.Problems), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Preflight_is_inconclusive_with_migration_history_but_no_tenants_table()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await ExecuteAsync(migrator, "CREATE TABLE __ef_migrations_history (id int)");
+
+        Assert.False((await PreflightAsync(app)).Passed);
+    }
+
+    [Fact]
+    public async Task Preflight_command_reports_counts_and_returns_an_exit_code()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, Milestone1);
+        await InsertShopAsync(app, "Not/AZone", "GBP");
+        await using var output = new StringWriter();
+
+        var exitCode = await ProfilePreflight.RunCommandAsync(app, output, Ct);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Expected tenants: 1", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Inspected profiles: 1", output.ToString(), StringComparison.Ordinal);
+    }
+
+    private static Task<PreflightReport> PreflightAsync(string app) => ProfilePreflight.RunAsync(app, Ct);
+
+    private static async Task MigrateAsync(string migrator, string? target)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        AppDbContext.Configure(options, migrator);
+        await using var db = new AppDbContext(options.Options, new TenantContext());
+        await db.GetService<IMigrator>().MigrateAsync(target, Ct);
+    }
+
+    /// <summary>Inserts a tenant and, when a zone is given, its profile, using only Milestone 1 columns.</summary>
+    private static async Task<Guid> InsertShopAsync(string app, string? zone, string? currency, bool isActive = true)
+    {
+        var tenant = Guid.CreateVersion7();
+        await using var connection = await OpenAsync(app, tenant);
+        await using var insertTenant = new NpgsqlCommand(
+            "INSERT INTO tenants (id, created_at, is_active) VALUES (@tenant, now(), @active)", connection);
+        insertTenant.Parameters.AddWithValue("tenant", tenant);
+        insertTenant.Parameters.AddWithValue("active", isActive);
+        await insertTenant.ExecuteNonQueryAsync(Ct);
+
+        if (zone is not null && currency is not null)
+        {
+            await using var insertProfile = new NpgsqlCommand(
+                """
+                INSERT INTO shop_profiles (id, tenant_id, name, time_zone, currency, locale)
+                VALUES (@tenant, @tenant, 'Existing shop', @zone, @currency, 'en-GB')
+                """, connection);
+            insertProfile.Parameters.AddWithValue("tenant", tenant);
+            insertProfile.Parameters.AddWithValue("zone", zone);
+            insertProfile.Parameters.AddWithValue("currency", currency);
+            await insertProfile.ExecuteNonQueryAsync(Ct);
+        }
+
+        await using var commit = new NpgsqlCommand("COMMIT", connection);
+        await commit.ExecuteNonQueryAsync(Ct);
+        return tenant;
+    }
+
+    private static Task<string> RowAsync(string app, Guid tenant) => ScalarAsync(
+        app, tenant, "SELECT (to_jsonb(p) - 'capacity' - 'version')::text FROM shop_profiles p");
+
+    private static async Task<string> ScalarAsync(string app, Guid tenant, string sql)
+    {
+        await using var connection = await OpenAsync(app, tenant);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (string)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    private static async Task ExecuteAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    private static async Task<NpgsqlConnection> OpenAsync(string app, Guid tenant)
+    {
+        var connection = new NpgsqlConnection(app);
+        await connection.OpenAsync(Ct);
+        await using var begin = new NpgsqlCommand("BEGIN", connection);
+        await begin.ExecuteNonQueryAsync(Ct);
+        await using var command = new NpgsqlCommand("SELECT set_config('app.tenant_id', @tenant, true)", connection);
+        command.Parameters.AddWithValue("tenant", tenant.ToString());
+        await command.ExecuteNonQueryAsync(Ct);
+        return connection;
+    }
+}

@@ -233,6 +233,9 @@ Requirements and decisions that M4 must address before appointments can be confi
 Also recorded: settle **tax presentation** before any customer-facing price (M4 or M5), and verify
 **role-change propagation** through the auth cookie when user management arrives.
 
+**Milestone 7 obligation:** automated deployments must run the preflight before migrations and stop when
+it fails or is inconclusive.
+
 ## Acceptance tests
 Run as their features are built. The authorization and tenant guard tests must also be shown to catch
 a removed protection. DST cases use 2026 dates because those rules are settled history. Counts are

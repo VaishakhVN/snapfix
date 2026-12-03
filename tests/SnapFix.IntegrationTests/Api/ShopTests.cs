@@ -28,7 +28,7 @@ public sealed class ShopTests(IntegrationFixture fixture)
 
         var response = await client.Http.GetFromJsonAsync<ShopResponse>("/api/shop", Ct);
 
-        Assert.Equal(new ShopResponse(shop.TenantId, shop.Name, "Asia/Tokyo", "EUR", "de-DE"), response);
+        Assert.Equal(new ShopResponse(shop.TenantId, shop.Name, "Asia/Tokyo", "EUR", "de-DE", Capacity: 1, Version: 1), response);
     }
 
     [Fact]
