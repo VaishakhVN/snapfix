@@ -33,6 +33,33 @@ public sealed class ProfileUpgradeTests(IntegrationFixture fixture)
         Assert.True((await PreflightAsync(app)).Passed);
     }
 
+    [Theory]
+    [InlineData(Milestone1)]
+    [InlineData("20261203035151_ShopProfileCapacityAndVersion")]
+    public async Task Migrating_gives_every_existing_shop_a_schedule_header_and_an_empty_week(string from)
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, from);
+        Guid[] tenants =
+        [
+            await InsertShopAsync(app, "America/Chicago", "USD"),
+            await InsertShopAsync(app, "Europe/London", "GBP", isActive: false),
+            await InsertShopAsync(app, zone: null, currency: null),
+        ];
+
+        await MigrateAsync(migrator, target: null);
+
+        foreach (var tenant in tenants)
+        {
+            Assert.Equal(
+                $"{tenant}/1/0",
+                await ScalarAsync(app, tenant, """
+                    SELECT tenant_id || '/' || version || '/' || (SELECT count(*) FROM opening_periods)
+                    FROM shop_schedules
+                    """));
+        }
+    }
+
     [Fact]
     public async Task Preflight_passes_on_valid_profiles_before_the_migration_and_reports_counts()
     {

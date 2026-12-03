@@ -39,3 +39,31 @@ internal sealed class ShopProfileConfiguration : IEntityTypeConfiguration<ShopPr
         builder.HasOne<Tenant>().WithMany().HasForeignKey(p => p.TenantId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+internal sealed class ShopScheduleConfiguration : IEntityTypeConfiguration<ShopSchedule>
+{
+    public void Configure(EntityTypeBuilder<ShopSchedule> builder)
+    {
+        builder.ToTable("shop_schedules", table =>
+            table.HasCheckConstraint("ck_shop_schedules_version", "version >= 1"));
+        builder.HasKey(s => s.TenantId);
+        builder.Property(s => s.TenantId).ValueGeneratedNever();
+        builder.HasOne<Tenant>().WithOne().HasForeignKey<ShopSchedule>(s => s.TenantId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class OpeningPeriodConfiguration : IEntityTypeConfiguration<OpeningPeriodRow>
+{
+    public void Configure(EntityTypeBuilder<OpeningPeriodRow> builder)
+    {
+        builder.ToTable("opening_periods", table =>
+        {
+            table.HasCheckConstraint("ck_opening_periods_weekday", "weekday BETWEEN 1 AND 7");
+            table.HasCheckConstraint(
+                "ck_opening_periods_minutes",
+                "opens_minute BETWEEN 0 AND 1439 AND closes_minute BETWEEN 1 AND 1440 AND opens_minute < closes_minute");
+        });
+        builder.HasKey(p => new { p.TenantId, p.Weekday, p.OpensMinute });
+        builder.HasOne<ShopSchedule>().WithMany().HasForeignKey(p => p.TenantId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

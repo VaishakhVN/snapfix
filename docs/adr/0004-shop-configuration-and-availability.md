@@ -75,6 +75,10 @@ advisory warning. Changing hours or closures cancels nothing.
 enforce single-row rules: valid weekday, minutes in range (opens 0–1439, closes 1–1440), and opening
 before closing.
 
+The week's rules live once, in `Shops.Contracts.WeeklyHoursRules`. Shops applies them when saving and
+Scheduling to its own input, so the dependency stays Scheduling → `Shops.Contracts`. The API sends
+weekdays as ISO numbers (1 is Monday) and times as minutes after local midnight.
+
 ### 5. Slots
 | Parameter | M2 value (application-wide) |
 |---|---|
@@ -233,8 +237,11 @@ Requirements and decisions that M4 must address before appointments can be confi
 Also recorded: settle **tax presentation** before any customer-facing price (M4 or M5), and verify
 **role-change propagation** through the auth cookie when user management arrives.
 
-**Milestone 7 obligation:** automated deployments must run the preflight before migrations and stop when
-it fails or is inconclusive.
+**Milestone 7 obligations:**
+- Automated deployments must run the preflight before migrations and stop when it fails or is
+  inconclusive.
+- Plan for mixed versions: after the weekly-hours migration, an older app version could create a shop
+  without a schedule header. Accepted for M2, because shops are created only in development and tests.
 
 ## Acceptance tests
 Run as their features are built. The authorization and tenant guard tests must also be shown to catch

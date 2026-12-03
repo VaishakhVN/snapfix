@@ -31,6 +31,7 @@ public static class ShopEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        shop.MapHoursEndpoints();
         return shop;
     }
 

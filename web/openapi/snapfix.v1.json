@@ -258,6 +258,136 @@
           }
         }
       }
+    },
+    "/api/shop/hours": {
+      "get": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Returns the complete week, in order.",
+        "operationId": "GetWeeklyHours",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyHoursResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Replaces the complete week. Owner only. The version must be the one the edit was based on.",
+        "operationId": "UpdateWeeklyHours",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWeeklyHoursRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyHoursResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -476,6 +606,72 @@
           }
         },
         "description": "A whole profile. Version is the one the edit was based on; a stale one is refused."
+      },
+      "UpdateWeeklyHoursRequest": {
+        "required": [
+          "version",
+          "periods"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeeklyPeriod"
+            }
+          }
+        },
+        "description": "A complete replacement week. Version is the one the edit was based on; a stale one is refused."
+      },
+      "WeeklyHoursResponse": {
+        "required": [
+          "version",
+          "periods"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeeklyPeriod"
+            }
+          }
+        },
+        "description": "The complete week. A weekday without periods is closed."
+      },
+      "WeeklyPeriod": {
+        "required": [
+          "weekday",
+          "opensMinute",
+          "closesMinute"
+        ],
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "type": "integer",
+            "description": "ISO weekday, 1-7: 1 is Monday and 7 is Sunday.",
+            "format": "int32"
+          },
+          "opensMinute": {
+            "type": "integer",
+            "description": "Minutes after local midnight, 0-1439. For example, 540 is 09:00.",
+            "format": "int32"
+          },
+          "closesMinute": {
+            "type": "integer",
+            "description": "Minutes after local midnight, 1-1440. 1440 is 24:00 and is valid only here, as a closing boundary.",
+            "format": "int32"
+          }
+        },
+        "description": "One opening period within one local date. The shop is closed from closesMinute on."
       }
     }
   },

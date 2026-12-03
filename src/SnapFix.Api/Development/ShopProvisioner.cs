@@ -32,6 +32,7 @@ public static class ShopProvisioner
 
         db.Tenants.Add(tenant);
         db.ShopProfiles.Add(ShopProfile.Create(tenant.Id, shop.Name, shop.TimeZone, shop.Currency, shop.Locale));
+        db.ShopSchedules.Add(ShopSchedule.Create(tenant.Id));
         await db.SaveChangesAsync(cancellationToken);
 
         var owner = new ApplicationUser

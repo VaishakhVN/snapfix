@@ -56,6 +56,12 @@ builder.Services.AddOpenApi(options =>
         operation.Description = OpenApiText.Normalize(operation.Description);
         return Task.CompletedTask;
     });
+    options.AddSchemaTransformer((schema, _, _) =>
+    {
+        // Types and properties carry doc comments too.
+        schema.Description = OpenApiText.Normalize(schema.Description);
+        return Task.CompletedTask;
+    });
 });
 builder.Services.AddSnapFixRateLimiting(builder.Configuration);
 // Antiforgery refuses to issue a Secure-only cookie on a plain-HTTP request. The local stack runs on
