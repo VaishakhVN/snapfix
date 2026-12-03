@@ -184,35 +184,79 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task A_body_that_declares_or_becomes_too_much_is_refused_and_gives_back_its_slot()
+    public async Task A_body_that_declares_too_much_is_refused_and_gives_back_its_slot()
     {
         await using var server = await KestrelServer.StartAsync(fixture);
 
         using (var declared = await server.OpenAsync($"Content-Length: {PhotoRequestLimits.MaxBodyBytes + 1}\r\n"))
         {
-            Assert.StartsWith("HTTP/1.1 413", await declared.ReadLineAsync(), StringComparison.Ordinal);
+            await AssertRefusedAsync(declared, 413);
         }
 
         await server.AssertSlotIsFreeAsync("declared");
+    }
 
-        // Chunked, so nothing is declared. The preamble before the first boundary counts too.
-        using (var chunked = new HttpRequestMessage(HttpMethod.Post, Path))
+    /// <summary>The body never ends and declares no length. What was sent is not a form, so it is refused unread.</summary>
+    [Theory]
+    [InlineData(4 * 1024)]
+    [InlineData(64 * 1024)]
+    public async Task A_chunked_body_is_refused_without_its_end_and_gives_back_its_slot(int sent)
+    {
+        await using var server = await KestrelServer.StartAsync(fixture);
+
+        using (var chunked = await server.OpenAsync("Transfer-Encoding: chunked\r\n"))
         {
-            chunked.Content = new StreamContent(new MemoryStream(new byte[PhotoRequestLimits.MaxBodyBytes + 1024]));
-            chunked.Content.Headers.TryAddWithoutValidation("Content-Type", Multipart);
-            chunked.Headers.TransferEncodingChunked = true;
-            try
-            {
-                using var response = await server.SendAsync(chunked);
-                Assert.Contains(response.StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.RequestEntityTooLarge });
-            }
-            catch (HttpRequestException)
-            {
-                // The server may close the connection while the rest is still being sent.
-            }
+            await chunked.WriteAsync(Encoding.ASCII.GetBytes($"{PhotoRequestLimits.MaxBodyBytes + 1:x}\r\n"));
+            await chunked.WriteAsync(new byte[sent]);
+            await AssertRefusedAsync(chunked, 400);
         }
 
         await server.AssertSlotIsFreeAsync("chunked");
+    }
+
+    /// <summary>The client pools connections, so without the header its next request could be lost.</summary>
+    [Fact]
+    public async Task Only_a_refusal_with_an_unread_body_closes_the_connection()
+    {
+        await using var server = await KestrelServer.StartAsync(fixture);
+        for (var i = 0; i < 5; i++)
+        {
+            using (var unread = await server.PostAsync(Multipart, new byte[1024 * 1024]))
+            {
+                Assert.Equal((HttpStatusCode.BadRequest, (bool?)true), (unread.StatusCode, unread.Headers.ConnectionClose));
+            }
+
+            await server.AssertSlotIsFreeAsync("unread");
+        }
+
+        using var stored = await server.PostAsync(Multipart, server.Form(("text", "x"u8.ToArray())));
+        using var cutShort = await server.PostAsync(Multipart, Body(("photos", Png))[..^30]); // read to its end, then refused
+        using var invalid = await server.PostAsync(Multipart, server.Form());
+
+        Assert.Equal((HttpStatusCode.Created, (bool?)null), (stored.StatusCode, stored.Headers.ConnectionClose));
+        Assert.Equal((HttpStatusCode.BadRequest, (bool?)null), (cutShort.StatusCode, cutShort.Headers.ConnectionClose));
+        Assert.Equal((HttpStatusCode.BadRequest, (bool?)null), (invalid.StatusCode, invalid.Headers.ConnectionClose));
+    }
+
+    [Theory]
+    [InlineData("1.1", true)]
+    [InlineData("2.0", false)]
+    public async Task The_connection_is_closed_only_in_the_protocol_that_allows_it(string version, bool closes)
+    {
+        var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
+        using var client = await SignInAsync(shop);
+        using var request = new HttpRequestMessage(HttpMethod.Post, Path)
+        {
+            Version = new Version(version),
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            Content = new ByteArrayContent(new byte[1024 * 1024]),
+        };
+        request.Content.Headers.TryAddWithoutValidation("Content-Type", Multipart);
+
+        using var response = await client.Http.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(closes, response.Headers.Contains("Connection"));
     }
 
     [Fact]
@@ -345,6 +389,13 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
 
             await client.RefreshAntiforgeryTokenAsync(Ct);
         }
+    }
+
+    private static async Task AssertRefusedAsync(RawUpload upload, int status)
+    {
+        var head = await upload.ReadHeadAsync().WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        Assert.StartsWith($"HTTP/1.1 {status}", head, StringComparison.Ordinal);
+        Assert.Contains("\r\nConnection: close\r\n", head, StringComparison.OrdinalIgnoreCase);
     }
 
     private const string Multipart = $"multipart/form-data; boundary={Boundary}";
@@ -528,6 +579,19 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
         {
             using var reader = new StreamReader(client.GetStream(), leaveOpen: true);
             return await reader.ReadLineAsync(Ct) ?? "";
+        }
+
+        /// <summary>The status line and headers.</summary>
+        public async Task<string> ReadHeadAsync()
+        {
+            using var reader = new StreamReader(client.GetStream(), leaveOpen: true);
+            var head = new StringBuilder();
+            while (await reader.ReadLineAsync(Ct) is { Length: > 0 } line)
+            {
+                head.Append(line).Append("\r\n");
+            }
+
+            return head.ToString();
         }
 
         /// <summary>Resets the connection.</summary>

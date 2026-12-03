@@ -96,11 +96,17 @@ public static class SimulatorEndpoints
         catch (BadHttpRequestException exception)
         {
             // Such as a body over the limit (413).
+            CloseConnection(request);
             return TypedResults.Problem(statusCode: exception.StatusCode, title: "The request could not be read.");
         }
 
         if (form.Errors.Count > 0)
         {
+            if (HasUnreadBody(request))
+            {
+                CloseConnection(request);
+            }
+
             return TypedResults.ValidationProblem(form.Errors);
         }
 
@@ -124,5 +130,38 @@ public static class SimulatorEndpoints
                 statusCode: StatusCodes.Status503ServiceUnavailable, title: "The photos could not be stored. Try again."),
             _ => throw new InvalidOperationException($"Unexpected outcome {result.Outcome}."),
         };
+    }
+
+    /// <summary>
+    /// The server may close the connection rather than receive the rest of a refused body. Without this header, a client
+    /// would send its next request on it and lose that one. Later protocols end one stream instead, and forbid the header.
+    /// </summary>
+    private static void CloseConnection(HttpRequest request)
+    {
+        if (HttpProtocol.IsHttp11(request.Protocol))
+        {
+            request.HttpContext.Response.Headers.Connection = "close";
+        }
+    }
+
+    /// <summary>Takes nothing from the network. Not known to be complete counts as unread.</summary>
+    private static bool HasUnreadBody(HttpRequest request)
+    {
+        try
+        {
+            if (!request.BodyReader.TryRead(out var rest))
+            {
+                return true;
+            }
+
+            var isUnread = !rest.IsCompleted || !rest.Buffer.IsEmpty;
+            request.BodyReader.AdvanceTo(rest.Buffer.Start);
+            return isUnread;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        {
+            // The connection has failed already.
+            return true;
+        }
     }
 }
