@@ -27,6 +27,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
 
     public DbSet<OpeningPeriodRow> OpeningPeriods => Set<OpeningPeriodRow>();
 
+    public DbSet<ShopClosure> ShopClosures => Set<ShopClosure>();
+
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
         options
             .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history"))

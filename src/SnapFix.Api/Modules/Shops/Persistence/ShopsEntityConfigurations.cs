@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.Api.Modules.Shops.Domain;
 
 namespace SnapFix.Api.Modules.Shops.Persistence;
@@ -65,5 +66,27 @@ internal sealed class OpeningPeriodConfiguration : IEntityTypeConfiguration<Open
         });
         builder.HasKey(p => new { p.TenantId, p.Weekday, p.OpensMinute });
         builder.HasOne<ShopSchedule>().WithMany().HasForeignKey(p => p.TenantId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class ShopClosureConfiguration : IEntityTypeConfiguration<ShopClosure>
+{
+    public void Configure(EntityTypeBuilder<ShopClosure> builder)
+    {
+        builder.ToTable("closures", table =>
+        {
+            table.HasCheckConstraint(
+                "ck_closures_dates", $"last_date >= first_date AND last_date - first_date < {ClosureRules.MaxDates}");
+            table.HasCheckConstraint(
+                "ck_closures_minutes",
+                "(start_minute IS NULL AND end_minute IS NULL) OR "
+                + "(start_minute IS NOT NULL AND end_minute IS NOT NULL AND first_date = last_date AND "
+                + "start_minute BETWEEN 0 AND 1439 AND end_minute BETWEEN 1 AND 1440 AND start_minute < end_minute)");
+            table.HasCheckConstraint("ck_closures_version", "version >= 1");
+        });
+        builder.HasKey(c => new { c.TenantId, c.Id });
+        builder.Property(c => c.Id).ValueGeneratedNever();
+        builder.Property(c => c.Reason).HasMaxLength(ClosureRules.ReasonMaxLength);
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
     }
 }

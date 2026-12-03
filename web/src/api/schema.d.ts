@@ -105,6 +105,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/closures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns every closure as entered, earliest first. */
+        get: operations["GetClosures"];
+        put?: never;
+        /** Adds a closure. Owner only. It may overlap others. */
+        post: operations["CreateClosure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop/closures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replaces one closure. Owner only. The version must be the one the edit was based on. */
+        put: operations["UpdateClosure"];
+        post?: never;
+        /** Permanently removes one closure. Owner only. Other closures stay in force. */
+        delete: operations["DeleteClosure"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -112,6 +148,60 @@ export interface components {
         AntiforgeryTokenResponse: {
             token: string;
             headerName: string;
+        };
+        /** @description Time the shop is closed, exactly as entered. Closures may overlap and are independent records. */
+        ClosureResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            version: number;
+            /**
+             * Format: date
+             * @description First closed local date.
+             */
+            firstDate: string;
+            /**
+             * Format: date
+             * @description Last closed local date, inclusive. Equal to firstDate for a partial closure.
+             */
+            lastDate: string;
+            /**
+             * Format: int32
+             * @description Minutes after local midnight, 0-1439, or null for an all-day closure.
+             */
+            startMinute: null | number | string;
+            /**
+             * Format: int32
+             * @description Minutes after local midnight, 1-1440, or null for an all-day closure. The shop is open again from this minute; 1440 is 24:00.
+             */
+            endMinute: null | number | string;
+            /** @description Internal note. Never shown to customers. */
+            reason: null | string;
+        };
+        /** @description A new closure. Every field must be present: null minutes mean all day, so leaving them out by mistake must not close the shop for longer than intended. */
+        CreateClosureRequest: {
+            /**
+             * Format: date
+             * @description First closed local date.
+             */
+            firstDate: string;
+            /**
+             * Format: date
+             * @description Last closed local date, inclusive, at most 366 dates in all. Equal to firstDate for a partial closure.
+             */
+            lastDate: string;
+            /**
+             * Format: int32
+             * @description Minutes after local midnight, 0-1439, or null for an all-day closure.
+             */
+            startMinute: null | number | string;
+            /**
+             * Format: int32
+             * @description Minutes after local midnight, 1-1440, or null for an all-day closure. 1440 is 24:00.
+             */
+            endMinute: null | number | string;
+            /** @description Optional internal note, at most 200 characters. Do not enter health or personal details. */
+            reason: null | string;
         };
         HttpValidationProblemDetails: {
             type?: null | string;
@@ -155,6 +245,33 @@ export interface components {
             capacity: number;
             /** Format: int32 */
             version: number;
+        };
+        /** @description A complete replacement. Version is the one the edit was based on; a stale one is refused. */
+        UpdateClosureRequest: {
+            /** Format: int32 */
+            version: number;
+            /**
+             * Format: date
+             * @description First closed local date.
+             */
+            firstDate: string;
+            /**
+             * Format: date
+             * @description Last closed local date, inclusive, at most 366 dates in all. Equal to firstDate for a partial closure.
+             */
+            lastDate: string;
+            /**
+             * Format: int32
+             * @description Minutes after local midnight, 0-1439, or null for an all-day closure.
+             */
+            startMinute: null | number | string;
+            /**
+             * Format: int32
+             * @description Minutes after local midnight, 1-1440, or null for an all-day closure. 1440 is 24:00.
+             */
+            endMinute: null | number | string;
+            /** @description Optional internal note, at most 200 characters. Do not enter health or personal details. */
+            reason: null | string;
         };
         /** @description A whole profile. Version is the one the edit was based on; a stale one is refused. */
         UpdateShopRequest: {
@@ -547,6 +664,233 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetClosures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosureResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateClosure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateClosureRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosureResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateClosure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateClosureRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosureResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DeleteClosure: {
+        parameters: {
+            query?: {
+                version?: number | string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

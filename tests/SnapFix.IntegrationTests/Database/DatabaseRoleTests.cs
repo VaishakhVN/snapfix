@@ -97,7 +97,7 @@ public sealed class DatabaseRoleTests(IntegrationFixture fixture)
         }
 
         Assert.Superset(
-            new HashSet<string> { "shop_profiles", "shop_schedules", "opening_periods" }, checkedTables.ToHashSet());
+            new HashSet<string> { "shop_profiles", "shop_schedules", "opening_periods", "closures" }, checkedTables.ToHashSet());
         Assert.Empty(violations);
     }
 

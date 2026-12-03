@@ -1,0 +1,137 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Infrastructure.Web;
+using SnapFix.Api.Modules.Identity.Contracts;
+using SnapFix.Api.Modules.Shops.Contracts;
+using SnapFix.Api.Modules.Shops.Domain;
+
+namespace SnapFix.Api.Modules.Shops;
+
+public static class ClosureEndpoints
+{
+    /// <summary>Maps onto the shop group, which already requires sign-in and a tenant.</summary>
+    public static void MapClosureEndpoints(this RouteGroupBuilder shop)
+    {
+        var closures = shop.MapGroup("/closures")
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        closures.MapGet("/", GetClosures).WithName("GetClosures");
+        closures.MapPost("/", CreateClosure)
+            .WithName("CreateClosure")
+            .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
+            .ClassifyWrite(WriteKind.Configuration);
+        closures.MapPut("/{id:guid}", UpdateClosure)
+            .WithName("UpdateClosure")
+            .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
+            .ClassifyWrite(WriteKind.Configuration)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        closures.MapDelete("/{id:guid}", DeleteClosure)
+            .WithName("DeleteClosure")
+            .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
+            .ClassifyWrite(WriteKind.Configuration)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+    }
+
+    /// <summary>Returns every closure as entered, earliest first.</summary>
+    internal static async Task<Ok<List<ClosureResponse>>> GetClosures(AppDbContext db, CancellationToken cancellationToken) =>
+        TypedResults.Ok(await db.ShopClosures.AsNoTracking()
+            .OrderBy(c => c.FirstDate).ThenBy(c => c.StartMinute ?? 0).ThenBy(c => c.Id)
+            .Select(c => new ClosureResponse(
+                c.Id, c.Version, c.FirstDate, c.LastDate, c.StartMinute, c.EndMinute, c.Reason))
+            .ToListAsync(cancellationToken));
+
+    /// <summary>Adds a closure. Owner only. It may overlap others.</summary>
+    internal static async Task<Results<Created<ClosureResponse>, ValidationProblem>> CreateClosure(
+        CreateClosureRequest request, AppDbContext db, ITenantContext tenant, CancellationToken cancellationToken)
+    {
+        var errors = ClosureRules.Validate(
+            request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var closure = ShopClosure.Create(
+            tenant.TenantId, request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
+        db.ShopClosures.Add(closure);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return TypedResults.Created(
+            $"/api/shop/closures/{closure.Id}",
+            new ClosureResponse(
+                closure.Id, closure.Version, closure.FirstDate, closure.LastDate,
+                closure.StartMinute, closure.EndMinute, closure.Reason));
+    }
+
+    /// <summary>Replaces one closure. Owner only. The version must be the one the edit was based on.</summary>
+    internal static async Task<Results<Ok<ClosureResponse>, ValidationProblem, ProblemHttpResult>> UpdateClosure(
+        Guid id, UpdateClosureRequest request, AppDbContext db, CancellationToken cancellationToken)
+    {
+        var errors = ClosureRules.Validate(
+            request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
+        AddVersionError(errors, request.Version);
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        // One conditional statement: a competing save makes this wait and then re-check the version.
+        var reason = ClosureRules.NormalizeReason(request.Reason);
+        var updated = await db.ShopClosures
+            .Where(c => c.Id == id && c.Version == request.Version)
+            .ExecuteUpdateAsync(
+                c => c.SetProperty(x => x.FirstDate, request.FirstDate)
+                    .SetProperty(x => x.LastDate, request.LastDate)
+                    .SetProperty(x => x.StartMinute, request.StartMinute)
+                    .SetProperty(x => x.EndMinute, request.EndMinute)
+                    .SetProperty(x => x.Reason, reason)
+                    .SetProperty(x => x.Version, x => x.Version + 1),
+                cancellationToken);
+
+        return updated == 0
+            ? await MissingOrStaleAsync(id, db, cancellationToken)
+            : TypedResults.Ok(new ClosureResponse(
+                id, request.Version + 1, request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, reason));
+    }
+
+    /// <summary>Permanently removes one closure. Owner only. Other closures stay in force.</summary>
+    internal static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> DeleteClosure(
+        Guid id, int? version, AppDbContext db, CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        AddVersionError(errors, version);
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var deleted = await db.ShopClosures
+            .Where(c => c.Id == id && c.Version == version)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        return deleted == 0 ? await MissingOrStaleAsync(id, db, cancellationToken) : TypedResults.NoContent();
+    }
+
+    private static void AddVersionError(Dictionary<string, string[]> errors, int? version)
+    {
+        if (version is null or < 1)
+        {
+            errors["version"] = ["The version must be a positive whole number."];
+        }
+    }
+
+    /// <summary>Another shop's closure looks exactly like one that does not exist.</summary>
+    private static async Task<ProblemHttpResult> MissingOrStaleAsync(
+        Guid id, AppDbContext db, CancellationToken cancellationToken) =>
+        await db.ShopClosures.AnyAsync(c => c.Id == id, cancellationToken)
+            ? TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "The closure was changed since you opened it.",
+                type: ProblemTypes.StaleEdit)
+            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Closure not found.");
+}

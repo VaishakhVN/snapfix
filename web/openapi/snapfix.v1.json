@@ -388,6 +388,286 @@
           }
         }
       }
+    },
+    "/api/shop/closures": {
+      "get": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Returns every closure as entered, earliest first.",
+        "operationId": "GetClosures",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClosureResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Adds a closure. Owner only. It may overlap others.",
+        "operationId": "CreateClosure",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateClosureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosureResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/shop/closures/{id}": {
+      "put": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Replaces one closure. Owner only. The version must be the one the edit was based on.",
+        "operationId": "UpdateClosure",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateClosureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosureResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Shop"
+        ],
+        "summary": "Permanently removes one closure. Owner only. Other closures stay in force.",
+        "operationId": "DeleteClosure",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -406,6 +686,116 @@
             "type": "string"
           }
         }
+      },
+      "ClosureResponse": {
+        "required": [
+          "id",
+          "version",
+          "firstDate",
+          "lastDate",
+          "startMinute",
+          "endMinute",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "firstDate": {
+            "type": "string",
+            "description": "First closed local date.",
+            "format": "date"
+          },
+          "lastDate": {
+            "type": "string",
+            "description": "Last closed local date, inclusive. Equal to firstDate for a partial closure.",
+            "format": "date"
+          },
+          "startMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Minutes after local midnight, 0-1439, or null for an all-day closure.",
+            "format": "int32"
+          },
+          "endMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Minutes after local midnight, 1-1440, or null for an all-day closure. The shop is open again from this minute; 1440 is 24:00.",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Internal note. Never shown to customers."
+          }
+        },
+        "description": "Time the shop is closed, exactly as entered. Closures may overlap and are independent records."
+      },
+      "CreateClosureRequest": {
+        "required": [
+          "firstDate",
+          "lastDate",
+          "startMinute",
+          "endMinute",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "firstDate": {
+            "type": "string",
+            "description": "First closed local date.",
+            "format": "date"
+          },
+          "lastDate": {
+            "type": "string",
+            "description": "Last closed local date, inclusive, at most 366 dates in all. Equal to firstDate for a partial closure.",
+            "format": "date"
+          },
+          "startMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Minutes after local midnight, 0-1439, or null for an all-day closure.",
+            "format": "int32"
+          },
+          "endMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Minutes after local midnight, 1-1440, or null for an all-day closure. 1440 is 24:00.",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Optional internal note, at most 200 characters. Do not enter health or personal details."
+          }
+        },
+        "description": "A new closure. Every field must be present: null minutes mean all day, so leaving them out by mistake must not close the shop for longer than intended."
       },
       "HttpValidationProblemDetails": {
         "type": "object",
@@ -572,6 +962,61 @@
             "format": "int32"
           }
         }
+      },
+      "UpdateClosureRequest": {
+        "required": [
+          "version",
+          "firstDate",
+          "lastDate",
+          "startMinute",
+          "endMinute",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "firstDate": {
+            "type": "string",
+            "description": "First closed local date.",
+            "format": "date"
+          },
+          "lastDate": {
+            "type": "string",
+            "description": "Last closed local date, inclusive, at most 366 dates in all. Equal to firstDate for a partial closure.",
+            "format": "date"
+          },
+          "startMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Minutes after local midnight, 0-1439, or null for an all-day closure.",
+            "format": "int32"
+          },
+          "endMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Minutes after local midnight, 1-1440, or null for an all-day closure. 1440 is 24:00.",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Optional internal note, at most 200 characters. Do not enter health or personal details."
+          }
+        },
+        "description": "A complete replacement. Version is the one the edit was based on; a stale one is refused."
       },
       "UpdateShopRequest": {
         "required": [
