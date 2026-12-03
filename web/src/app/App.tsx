@@ -8,6 +8,7 @@ import { InboxPage } from "../features/inbox/InboxPage";
 import { HoursPage } from "../features/hours/HoursPage";
 import { ServicesPage } from "../features/services/ServicesPage";
 import { ProfilePage } from "../features/shop/ProfilePage";
+import { SimulatorRoute } from "../features/simulator/SimulatorPage";
 import { ShopHomePage } from "../features/shop/ShopHomePage";
 
 export function App() {
@@ -18,6 +19,7 @@ export function App() {
         <Route path="/" element={<ShopHomePage />} />
         <Route path="/inbox" element={<InboxPage />} />
         <Route path="/inbox/:id" element={<ConversationRoute />} />
+        <Route path="/simulator" element={<SimulatorRoute />} />
         <Route path="/availability" element={<AvailabilityPage />} />
         <Route path="/settings/profile" element={<ProfilePage />} />
         <Route path="/settings/hours" element={<HoursPage />} />

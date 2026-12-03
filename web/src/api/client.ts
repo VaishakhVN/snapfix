@@ -31,6 +31,10 @@ export type Message = Omit<components["schemas"]["MessageResponse"], "photos"> &
 export type Photo = { id: string; width: number; height: number };
 export type PhotoLink = components["schemas"]["PhotoLinkResponse"];
 export type ReplyRequest = components["schemas"]["ReplyRequest"];
+export type SimulatorEndpoint = components["schemas"]["SimulatorEndpointResponse"];
+export type SimulatorContact = components["schemas"]["SimulatorContactResponse"];
+export type SimulatorDelivery = components["schemas"]["SimulatorDeliveryResponse"];
+export type SimulatorMessageResult = components["schemas"]["SimulatorMessageResponse"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 
@@ -64,6 +68,7 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 interface RequestOptions {
   method?: Method;
+  /** Sent as JSON, or as multipart if it is a form. */
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -117,7 +122,8 @@ async function send<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) {
+  // The browser names the type of a form itself, with its boundary.
+  if (body !== undefined && !(body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
   }
   if (antiforgery) {
@@ -126,7 +132,7 @@ async function send<T>(
 
   const init: RequestInit = { method, headers, credentials: "same-origin" };
   if (body !== undefined) {
-    init.body = JSON.stringify(body);
+    init.body = body instanceof FormData ? body : JSON.stringify(body);
   }
   if (signal) {
     init.signal = signal;

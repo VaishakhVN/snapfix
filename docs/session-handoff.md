@@ -6,8 +6,8 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-The last code merge is **`6c2205e`** (#53, inbox API and delivery). Its CI run 47219196996 passed on its first attempt:
-backend (252 unit, 541 integration), frontend (273 Vitest) and E2E (10 Playwright).
+The last code merge is **`36e288b`** (#55, staff inbox UI). Its CI run 47225939297 passed on its first attempt:
+backend (252 unit, 541 integration), frontend (307 Vitest) and E2E (11 Playwright).
 
 Before its merge, E2E on #49 hit its 15-minute limit while downloading Playwright's system packages, and passed
 unchanged on a rerun. If that recurs, cache or preinstall them in a separate CI PR.
@@ -24,8 +24,8 @@ Scope and design are approved: [ADR 0005](adr/0005-conversations-jobs-and-photos
 | 3 | Inbound messages, routing, opt-out records | Merged (#51) |
 | 4 | Photos and Azurite | Merged (#52) |
 | 5 | Inbox API, outbound delivery, simulated channel | Merged (#53) |
-| 6 | Staff inbox UI | In review; see the open PRs |
-| 7 | Customer Simulator UI | Not started |
+| 6 | Staff inbox UI | Merged (#55) |
+| 7 | Customer Simulator UI | In review; see the open PRs |
 | 8 | E2E tests and acceptance audit | Not started |
 
 PR 4 lowered both photo limits from two to one (ADR 0005, section 7). Its migration is `MessagePhotos`.
@@ -40,6 +40,9 @@ was not repeated after that change.
 
 PR 6 is web only: the inbox at `/inbox`. It shows at most 5 pages, a **temporary MVP restriction**. It was checked in Chromium
 only, without screen readers, phones or many staff polling at once.
+
+PR 7 is web only: the customer simulator at `/simulator`, shown only when the simulator is on. It was checked in Chromium
+only, without phones, cameras or slow uploads.
 
 Not verified: photos from a real phone, the Azurite image's own vulnerabilities and deployed storage (M7); a real process
 receiving a shutdown signal (PR 2); by a test, that no transaction is open while the channel is called (PR 5).
@@ -98,5 +101,5 @@ Nothing remains. The follow-ups below were set aside and are not part of Milesto
 
 > SnapFix Milestone 3 is in progress. Read `CLAUDE.md`, `docs/session-handoff.md` and
 > `docs/adr/0005-conversations-jobs-and-photos.md`, then compare them with the live Git, CI, PR and Docker state
-> and report any differences. The handoff's baseline is `6c2205e`; `main` may be ahead of it. Do not start or merge a
+> and report any differences. The handoff's baseline is `36e288b`; `main` may be ahead of it. Do not start or merge a
 > PR until I approve it. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.
