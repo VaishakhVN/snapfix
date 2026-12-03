@@ -61,6 +61,36 @@ public sealed class ProfileUpgradeTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Existing_messages_become_inbound_and_stay_as_they_were()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, "20261203194805_MessagePhotos");
+        var tenant = await InsertShopAsync(app, "America/Chicago", "USD");
+        await using (var connection = await OpenAsync(app, tenant))
+        {
+            await using var insert = new NpgsqlCommand(
+                $"""
+                INSERT INTO customers (id, tenant_id, created_at) VALUES ('{tenant}', '{tenant}', now());
+                INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
+                VALUES ('{tenant}', '{tenant}', '{tenant}', 'Simulated', '+15550100');
+                INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at) VALUES ('{tenant}', '{tenant}', '{tenant}', now());
+                INSERT INTO messages (id, tenant_id, conversation_id, channel, provider_message_id, text, received_at)
+                VALUES ('{tenant}', '{tenant}', '{tenant}', 'Simulated', 'p1', 'Hi', '2026-12-03T10:00:00Z');
+                COMMIT;
+                """, connection);
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        await MigrateAsync(migrator, target: null);
+
+        Assert.Equal("Inbound/p1/Hi/true", await ScalarAsync(app, tenant, """
+            SELECT direction || '/' || provider_message_id || '/' || text || '/'
+              || (status IS NULL AND client_message_id IS NULL AND sender_user_id IS NULL AND received_at = '2026-12-03T10:00:00Z')
+            FROM messages
+            """));
+    }
+
+    [Fact]
     public async Task Migrating_gives_every_existing_shop_a_simulated_endpoint_and_can_be_undone()
     {
         const string before = "20261203162022_Jobs";

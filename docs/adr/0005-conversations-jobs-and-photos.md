@@ -114,6 +114,16 @@ only if it supports an idempotency key or lookup (M8).
 
 `IOutboundChannel` declares media support, maximum length and whether a template is needed outside a session.
 
+**Approved for PR 5:**
+- **Client ID.** It has its own column, unique per shop, and is not the message's key. The same ID with other text or in
+  another conversation is a 409 (`urn:snapfix:problem:reply-id-reused`).
+- **Check before handing over.** One short transaction reads the opt-out state and then, last, the job's lease. It is
+  committed before the channel is called. The channel gets 10 seconds.
+- **Accepted gap.** If a process stalls between that check and the hand-over for longer than its lease, another runner can
+  mark the reply Blocked or Failed, and the stalled process can then still deliver it. The unique key prevents a second
+  delivery, not this wrong status. **It must be solved before a real provider is used: see M8 under "Obligations for
+  later".**
+
 ## 6. Jobs
 | Parameter | Value |
 |---|---|
@@ -182,9 +192,22 @@ Pass: every request succeeds, nothing is killed, and the peak (cgroup `memory.pe
 Every request succeeded and nothing was killed, at either limit. Progressive JPEGs keep every coefficient while decoding.
 They were not in the agreed list, but any sender can choose them, so the limit became one.
 
+**Measured again 2026-12-03 (PR 5), through `POST /api/simulator/messages`** with sign-in, antiforgery, database and
+storage (`measure-api.sh`). Same container limit, rounds, number of photos and pass rule; newly generated photos of the same
+dimensions, 9.6 to 9.9 MiB. The API container was restarted for each format and ran with Development settings.
+
+| Format | Peak, one active |
+|---|---|
+| JPEG | 740 MiB |
+| JPEG, progressive | 962 MiB |
+| PNG | 793 MiB |
+| WebP, lossy | 873 MiB |
+| WebP, lossless | 705 MiB |
+
+Every request returned 201, and nothing was killed or restarted. Passed.
+
 Limitations:
-- The host's route reads the multipart body itself, has no sign-in or database, and is not shipped or run in CI.
-  **PR 5 repeats the measurement through the real upload route.**
+- The measuring host is not shipped, built or run in CI.
 - Docker Desktop on Windows (16 processors, 8 GB). Not a production size, and the garbage collector adapts to both.
 - `memory.peak` includes page cache. Each format had a new container, so long-run growth was not measured.
 - Generated images, not phone photos. Interlaced PNG was not measured, and it cannot be proved that no file costs more.
@@ -228,6 +251,11 @@ otherwise does nothing. The request must finish, or be cancelled, well within th
 blob, listing, writing and deleting. Links and the account key do not appear in logs at any level: the storage SDK's own
 logging is off, its exceptions are not passed on, and Azurite runs with `--silent`.
 
+**Approved for PR 5.** The upload route reads the multipart body itself, part by part and in memory, and stops at the first
+part that breaks a limit. It has no form binding, which would read the body before any endpoint filter and buffer on disk.
+Malformed, oversized, cancelled and abandoned requests give their slot back. Every simulator send takes the one slot, with
+or without photos.
+
 ## 8. API and screens
 | Route | Purpose |
 |---|---|
@@ -238,7 +266,16 @@ logging is off, its exceptions are not passed on, and Azurite runs with `--silen
 | `POST /api/simulator/messages` | Send as a customer (multipart) |
 | `GET /api/simulator/contacts/{id}/deliveries` | Replies received |
 
-- Customer addresses never appear in URLs. Another shop's IDs give 404.
+- Customer addresses never appear in URLs or logs. Another shop's IDs give 404.
+- The list shows the contact's address, a preview, the opt-out state and the delivery statuses (PR 5).
+- Pages are positioned by activity and ID. Activity changes while paging, so a conversation may repeat or be skipped
+  (accepted). A malformed cursor is a 400.
+- Every state-changing route refuses a request without the antiforgery **header** before ASP.NET's own check, which would
+  otherwise read the form to look for a token.
+- The send route runs outside `TenantUnitOfWorkFilter`, under its own marker, which still requires sign-in and a shop.
+  `EndpointGuardTests` allows exactly that route.
+- Sending: stored 201; duplicate 200, without an ID if another contact sent the first; invalid 400; unknown or another
+  shop's endpoint 404; storage failure 503. The client supplies the provider ID.
 - Simulator routes exist only when `Simulator:Enabled` is true (default false), otherwise 404. The session
   response says whether it is enabled, so the screen can be hidden.
 - A failed poll keeps the last messages visible and says they may be out of date. A draft reply survives polling.
@@ -348,8 +385,11 @@ unique delivery key, the decode limit or metadata removal must each fail a test.
 - **Before production (decide by M7):** enforce `tenants.is_active` everywhere together: sign-in, existing sessions,
   inbound messages, queued jobs and delivery. Decide what a customer of an inactive shop sees, and how opt-outs
   that arrive meanwhile are kept.
-- **M8, before a real customer:** provider authentication before routing; idempotency or lookup per provider, and
-  what to show when neither exists; retention, export and erasure, including job rows and an audited way around the append-only trigger on
+- **M8, production-readiness requirement: delivery.** Every real provider needs an explicit **idempotency** strategy and an
+  explicit **reconciliation** strategy before it is used. Together they must cover the gap accepted in section 5: a
+  delivery that happens after the reply was marked Blocked or Failed, and an outcome that is unknown after a crash or
+  timeout. Decide what staff see when the provider offers neither an idempotency key nor a lookup.
+- **M8, before a real customer:** provider authentication before routing; retention, export and erasure, including job rows and an audited way around the append-only trigger on
   `consent_events`; opt-out languages and legal review;
   media fetched in a job.
 

@@ -66,6 +66,7 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
         builder.HasKey(c => new { c.TenantId, c.Id });
         builder.Property(c => c.Id).ValueGeneratedNever();
         builder.HasIndex(c => new { c.TenantId, c.ContactId }).IsUnique();
+        builder.HasIndex(c => new { c.TenantId, c.LastActivityAt, c.Id }); // the inbox's order
         builder.HasOne<CustomerContact>().WithMany()
             .HasForeignKey(c => new { c.TenantId, c.ContactId }).OnDelete(DeleteBehavior.Restrict);
     }
@@ -79,11 +80,24 @@ internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
         {
             table.HasCheckConstraint("ck_messages_channel", SupportedChannels.Check);
             table.HasCheckConstraint("ck_messages_text", "text <> ''");
+            table.HasCheckConstraint(
+                "ck_messages_direction",
+                $"""
+                (direction = 'Inbound' AND provider_message_id IS NOT NULL
+                  AND client_message_id IS NULL AND sender_user_id IS NULL AND status IS NULL)
+                OR (direction = 'Outbound' AND provider_message_id IS NULL
+                  AND client_message_id IS NOT NULL AND sender_user_id IS NOT NULL
+                  AND status IS NOT NULL AND status IN ('Queued', 'Sent', 'Failed', 'Blocked')
+                  AND text IS NOT NULL AND length(text) <= {ReplyRules.TextMaxLength})
+                """.ReplaceLineEndings("\n"));
         });
         builder.HasKey(m => new { m.TenantId, m.Id });
         builder.Property(m => m.Id).ValueGeneratedNever();
         builder.Property(m => m.Sequence).UseIdentityAlwaysColumn();
         builder.Property(m => m.Channel).HasConversion<string>().HasMaxLength(20);
+        builder.Property(m => m.Direction).HasConversion<string>().HasMaxLength(20);
+        builder.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
+        builder.HasIndex(m => new { m.TenantId, m.ClientMessageId }).IsUnique();
         builder.Property(m => m.ProviderMessageId).HasMaxLength(InboundMessageRules.ProviderMessageIdMaxLength);
         builder.Property(m => m.Text).HasMaxLength(InboundMessageRules.TextMaxLength);
         builder.HasIndex(m => new { m.TenantId, m.Channel, m.ProviderMessageId }).IsUnique();
@@ -111,6 +125,17 @@ internal sealed class MessagePhotoConfiguration : IEntityTypeConfiguration<Messa
         builder.HasIndex(p => new { p.TenantId, p.MessageId, p.Position }).IsUnique();
         builder.HasOne<Message>().WithMany()
             .HasForeignKey(p => new { p.TenantId, p.MessageId }).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class SimulatedDeliveryConfiguration : IEntityTypeConfiguration<SimulatedDelivery>
+{
+    public void Configure(EntityTypeBuilder<SimulatedDelivery> builder)
+    {
+        builder.ToTable("simulated_deliveries");
+        builder.HasKey(d => new { d.TenantId, d.MessageId });
+        builder.HasOne<Message>().WithMany()
+            .HasForeignKey(d => new { d.TenantId, d.MessageId }).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

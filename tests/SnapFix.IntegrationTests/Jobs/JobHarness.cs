@@ -24,7 +24,7 @@ internal sealed class JobHarness : IAsyncDisposable
     private readonly IntegrationFixture _fixture;
     private readonly ServiceProvider _services;
 
-    private JobHarness(IntegrationFixture fixture, Guid tenantId, Action<JobOptions>? configure)
+    private JobHarness(IntegrationFixture fixture, Guid tenantId, Action<JobOptions>? configure, Action<IServiceCollection, string>? addHandler)
     {
         _fixture = fixture;
         TenantId = tenantId;
@@ -37,7 +37,7 @@ internal sealed class JobHarness : IAsyncDisposable
         services.AddJobs(new ConfigurationBuilder().Build());
         services.Configure(configure ?? (_ => { }));
         services.AddSingleton(Probe);
-        services.AddJobHandler<ProbeHandler>(Kind);
+        (addHandler ?? ((s, kind) => s.AddJobHandler<ProbeHandler>(kind)))(services, Kind);
         _services = services.BuildServiceProvider(validateScopes: true);
     }
 
@@ -53,18 +53,21 @@ internal sealed class JobHarness : IAsyncDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static async Task<JobHarness> CreateAsync(IntegrationFixture fixture, Action<JobOptions>? configure = null)
+    public static async Task<JobHarness> CreateAsync(
+        IntegrationFixture fixture,
+        Action<JobOptions>? configure = null,
+        Action<IServiceCollection, string>? addHandler = null)
     {
         var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
-        return new JobHarness(fixture, shop.TenantId, configure);
+        return new JobHarness(fixture, shop.TenantId, configure, addHandler);
     }
 
-    public Task<Guid> EnqueueAsync(Guid? orderingKey = null, TimeSpan delay = default, Guid? tenantId = null) =>
+    public Task<Guid> EnqueueAsync(Guid? orderingKey = null, TimeSpan delay = default, Guid? tenantId = null, Guid? subjectId = null) =>
         InTenantAsync(tenantId ?? TenantId, async services =>
         {
             await using var transaction = await services.GetRequiredService<TenantUnitOfWork>().BeginAsync(Ct);
             var id = await services.GetRequiredService<JobEnqueuer>()
-                .EnqueueAsync(Kind, Guid.NewGuid(), orderingKey, delay, Ct);
+                .EnqueueAsync(Kind, subjectId ?? Guid.NewGuid(), orderingKey, delay, Ct);
             await transaction.CommitAsync(Ct);
             return id;
         });

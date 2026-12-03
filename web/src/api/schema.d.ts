@@ -194,6 +194,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns 30 conversations, newest activity first. */
+        get: operations["GetConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns 50 messages of one conversation, newest first. */
+        get: operations["GetMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queues a reply. Sending the same one again returns the original. */
+        post: operations["CreateReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{id}/photos/{photoId}/link": {
         parameters: {
             query?: never;
@@ -205,6 +256,77 @@ export interface paths {
         get: operations["GetPhotoLink"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/simulator/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the shop's simulated endpoints. */
+        get: operations["GetSimulatorEndpoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/simulator/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the 100 simulated contacts with the newest activity. */
+        get: operations["GetSimulatorContacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/simulator/contacts/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the 50 newest replies that one contact received. */
+        get: operations["GetSimulatorDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/simulator/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a message as a customer.
+         * @description The body is read only here, after the antiforgery check and within the limits, so the parameters must not bind anything from it.
+         */
+        post: operations["SendSimulatorMessage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -293,6 +415,29 @@ export interface components {
             /** @description Internal note. Never shown to customers. */
             reason: null | string;
         };
+        ConversationPage: {
+            /** @description Newest activity first. A conversation can move while pages are read, so it may repeat. */
+            items: components["schemas"]["ConversationSummary"][];
+            /** @description For the next page. Null on the last one. */
+            nextCursor: null | string;
+        };
+        ConversationSummary: {
+            /**
+             * Format: uuid
+             * @description The conversation.
+             */
+            id: string;
+            /** @description The customer's address, E.164. */
+            contactAddress: string;
+            /** @description Whether the shop may not reply. */
+            isOptedOut: boolean;
+            /**
+             * Format: date-time
+             * @description When the newest message arrived or was written.
+             */
+            lastActivityAt: string;
+            latestMessage: null | components["schemas"]["MessagePreview"];
+        };
         /** @description A new closure. Dates and minutes must be present: both minutes null means all day, so leaving them out by mistake must not close the shop for longer than intended. The reason may be left out. */
         CreateClosureRequest: {
             /**
@@ -345,15 +490,75 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        /** Format: binary */
+        IFormFile: string;
+        IFormFileCollection: null | components["schemas"]["IFormFile"][];
         LoginRequest: {
             email: string;
             password: string;
+        };
+        MessagePage: {
+            /** @description The customer's address, E.164. */
+            contactAddress: string;
+            /** @description Whether the shop may not reply. */
+            isOptedOut: boolean;
+            /** @description Newest first. */
+            items: components["schemas"]["MessageResponse"][];
+            /** @description For the next, older page. Null on the last one. */
+            nextCursor: null | string;
+        };
+        MessagePreview: {
+            /** @description Inbound or Outbound. */
+            direction: string;
+            /** @description Its first 100 characters. Null if it has only photos. */
+            text: null | string;
+            /**
+             * Format: int32
+             * @description How many photos it has.
+             */
+            photoCount: number | string;
+            /** @description Of a reply: Queued, Sent, Failed or Blocked. */
+            status: null | string;
+        };
+        MessageResponse: {
+            /**
+             * Format: uuid
+             * @description The message.
+             */
+            id: string;
+            /** @description Inbound or Outbound. */
+            direction: string;
+            /** @description Plain text. Null if it has only photos. */
+            text: null | string;
+            /**
+             * Format: date-time
+             * @description When it arrived or was written.
+             */
+            at: string;
+            /** @description Of a reply: Queued, Sent, Failed or Blocked. */
+            status: null | string;
+            /**
+             * Format: uuid
+             * @description Of a reply: the ID its client chose.
+             */
+            clientMessageId: null | string;
+            /** @description In the order sent. */
+            photos: components["schemas"]["PhotoResponse"][];
         };
         /** @description A link that anyone holding it can use until it expires. */
         PhotoLinkResponse: {
             url: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        /** @description Its link comes from a separate route. */
+        PhotoResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            width: number | string;
+            /** Format: int32 */
+            height: number | string;
         };
         ProblemDetails: {
             type?: null | string;
@@ -362,6 +567,19 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+        };
+        ReplyRequest: {
+            /**
+             * Format: uuid
+             * @description Chosen by the client and kept when the reply is sent again after a failure.
+             */
+            clientMessageId: string;
+            /** @description Up to 2,000 characters. */
+            text: null | string;
+        };
+        ReplyResponse: {
+            /** Format: uuid */
+            messageId: string;
         };
         /** @description A repair service. Both prices null means price on request; "0" to "0" means genuinely free. */
         ServiceResponse: {
@@ -383,12 +601,22 @@ export interface components {
             currency: null | string;
         };
         SessionResponse: {
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Who is signed in.
+             */
             userId: string;
+            /** @description Their email. */
             email: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Their shop.
+             */
             tenantId: string;
+            /** @description Their roles. */
             roles: string[];
+            /** @description Whether the customer simulator exists, so that its screen can be hidden. */
+            simulatorEnabled: boolean;
         };
         ShopResponse: {
             /** Format: uuid */
@@ -401,6 +629,40 @@ export interface components {
             capacity: number;
             /** Format: int32 */
             version: number;
+        };
+        SimulatorContactResponse: {
+            /** Format: uuid */
+            id: string;
+            address: string;
+        };
+        SimulatorDeliveryResponse: {
+            /** Format: uuid */
+            messageId: string;
+            text: string;
+            /** Format: date-time */
+            deliveredAt: string;
+        };
+        SimulatorEndpointResponse: {
+            address: string;
+        };
+        /** @description Describes the multipart body, which the route reads itself. */
+        SimulatorMessageForm: {
+            providerMessageId: string;
+            /** @description The customer's address, E.164. */
+            from: string;
+            /** @description One of the shop's endpoints. */
+            to: string;
+            text?: null | string;
+            photos?: null | components["schemas"]["IFormFileCollection"];
+        };
+        SimulatorMessageResponse: {
+            /**
+             * Format: uuid
+             * @description Null if another contact used the provider ID first.
+             */
+            messageId: null | string;
+            /** @description Whether the provider ID was used before, so that nothing was stored. */
+            isDuplicate: boolean;
         };
         /** @description A complete replacement: leaving out the reason removes it. Version is the one the edit was based on; a stale one is refused. */
         UpdateClosureRequest: {
@@ -1390,6 +1652,195 @@ export interface operations {
             };
         };
     };
+    GetConversations: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetMessages: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagePage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplyResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplyResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     GetPhotoLink: {
         parameters: {
             query?: never;
@@ -1431,6 +1882,236 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetSimulatorEndpoints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulatorEndpointResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetSimulatorContacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulatorContactResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetSimulatorDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulatorDeliveryResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SendSimulatorMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SimulatorMessageForm"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulatorMessageResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulatorMessageResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

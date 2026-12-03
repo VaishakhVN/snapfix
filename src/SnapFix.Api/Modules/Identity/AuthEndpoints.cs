@@ -2,8 +2,10 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
+using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Identity.Contracts;
 
 namespace SnapFix.Api.Modules.Identity;
@@ -53,7 +55,8 @@ public static class AuthEndpoints
     internal static async Task<Results<Ok<SessionResponse>, ProblemHttpResult>> Login(
         LoginRequest request,
         UserManager<ApplicationUser> users,
-        SignInManager<ApplicationUser> signIn)
+        SignInManager<ApplicationUser> signIn,
+        IOptions<SimulatorOptions> simulator)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
         {
@@ -77,7 +80,7 @@ public static class AuthEndpoints
         }
 
         var principal = await signIn.CreateUserPrincipalAsync(user);
-        return TypedResults.Ok(ToSession(principal));
+        return TypedResults.Ok(ToSession(principal, simulator.Value));
     }
 
     internal static async Task<NoContent> Logout(SignInManager<ApplicationUser> signIn)
@@ -86,14 +89,16 @@ public static class AuthEndpoints
         return TypedResults.NoContent();
     }
 
-    internal static Ok<SessionResponse> GetSession(ClaimsPrincipal user) => TypedResults.Ok(ToSession(user));
+    internal static Ok<SessionResponse> GetSession(ClaimsPrincipal user, IOptions<SimulatorOptions> simulator) =>
+        TypedResults.Ok(ToSession(user, simulator.Value));
 
     private static ProblemHttpResult InvalidCredentials() =>
         TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Invalid email or password.");
 
-    private static SessionResponse ToSession(ClaimsPrincipal principal) => new(
+    private static SessionResponse ToSession(ClaimsPrincipal principal, SimulatorOptions simulator) => new(
         Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!),
         principal.FindFirstValue(ClaimTypes.Email) ?? principal.Identity?.Name ?? string.Empty,
         Guid.Parse(principal.FindFirstValue(TenantResolutionMiddleware.TenantClaimType)!),
-        principal.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToList());
+        principal.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToList(),
+        simulator.Enabled);
 }

@@ -87,6 +87,7 @@ public sealed class JobRunner(
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         services.GetRequiredService<TenantContext>().Set(job.TenantId);
+        services.GetRequiredService<JobLease>().Set(job);
         var handler = (IJobHandler)services.GetRequiredService(registry.HandlerType(job.Kind));
         var context = new JobContext(job.Id, job.TenantId, job.SubjectId, job.Attempts);
 

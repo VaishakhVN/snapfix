@@ -393,6 +393,9 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_conversations_tenant_id_contact_id");
 
+                    b.HasIndex("TenantId", "LastActivityAt", "Id")
+                        .HasDatabaseName("ix_conversations_tenant_id_last_activity_at_id");
+
                     b.ToTable("conversations", (string)null);
                 });
 
@@ -476,12 +479,21 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("channel");
 
+                    b.Property<Guid?>("ClientMessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_message_id");
+
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid")
                         .HasColumnName("conversation_id");
 
-                    b.Property<string>("ProviderMessageId")
+                    b.Property<string>("Direction")
                         .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("direction");
+
+                    b.Property<string>("ProviderMessageId")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("provider_message_id");
@@ -490,12 +502,21 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("received_at");
 
+                    b.Property<Guid?>("SenderUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sender_user_id");
+
                     b.Property<long>("Sequence")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
                         .HasColumnName("sequence");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Sequence"));
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
 
                     b.Property<string>("Text")
                         .HasMaxLength(4000)
@@ -504,6 +525,10 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.HasKey("TenantId", "Id")
                         .HasName("pk_messages");
+
+                    b.HasIndex("TenantId", "ClientMessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_messages_tenant_id_client_message_id");
 
                     b.HasIndex("TenantId", "Channel", "ProviderMessageId")
                         .IsUnique()
@@ -516,6 +541,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("messages", null, t =>
                         {
                             t.HasCheckConstraint("ck_messages_channel", "channel = 'Simulated'");
+
+                            t.HasCheckConstraint("ck_messages_direction", "(direction = 'Inbound' AND provider_message_id IS NOT NULL\n  AND client_message_id IS NULL AND sender_user_id IS NULL AND status IS NULL)\nOR (direction = 'Outbound' AND provider_message_id IS NULL\n  AND client_message_id IS NOT NULL AND sender_user_id IS NOT NULL\n  AND status IS NOT NULL AND status IN ('Queued', 'Sent', 'Failed', 'Blocked')\n  AND text IS NOT NULL AND length(text) <= 2000)");
 
                             t.HasCheckConstraint("ck_messages_text", "text <> ''");
                         });
@@ -568,6 +595,26 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_message_photos_type", "content_type IN ('image/jpeg', 'image/png', 'image/webp')");
                         });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.SimulatedDelivery", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<DateTimeOffset>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.HasKey("TenantId", "MessageId")
+                        .HasName("pk_simulated_deliveries");
+
+                    b.ToTable("simulated_deliveries", (string)null);
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Identity.ApplicationUser", b =>
@@ -1036,6 +1083,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_message_photos_messages_tenant_id_message_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.SimulatedDelivery", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Message", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_simulated_deliveries_messages_tenant_id_message_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Identity.ApplicationUser", b =>

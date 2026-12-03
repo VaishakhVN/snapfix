@@ -12,6 +12,7 @@ public static class JobsRegistration
         services.AddSingleton<JobRunner>();
         services.AddScoped<JobStore>();
         services.AddScoped<JobEnqueuer>();
+        services.AddScoped<JobLease>();
         services.AddHostedService<JobRunnerService>();
         return services;
     }

@@ -1,4 +1,5 @@
 using SnapFix.Api.Infrastructure.Jobs;
+using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Photos;
 
 namespace SnapFix.Api.Modules.Conversations;
@@ -9,6 +10,10 @@ public static class ConversationsModule
     {
         services.AddScoped<ChannelEndpointDirectory>();
         services.AddScoped<IngestInboundMessage>();
+        services.AddScoped<ContactConsent>();
+        services.AddScoped<SaveReply>();
+        services.AddScoped<IOutboundChannel, SimulatedChannel>();
+        services.AddJobHandler<DeliverReply>(DeliverReply.Kind);
         services.AddSingleton<PhotoDecodeGate>();
         services.AddSingleton<PhotoProcessor>();
         services.AddJobHandler<DeleteUnreferencedPhoto>(DeleteUnreferencedPhoto.Kind);

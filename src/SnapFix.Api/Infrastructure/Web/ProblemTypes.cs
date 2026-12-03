@@ -12,6 +12,12 @@ public static class ProblemTypes
     /// <summary>A price was entered in a currency that is not the shop's current one.</summary>
     public const string CurrencyChanged = "urn:snapfix:problem:currency-changed";
 
+    /// <summary>The customer opted out, so the shop may not reply.</summary>
+    public const string ContactOptedOut = "urn:snapfix:problem:contact-opted-out";
+
+    /// <summary>The client's ID for a reply was used for a different one.</summary>
+    public const string ReplyIdReused = "urn:snapfix:problem:reply-id-reused";
+
     /// <summary>The shop's stored configuration is faulty. A server-side data problem, never "closed".</summary>
     public const string ShopConfiguration = "urn:snapfix:problem:shop-configuration";
 }

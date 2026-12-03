@@ -51,6 +51,26 @@ public sealed class Conversation : ITenantOwned
     public DateTimeOffset LastActivityAt { get; private set; }
 }
 
+public enum MessageDirection
+{
+    Inbound,
+    Outbound,
+}
+
+/// <summary>What became of a reply.</summary>
+public enum DeliveryStatus
+{
+    Queued,
+    Sent,
+
+    /// <summary>Every attempt failed. It can only be written again.</summary>
+    Failed,
+
+    /// <summary>The customer opted out before it was handed over.</summary>
+    Blocked,
+}
+
+/// <summary>A customer's message, or a reply by staff. The database checks which values each has.</summary>
 public sealed class Message : ITenantOwned
 {
     private Message()
@@ -68,10 +88,23 @@ public sealed class Message : ITenantOwned
 
     public ChannelType Channel { get; private set; }
 
-    public string ProviderMessageId { get; private set; } = string.Empty;
+    public MessageDirection Direction { get; private set; }
+
+    /// <summary>Inbound only.</summary>
+    public string? ProviderMessageId { get; private set; }
+
+    /// <summary>Outbound only. The client's ID for a reply, so that it can be sent again safely. Unique per shop.</summary>
+    public Guid? ClientMessageId { get; private set; }
+
+    /// <summary>Outbound only: who wrote it.</summary>
+    public Guid? SenderUserId { get; private set; }
+
+    /// <summary>Outbound only.</summary>
+    public DeliveryStatus? Status { get; private set; }
 
     /// <summary>As sent. Null if there are only photos.</summary>
     public string? Text { get; private set; }
 
+    /// <summary>When the customer's message arrived, or the reply was saved.</summary>
     public DateTimeOffset ReceivedAt { get; private set; }
 }

@@ -12,6 +12,7 @@ using SnapFix.UnitTests.Conversations;
 return args switch
 {
     ["generate", var directory] => Generate(directory),
+    ["load-api", var url, var directory, var format, var email] => await LoadApiAsync(url, directory, format, email),
     ["load", var url, var directory, var format] => await LoadAsync(url, directory, format),
     _ => await ServeAsync(args),
 };
@@ -154,4 +155,81 @@ static async Task<int> LoadAsync(string url, string directory, string format)
 
     Console.WriteLine($"{format}: {await client.GetStringAsync(new Uri("/memory", UriKind.Relative))}");
     return 0;
+}
+
+// Through the real API: sign-in, antiforgery, database, storage. The password comes from the environment.
+static async Task<int> LoadApiAsync(string url, string directory, string format, string email)
+{
+    using var client = new HttpClient(new HttpClientHandler { UseCookies = false })
+    {
+        BaseAddress = new Uri(url),
+        Timeout = TimeSpan.FromMinutes(5),
+    };
+    var photo = await File.ReadAllBytesAsync(Path.Combine(directory, $"{format}.bin"));
+    var cookies = new Dictionary<string, string>();
+    await RefreshTokenAsync();
+    using (var login = await SendAsync(HttpMethod.Post, "/api/auth/login", JsonContent.Create(new
+    {
+        email,
+        password = Environment.GetEnvironmentVariable("SEED_OWNER_PASSWORD"),
+    })))
+    {
+        login.EnsureSuccessStatusCode();
+    }
+
+    await RefreshTokenAsync();
+    using var endpoints = await SendAsync(HttpMethod.Get, "/api/simulator/endpoints");
+    var to = (await endpoints.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())[0].GetProperty("address").GetString()!;
+
+    var succeeded = true;
+    for (var round = 1; round <= 3; round++)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var statuses = await Task.WhenAll(Enumerable.Range(0, 2).Select(async i =>
+        {
+            using var content = new MultipartFormDataContent
+            {
+                { new StringContent(Guid.NewGuid().ToString()), "providerMessageId" },
+                { new StringContent($"+1555010{i}"), "from" },
+                { new StringContent(to), "to" },
+            };
+            for (var n = 0; n < 3; n++)
+            {
+                content.Add(new ByteArrayContent(photo), "photos", $"{n}");
+            }
+
+            using var response = await SendAsync(HttpMethod.Post, "/api/simulator/messages", content);
+            return (int)response.StatusCode;
+        }));
+        succeeded &= statuses.All(s => s == 201);
+        Console.WriteLine($"{format} round {round}, {watch.Elapsed.TotalSeconds:F0} s: {string.Join(", ", statuses)}");
+    }
+
+    return succeeded ? 0 : 1;
+
+    async Task RefreshTokenAsync()
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/api/auth/antiforgery");
+        var token = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        client.DefaultRequestHeaders.Remove("X-XSRF-TOKEN");
+        client.DefaultRequestHeaders.Add("X-XSRF-TOKEN", token.GetProperty("token").GetString());
+    }
+
+    async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, HttpContent? content = null)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = content };
+        if (cookies.Count > 0)
+        {
+            request.Headers.Add("Cookie", string.Join("; ", cookies.Select(c => $"{c.Key}={c.Value}")));
+        }
+
+        var response = await client.SendAsync(request);
+        foreach (var cookie in response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [])
+        {
+            var pair = cookie.Split(';')[0].Split('=', 2);
+            cookies[pair[0]] = pair[1];
+        }
+
+        return response;
+    }
 }
