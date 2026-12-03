@@ -145,6 +145,8 @@ One-sided, reversed and negative ranges are rejected. Empty never means zero.
   the currency's display precision.
 - Database checks require minimum, maximum and currency to be all present or all absent, with
   non-negative, ordered bounds.
+- On create and update, both price fields must be sent: both null means price on request, and "0" to "0"
+  means free. The currency the Owner saw is required with prices and left out without them.
 - Supported currencies are a documented, dated list based on ISO 4217.
 - Services are permanently deleted after confirmation. Nothing references them in M2.
 

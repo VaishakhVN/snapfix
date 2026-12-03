@@ -404,6 +404,10 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_shop_profiles_tenant_id");
 
+                    b.HasIndex("TenantId", "Currency")
+                        .IsUnique()
+                        .HasDatabaseName("ix_shop_profiles_tenant_id_currency");
+
                     b.ToTable("shop_profiles", null, t =>
                         {
                             t.HasCheckConstraint("ck_shop_profiles_capacity", "capacity BETWEEN 1 AND 100");
@@ -428,6 +432,59 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("shop_schedules", null, t =>
                         {
                             t.HasCheckConstraint("ck_shop_schedules_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.ShopService", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_minutes");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PriceCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("price_currency")
+                        .IsFixedLength();
+
+                    b.Property<decimal?>("PriceMax")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("price_max");
+
+                    b.Property<decimal?>("PriceMin")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("price_min");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_services");
+
+                    b.ToTable("services", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_services_duration", "duration_minutes BETWEEN 1 AND 1440");
+
+                            t.HasCheckConstraint("ck_services_price", "(price_min IS NULL AND price_max IS NULL AND price_currency IS NULL) OR (price_min IS NOT NULL AND price_max IS NOT NULL AND price_currency IS NOT NULL AND price_min >= 0 AND price_min <= price_max AND price_max <= 999999999.999)");
+
+                            t.HasCheckConstraint("ck_services_version", "version >= 1");
                         });
                 });
 
@@ -556,6 +613,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_shop_schedules_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.ShopService", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Shops.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_services_tenants_tenant_id");
                 });
 #pragma warning restore 612, 618
         }

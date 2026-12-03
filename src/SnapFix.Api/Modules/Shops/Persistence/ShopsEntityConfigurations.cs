@@ -37,6 +37,9 @@ internal sealed class ShopProfileConfiguration : IEntityTypeConfiguration<ShopPr
 
         // One profile per shop.
         builder.HasIndex(p => p.TenantId).IsUnique();
+
+        // Referenced by ShopCurrencyConstraint.
+        builder.HasIndex(p => new { p.TenantId, p.Currency }).IsUnique();
         builder.HasOne<Tenant>().WithMany().HasForeignKey(p => p.TenantId).OnDelete(DeleteBehavior.Restrict);
     }
 }
@@ -88,5 +91,33 @@ internal sealed class ShopClosureConfiguration : IEntityTypeConfiguration<ShopCl
         builder.Property(c => c.Id).ValueGeneratedNever();
         builder.Property(c => c.Reason).HasMaxLength(ClosureRules.ReasonMaxLength);
         builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class ShopServiceConfiguration : IEntityTypeConfiguration<ShopService>
+{
+    public void Configure(EntityTypeBuilder<ShopService> builder)
+    {
+        builder.ToTable("services", table =>
+        {
+            table.HasCheckConstraint(
+                "ck_services_duration", $"duration_minutes BETWEEN 1 AND {ServiceRules.MaxDurationMinutes}");
+            // The upper bound also refuses NaN, which PostgreSQL sorts above every number.
+            table.HasCheckConstraint(
+                "ck_services_price",
+                "(price_min IS NULL AND price_max IS NULL AND price_currency IS NULL) OR "
+                + "(price_min IS NOT NULL AND price_max IS NOT NULL AND price_currency IS NOT NULL AND "
+                + "price_min >= 0 AND price_min <= price_max AND price_max <= 999999999.999)");
+            table.HasCheckConstraint("ck_services_version", "version >= 1");
+        });
+        builder.HasKey(s => new { s.TenantId, s.Id });
+        builder.Property(s => s.Id).ValueGeneratedNever();
+        builder.Property(s => s.Name).HasMaxLength(ServiceRules.NameMaxLength);
+        builder.Property(s => s.PriceMin).HasPrecision(12, 3);
+        builder.Property(s => s.PriceMax).HasPrecision(12, 3);
+        builder.Property(s => s.PriceCurrency).HasMaxLength(3).IsFixedLength();
+
+        // Required even when unpriced: the currency key does not check a row without a currency.
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(s => s.TenantId).OnDelete(DeleteBehavior.Restrict);
     }
 }
