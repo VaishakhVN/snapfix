@@ -1,6 +1,8 @@
 # SnapFix: notes for AI coding agents
 
 Read README.md and docs/adr/ first. These are the rules that are easy to get wrong.
+Current state, open questions and the working agreement: docs/milestone-1-handoff.md.
+Requirements: docs/plan.md.
 
 ## Commands
 - Build: `dotnet build SnapFix.slnx` (warnings are errors)

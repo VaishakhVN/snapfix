@@ -306,6 +306,6 @@ These were added because tests or security review showed they were needed. None 
 
 ## 6. Milestone 1 status
 
-As of 2026-11-25, all §3.3 tests pass locally (see the M1 audit). Still open:
-- **§3.2 demo 5 and §3.4 "pass in CI, ≤ 15 minutes"**: not yet verifiable. The repository has no commits and no GitHub remote, so the workflow has never run.
-- **D3**: the `HttpContext` architecture rule is due in M3.
+As of 2026-12-02, Milestone 1 meets its criteria except for one approved deferral (D3) and one platform
+limitation: required checks cannot be enforced on a free private repository. The evidence for each
+criterion is in [`milestone-1-handoff.md`](milestone-1-handoff.md) §7.
