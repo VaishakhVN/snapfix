@@ -3,14 +3,14 @@ import { PageLayout } from "../../app/PageLayout";
 import type { MessagePreview } from "../../api/client";
 import { formatInstant } from "../../format";
 import { useShop } from "../shop/shop";
-import { describeStatus, itemsOf, MAX_PAGES, useConversations } from "./inbox";
+import { describeStatus, itemsOf, MAX_PAGES, pollErrorOf, useConversations } from "./inbox";
 import { PollNotice } from "./PollNotice";
 
 export function InboxPage() {
   const shop = useShop().data;
   const query = useConversations();
   const conversations = itemsOf(query.data);
-  const pollError = query.isError && !query.isFetchNextPageError ? query.error : null;
+  const pollError = pollErrorOf(query);
 
   return (
     <PageLayout>
@@ -38,7 +38,7 @@ export function InboxPage() {
             ))}
           </ul>
         )}
-        {query.isFetchNextPageError && <p role="alert">Could not load more conversations.</p>}
+        {query.isFetchNextPageError && !pollError && <p role="alert">Could not load more conversations.</p>}
         {query.hasNextPage &&
           (query.data && query.data.pages.length >= MAX_PAGES ? (
             <p className="hint">Older conversations cannot be shown here yet.</p>

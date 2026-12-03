@@ -189,6 +189,20 @@ describe("inbox", () => {
   });
 });
 
+it.each([
+  ["/inbox", "Load more", { items: [conversation(A)], nextCursor: "x" }],
+  [`/inbox/${A}`, "Load older messages", { contactAddress: "+1", isOptedOut: false, items: [message("1")], nextCursor: "x" }],
+])("says that the session ended when it does so while loading more (%s)", async (path, name, page) => {
+  backend();
+  const answer = ({ request }: { request: Request }) =>
+    new URL(request.url).searchParams.has("cursor") ? problem(401, "Unauthorized") : HttpResponse.json(page);
+  server.use(http.get("*/api/conversations", answer), http.get("*/api/conversations/:id/messages", answer));
+  renderApp(path);
+  await userEvent.click(await screen.findByRole("button", { name }));
+  expect(await screen.findByText("Your session has ended.")).toBeInTheDocument();
+  expect(button("Sign in again")).toBeInTheDocument();
+});
+
 describe("polling", () => {
   const useFakeInterval = () => vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const tick = (times = 1) => act(async () => void (await vi.advanceTimersByTimeAsync(POLL_MS * times)));

@@ -5,7 +5,7 @@ import type { Message, Shop } from "../../api/client";
 import { formatInstant } from "../../format";
 import { useShop } from "../shop/shop";
 import { resolveSaved, useDraft } from "./drafts";
-import { describeStatus, itemsOf, MAX_PAGES, statusOf, useMessages } from "./inbox";
+import { describeStatus, itemsOf, MAX_PAGES, pollErrorOf, statusOf, useMessages } from "./inbox";
 import { PhotoView } from "./PhotoView";
 import { PollNotice } from "./PollNotice";
 import { ReplyForm } from "./ReplyForm";
@@ -22,7 +22,7 @@ function ConversationPage({ id }: { id: string }) {
   const draft = useDraft(id);
   const newest = query.data?.pages[0];
   const messages = itemsOf(query.data).toReversed();
-  const pollError = query.isError && !query.isFetchNextPageError ? query.error : null;
+  const pollError = pollErrorOf(query);
   const isSaved = messages.some((m) => m.clientMessageId !== null && m.clientMessageId === draft.clientMessageId);
 
   useEffect(() => {
@@ -55,7 +55,7 @@ function ConversationPage({ id }: { id: string }) {
         {pollError && <PollNotice error={pollError} hasData={newest !== undefined} retry={() => void query.refetch()} />}
         {newest && (
           <>
-            {query.isFetchNextPageError && <p role="alert">Could not load older messages.</p>}
+            {query.isFetchNextPageError && !pollError && <p role="alert">Could not load older messages.</p>}
             <MessageList
               conversationId={id}
               messages={messages}

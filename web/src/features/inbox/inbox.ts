@@ -43,6 +43,10 @@ function usePages<TPage extends { nextCursor: string | null }>(queryKey: QueryKe
 /** Polling would only repeat these. */
 const isFinal = (error: Error | null) => statusOf(error) === 401 || statusOf(error) === 404;
 
+/** What went wrong with the whole list. Polling repairs a failure to load more, unless it stopped the polling. */
+export const pollErrorOf = (query: { error: Error | null; isFetchNextPageError: boolean }) =>
+  query.isFetchNextPageError && !isFinal(query.error) ? null : query.error;
+
 export const statusOf = (error: unknown) => (error instanceof ApiError ? error.status : undefined);
 
 /** Everything loaded, once each: an item can move between pages while they are read. */
