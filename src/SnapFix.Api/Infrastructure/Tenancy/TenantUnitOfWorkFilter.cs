@@ -2,7 +2,7 @@ namespace SnapFix.Api.Infrastructure.Tenancy;
 
 /// <summary>
 /// Endpoint filter that wraps a tenant-scoped endpoint in a <see cref="TenantUnitOfWork"/>.
-/// Commits on success; rolls back on an error result or an exception.
+/// Commits on success; rolls back on an error result or an exception. A GET gets one read-only snapshot.
 /// </summary>
 /// <remarks>
 /// Dependencies are resolved from <c>RequestServices</c> on purpose: endpoint filters are
@@ -23,7 +23,9 @@ public sealed class TenantUnitOfWorkFilter : IEndpointFilter
         }
 
         var unitOfWork = http.RequestServices.GetRequiredService<TenantUnitOfWork>();
-        await using var transaction = await unitOfWork.BeginAsync(http.RequestAborted);
+        await using var transaction = HttpMethods.IsGet(http.Request.Method)
+            ? await unitOfWork.BeginReadOnlyAsync(http.RequestAborted)
+            : await unitOfWork.BeginAsync(http.RequestAborted);
 
         var result = await next(context);
 

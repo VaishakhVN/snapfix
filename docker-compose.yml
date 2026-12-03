@@ -34,6 +34,19 @@ services:
       postgres:
         condition: service_healthy
 
+  # On demand only: docker compose run --rm --build preflight
+  preflight:
+    profiles: [preflight]
+    build:
+      context: .
+      target: app
+    command: [preflight]
+    environment:
+      ConnectionStrings__Database: Host=postgres;Database=snapfix;Username=snapfix_app;Password=${SNAPFIX_APP_PASSWORD};Maximum Pool Size=20;GSS Encryption Mode=Disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .

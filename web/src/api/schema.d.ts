@@ -78,7 +78,8 @@ export interface paths {
         };
         /** Returns the signed-in user's shop. The tenant comes from the auth cookie, never from input. */
         get: operations["GetCurrentShop"];
-        put?: never;
+        /** Replaces the shop's profile. Owner only. The version must be the one the edit was based on. */
+        put: operations["UpdateCurrentShop"];
         post?: never;
         delete?: never;
         options?: never;
@@ -93,6 +94,17 @@ export interface components {
         AntiforgeryTokenResponse: {
             token: string;
             headerName: string;
+        };
+        HttpValidationProblemDetails: {
+            type?: null | string;
+            title?: null | string;
+            /** Format: int32 */
+            status?: null | number | string;
+            detail?: null | string;
+            instance?: null | string;
+            errors?: {
+                [key: string]: string[];
+            };
         };
         LoginRequest: {
             email: string;
@@ -121,6 +133,21 @@ export interface components {
             timeZone: string;
             currency: string;
             locale: string;
+            /** Format: int32 */
+            capacity: number;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A whole profile. Version is the one the edit was based on; a stale one is refused. */
+        UpdateShopRequest: {
+            name: string;
+            timeZone: string;
+            currency: string;
+            locale: string;
+            /** Format: int32 */
+            capacity: number;
+            /** Format: int32 */
+            version: number;
         };
     };
     responses: never;
@@ -287,6 +314,75 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateCurrentShop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShopRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

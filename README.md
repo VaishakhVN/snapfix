@@ -81,6 +81,15 @@ A table with a `tenant_id` column **must** call `migrationBuilder.EnableTenantRl
 its migration. `DatabaseRoleTests` fails if one doesn't. Migrations run as a separate step (the
 `migrate` service / EF bundle), never at app startup.
 
+### Preflight for existing data
+
+Before deploying tighter currency or time-zone rules to a database with shops, run the read-only check
+**before** the migration. It inspects every shop under its own tenant and exits with 1 on any problem:
+
+```bash
+docker compose run --rm --build preflight
+```
+
 ## Architecture
 
 - [ADR 0001: Modular monolith](docs/adr/0001-modular-monolith.md)

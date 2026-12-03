@@ -17,6 +17,8 @@ export const shop: Shop = {
   timeZone: "America/Chicago",
   currency: "USD",
   locale: "en-US",
+  capacity: 1,
+  version: 1,
 };
 
 export function problem(status: number, title: string, type?: string) {

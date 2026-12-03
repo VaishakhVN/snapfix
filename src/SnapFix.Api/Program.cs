@@ -22,6 +22,12 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("Connection string 'Database' is not configured.");
 }
 
+// `SnapFix.Api preflight`: check stored profiles and exit, without starting the API (see README).
+if (args is ["preflight"])
+{
+    return await ProfilePreflight.RunCommandAsync(connectionString, Console.Out, CancellationToken.None);
+}
+
 // Persistence and tenancy. Note: no EnableRetryOnFailure, because Npgsql's retrying execution
 // strategy rejects the explicit transactions that TenantUnitOfWork relies on.
 builder.Services.AddDbContext<AppDbContext>(options => AppDbContext.Configure(options, connectionString));
@@ -32,6 +38,8 @@ builder.Services.AddSingleton(TimeProvider.System);
 
 // Web
 builder.Services.AddProblemDetails();
+// Malformed JSON is a 400 everywhere, instead of an exception in Development.
+builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 // The committed OpenAPI contract must be byte-identical on every machine (see OpenApiContractTests).
 builder.Services.AddOpenApi(options =>
 {
@@ -110,6 +118,7 @@ app.MapFallbackToFile("index.html");
 await DevSeeder.SeedAsync(app, CancellationToken.None);
 
 await app.RunAsync();
+return 0;
 
 /// <summary>Entry point; public so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.</summary>
 public partial class Program;

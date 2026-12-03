@@ -50,6 +50,37 @@ public sealed class IntegrationFixture : IAsyncLifetime
         return builder.ConnectionString;
     }
 
+    /// <summary>
+    /// An empty database of its own, with the app role's privileges from 01-roles.sh, for tests about
+    /// schema upgrades and preflight.
+    /// </summary>
+    public async Task<(string Migrator, string App)> CreateEmptyDatabaseAsync(CancellationToken cancellationToken)
+    {
+        var name = $"test_{Guid.NewGuid():N}";
+        await ExecuteAsAdminAsync("postgres", $"CREATE DATABASE {name} OWNER snapfix_migrator", cancellationToken);
+        await ExecuteAsAdminAsync(
+            name,
+            """
+            ALTER SCHEMA public OWNER TO snapfix_migrator;
+            GRANT USAGE ON SCHEMA public TO snapfix_app;
+            ALTER DEFAULT PRIVILEGES FOR ROLE snapfix_migrator IN SCHEMA public
+              GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO snapfix_app;
+            """,
+            cancellationToken);
+        return (
+            new NpgsqlConnectionStringBuilder(MigratorConnectionString) { Database = name, Pooling = false }.ConnectionString,
+            new NpgsqlConnectionStringBuilder(AppConnectionString()) { Database = name, Pooling = false }.ConnectionString);
+    }
+
+    private async Task ExecuteAsAdminAsync(string database, string sql, CancellationToken cancellationToken)
+    {
+        var admin = new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = database, Pooling = false };
+        await using var connection = new NpgsqlConnection(admin.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
