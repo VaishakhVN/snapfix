@@ -3,7 +3,8 @@
 SaaS for independent electronics repair shops, built around an AI front desk that collects
 problems and photos from customers and proposes appointments for staff to confirm.
 
-**Status:** Milestone 1, a walking skeleton. You can sign in and see your own shop.
+**Status:** Milestone 2. Owners configure the shop's profile, hours, closures and services; owners and
+staff see the times a service could be performed. Bookings do not exist yet.
 Multi-tenant isolation is enforced by PostgreSQL row-level security, and CI covers unit,
 integration and end-to-end tests.
 
@@ -50,16 +51,26 @@ cd web && npm install && npm run dev        # http://localhost:5173 (proxies /ap
 
 ```bash
 dotnet test SnapFix.slnx                    # unit + integration (needs Docker for Testcontainers)
-cd web && npm test                          # frontend unit tests
-docker compose up -d --build --wait && cd web && npm run e2e   # end-to-end (Playwright)
+(cd web && npm test)                        # frontend unit tests
+
+# End-to-end (Playwright), on a stack and database of its own. It uses ports 8080 and 5432.
+export COMPOSE_PROJECT_NAME=snapfix-e2e     # PowerShell: $env:COMPOSE_PROJECT_NAME = "snapfix-e2e"
+docker compose up -d --build --wait
+(cd web && npm run e2e)
+docker compose -p snapfix-e2e down -v       # deletes only the snapfix-e2e database
+unset COMPOSE_PROJECT_NAME                  # PowerShell: Remove-Item Env:COMPOSE_PROJECT_NAME
 ```
+
+Tests that write create their own shop in the project named by `COMPOSE_PROJECT_NAME`. They refuse to run
+without it, and on `snapfix`, so they never change the everyday database. Name the
+project in `down -v`, as above: a bare one can delete the everyday database.
 
 | Suite | What it proves |
 |---|---|
 | `tests/SnapFix.UnitTests` | Tenant context rules, domain validation, EF tenant guards, module boundaries (architecture tests) |
 | `tests/SnapFix.IntegrationTests` | Real PostgreSQL: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, health, OpenAPI contract |
 | `web/src/**/*.test.tsx` | Login form behaviour, route guard, API client (antiforgery header, retry, problem details) |
-| `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags |
+| `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags, configuring a shop and seeing its availability |
 
 ## Changing the API contract
 

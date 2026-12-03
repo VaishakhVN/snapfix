@@ -6,7 +6,8 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-`main` at **`4e976ee`** (#42, services and pricing). CI run 47115103937: backend, frontend and E2E passed.
+`main` at **`a720e88`** (#45, availability preview). CI run 47134034607: backend, frontend and E2E passed.
+The closeout PR that changed this file adds the E2E tests and the audit; check whether it is merged.
 
 | Step | Content | PRs |
 |---|---|---|
@@ -16,14 +17,12 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 | 3 | Editable profile, versions, read isolation, preflight | #33, #36 |
 | 4 | Weekly hours, closures, services and prices | #34, #35, #37 |
 | 5 | `GET /api/availability` | #38 |
-| 6 | UI: profile, weekly hours, closures, services and pricing | #39, #40, #41, #42 |
+| 6 | UI: profile, weekly hours, closures, services, availability preview | #39–#42, #44, #45 |
+| 7 | E2E tests with isolated data; [acceptance audit](milestone-2-audit.md) | closeout PR |
 
 ## Remaining Milestone 2 work
 
-1. **Step 6, availability preview** (the last UI slice): ADR 0004 §5, P1–P5. The API's ambiguity flags are
-   merged (#44). The screen is in the PR that changed this line; check whether it is merged.
-2. **Step 7:** committed Playwright tests for the configuration screens (configure a service, then see it in
-   the availability view; isolated data), then the M2 acceptance audit.
+None after the closeout PR merges. The follow-ups below were set aside. Next is Milestone 3 (`plan.md` §2).
 
 ## Follow-ups
 
@@ -42,7 +41,8 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 ## Rules to keep
 
 - **Leave the Docker volume `snapfix_pgdata` as it is:** it is not migrated. Run the preflight before any
-  upgrade (README). For demos use `docker compose -p snapfix-demo`, which has its own volume.
+  upgrade (README). For demos use `docker compose -p snapfix-demo`, and for E2E
+  `COMPOSE_PROJECT_NAME=snapfix-e2e` (README). Each has its own volume.
 - Focused PRs. Merge only with the owner's approval and three green checks on the final commit, then verify
   `main`. Dependabot PRs (#18, #26–#29) are separate.
 - Show that guard tests catch a removed protection. Report what was not verified.

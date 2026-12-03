@@ -1,7 +1,7 @@
 # ADR 0004: Shop configuration and deterministic availability (Milestone 2)
 
 - Status: **Accepted**
-- Implementation: **pending**. The design is accepted; the features are not built yet.
+- Implementation: built in Milestone 2 (#31–#45). Evidence: [`milestone-2-audit.md`](../milestone-2-audit.md).
 - Date: 2026-12-02
 
 ## Context
