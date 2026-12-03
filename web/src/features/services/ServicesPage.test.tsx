@@ -323,6 +323,21 @@ describe("ServicesPage", () => {
       expect(state.creates).toEqual([]);
     });
 
+    it("drops a message once what it is about was corrected, and only that one", async () => {
+      backend();
+      await open();
+      await startNew("", "30");
+      await choose("Price range");
+      set("Lowest price in USD", "90");
+      set("Highest price in USD", "50");
+      await click("Add service");
+      expect(screen.getByText("The highest price must not be below the lowest.")).toBeInTheDocument();
+
+      set("Lowest price in USD", "40"); // the other field of the pair
+      expect(screen.queryByText("The highest price must not be below the lowest.")).not.toBeInTheDocument();
+      expect(screen.getByText("Enter a service name.")).toBeInTheDocument();
+    });
+
     it("keeps the draft when the server cannot be reached or refuses it", async () => {
       backend();
       server.use(http.post("*/api/shop/services", () => HttpResponse.error()));

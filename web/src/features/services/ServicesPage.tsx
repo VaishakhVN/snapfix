@@ -28,6 +28,7 @@ import {
   toRequest,
   validate,
   type PriceContext,
+  type ServiceDraft,
   type ServiceEdit,
   type ServiceErrors,
 } from "./serviceDraft";
@@ -284,7 +285,8 @@ function ServicesEditor({ services, shop }: { services: readonly Service[]; shop
           advisory={hoursAdvisory(parseDuration(task.edit.draft.duration), hours.data)}
           isSaving={create.isPending || update.isPending}
           canSave={canSave(task.edit, task.entered)}
-          onChange={(draft) =>
+          onChange={(draft) => {
+            setErrors(stillRelevant(errors, task.edit.draft, draft));
             setTask({
               kind: "form",
               edit: { ...task.edit, draft },
@@ -293,8 +295,8 @@ function ServicesEditor({ services, shop }: { services: readonly Service[]; shop
                 task.entered && priceText(draft) !== priceText(task.edit.draft)
                   ? { ...task.entered, isChecked: false }
                   : task.entered,
-            })
-          }
+            });
+          }}
           // Checked here too: a disabled button alone does not stop every way of submitting a form.
           onSubmit={() => canSave(task.edit, task.entered) && void save(task.edit)}
           onCancel={() => finish(null)}
@@ -431,6 +433,20 @@ function ServicesEditor({ services, shop }: { services: readonly Service[]; shop
 
 function priceText({ priceKind: kind, fixed, min, max }: ServiceEdit["draft"]): string {
   return JSON.stringify(kind === "fixed" ? [kind, fixed] : kind === "range" ? [kind, min, max] : [kind]);
+}
+
+/** Drops the messages about what was just changed. The price fields are checked together. */
+function stillRelevant(errors: ServiceErrors, before: ServiceDraft, after: ServiceDraft): ServiceErrors {
+  const isPriceChanged = priceText(before) !== priceText(after);
+  const isStale: Record<keyof ServiceDraft, boolean> = {
+    name: before.name !== after.name,
+    duration: before.duration !== after.duration,
+    priceKind: isPriceChanged,
+    fixed: isPriceChanged,
+    min: isPriceChanged,
+    max: isPriceChanged,
+  };
+  return Object.fromEntries(Object.entries(errors).filter(([field]) => !isStale[field as keyof ServiceDraft]));
 }
 
 function canSave(edit: ServiceEdit, entered: EnteredPrice | null): boolean {
