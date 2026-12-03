@@ -96,7 +96,8 @@ public sealed class DatabaseRoleTests(IntegrationFixture fixture)
             }
         }
 
-        Assert.Contains("shop_profiles", checkedTables);
+        Assert.Superset(
+            new HashSet<string> { "shop_profiles", "shop_schedules", "opening_periods" }, checkedTables.ToHashSet());
         Assert.Empty(violations);
     }
 

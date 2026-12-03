@@ -272,6 +272,35 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.OpeningPeriodRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("Weekday")
+                        .HasColumnType("integer")
+                        .HasColumnName("weekday");
+
+                    b.Property<int>("OpensMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("opens_minute");
+
+                    b.Property<int>("ClosesMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("closes_minute");
+
+                    b.HasKey("TenantId", "Weekday", "OpensMinute")
+                        .HasName("pk_opening_periods");
+
+                    b.ToTable("opening_periods", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_opening_periods_minutes", "opens_minute BETWEEN 0 AND 1439 AND closes_minute BETWEEN 1 AND 1440 AND opens_minute < closes_minute");
+
+                            t.HasCheckConstraint("ck_opening_periods_weekday", "weekday BETWEEN 1 AND 7");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.ShopProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -332,6 +361,25 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_shop_profiles_capacity", "capacity BETWEEN 1 AND 100");
 
                             t.HasCheckConstraint("ck_shop_profiles_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.ShopSchedule", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId")
+                        .HasName("pk_shop_schedules");
+
+                    b.ToTable("shop_schedules", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_shop_schedules_version", "version >= 1");
                         });
                 });
 
@@ -422,6 +470,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_users_tenants_tenant_id");
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.OpeningPeriodRow", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Shops.Domain.ShopSchedule", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opening_periods_shop_schedules_tenant_id");
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.ShopProfile", b =>
                 {
                     b.HasOne("SnapFix.Api.Modules.Shops.Domain.Tenant", null)
@@ -430,6 +488,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_shop_profiles_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.ShopSchedule", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Shops.Domain.Tenant", null)
+                        .WithOne()
+                        .HasForeignKey("SnapFix.Api.Modules.Shops.Domain.ShopSchedule", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_shop_schedules_tenants_tenant_id");
                 });
 #pragma warning restore 612, 618
         }

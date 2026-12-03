@@ -194,11 +194,11 @@ public sealed class ShopUpdateTests(IntegrationFixture fixture)
         using var _ = client;
 
         // An independent transaction holds the row, so the request passes its first version check and waits.
-        await using var other = await OpenAsync(shop.TenantId);
-        await ExecuteAsync(other, "UPDATE shop_profiles SET name = 'Other save', version = version + 1");
+        await using var other = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct);
+        await other.ExecuteAsync("UPDATE shop_profiles SET name = 'Other save', version = version + 1", Ct);
         var request = PutAsync(client, Edit);
-        await WaitUntilBlockedByAsync(other, request);
-        await ExecuteAsync(other, commit ? "COMMIT" : "ROLLBACK");
+        await fixture.WaitUntilBlockedByAsync(other, request, Ct);
+        await other.ExecuteAsync(commit ? "COMMIT" : "ROLLBACK", Ct);
 
         using var response = await request;
 
@@ -279,9 +279,9 @@ public sealed class ShopUpdateTests(IntegrationFixture fixture)
     {
         var (shop, client) = await SignedInOwnerAsync();
         using var _ = client;
-        await using (var connection = await OpenAsync(shop.TenantId))
+        await using (var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct))
         {
-            await ExecuteAsync(connection, "UPDATE shop_profiles SET time_zone = 'Not/AZone', currency = 'ZZZ'; COMMIT");
+            await connection.ExecuteAsync("UPDATE shop_profiles SET time_zone = 'Not/AZone', currency = 'ZZZ'; COMMIT", Ct);
         }
 
         Assert.Equal("Not/AZone", (await GetAsync(client)).TimeZone);
@@ -296,9 +296,9 @@ public sealed class ShopUpdateTests(IntegrationFixture fixture)
     {
         var (shop, client) = await SignedInOwnerAsync();
         using var _ = client;
-        await using (var connection = await OpenAsync(shop.TenantId))
+        await using (var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct))
         {
-            await ExecuteAsync(connection, "DELETE FROM shop_profiles; COMMIT");
+            await connection.ExecuteAsync("DELETE FROM shop_profiles; COMMIT", Ct);
         }
 
         using var response = await PutAsync(client, Edit);
@@ -313,10 +313,10 @@ public sealed class ShopUpdateTests(IntegrationFixture fixture)
     public async Task The_database_rejects_invalid_capacity_and_version(string assignment, string constraint)
     {
         var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
-        await using var connection = await OpenAsync(shop.TenantId);
+        await using var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct);
 
         var error = await Assert.ThrowsAsync<PostgresException>(
-            () => ExecuteAsync(connection, $"UPDATE shop_profiles SET {assignment}"));
+            () => connection.ExecuteAsync($"UPDATE shop_profiles SET {assignment}", Ct));
 
         Assert.Equal(constraint, error.ConstraintName);
     }
@@ -365,50 +365,6 @@ public sealed class ShopUpdateTests(IntegrationFixture fixture)
         return "{" + string.Join(",", fields.Where(f => f.Value is not null).Select(f => $"\"{f.Key}\":{f.Value}")) + "}";
     }
 
-    /// <summary>The whole stored row, read past the API as the app role under the shop's tenant.</summary>
-    private async Task<string> StoredRowAsync(TestShop shop)
-    {
-        await using var connection = await OpenAsync(shop.TenantId);
-        await using var command = new NpgsqlCommand("SELECT to_jsonb(p)::text FROM shop_profiles p", connection);
-        return (string)(await command.ExecuteScalarAsync(Ct))!;
-    }
-
-    /// <summary>A connection with an open transaction for the tenant.</summary>
-    private async Task<NpgsqlConnection> OpenAsync(Guid tenantId)
-    {
-        var connection = new NpgsqlConnection(fixture.AppConnectionString());
-        await connection.OpenAsync(Ct);
-        await ExecuteAsync(connection, "BEGIN");
-        await using var command = new NpgsqlCommand("SELECT set_config('app.tenant_id', @tenant, true)", connection);
-        command.Parameters.AddWithValue("tenant", tenantId.ToString());
-        await command.ExecuteNonQueryAsync(Ct);
-        return connection;
-    }
-
-    private static async Task ExecuteAsync(NpgsqlConnection connection, string sql)
-    {
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(Ct);
-    }
-
-    private async Task WaitUntilBlockedByAsync(NpgsqlConnection blocker, Task request)
-    {
-        await using var observer = new NpgsqlConnection(fixture.AppConnectionString());
-        await observer.OpenAsync(Ct);
-        for (var attempt = 0; attempt < 200; attempt++)
-        {
-            await using var command = new NpgsqlCommand(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE @pid = ANY (pg_blocking_pids(pid)))", observer);
-            command.Parameters.AddWithValue("pid", blocker.ProcessID);
-            if ((bool)(await command.ExecuteScalarAsync(Ct))!)
-            {
-                return;
-            }
-
-            Assert.False(request.IsCompleted, "The request finished without waiting for the row lock.");
-            await Task.Delay(25, Ct);
-        }
-
-        Assert.Fail("The request never waited for the row lock.");
-    }
+    private Task<string> StoredRowAsync(TestShop shop) =>
+        fixture.ReadAsTenantAsync(shop.TenantId, "SELECT to_jsonb(p)::text FROM shop_profiles p", Ct);
 }
