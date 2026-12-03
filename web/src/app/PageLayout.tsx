@@ -20,6 +20,7 @@ export function PageLayout({ children }: { children: ReactNode }) {
           <NavLink to="/" end>
             Home
           </NavLink>
+          <NavLink to="/availability">Availability</NavLink>
           <NavLink to="/settings/profile">Shop profile</NavLink>
           <NavLink to="/settings/hours">Weekly hours</NavLink>
           <NavLink to="/settings/closures">Closures</NavLink>

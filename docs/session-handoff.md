@@ -20,8 +20,8 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Remaining Milestone 2 work
 
-1. **Next: Step 6, availability preview** (the last UI slice), in two PRs. The design is agreed: ADR 0004 §5,
-   P1–P5. PR 1 adds the API's ambiguity flags and records the decisions. PR 2 is the screen, not started.
+1. **Step 6, availability preview** (the last UI slice): ADR 0004 §5, P1–P5. The API's ambiguity flags are
+   merged (#44). The screen is in the PR that changed this line; check whether it is merged.
 2. **Step 7:** committed Playwright tests for the configuration screens (configure a service, then see it in
    the availability view; isolated data), then the M2 acceptance audit.
 
