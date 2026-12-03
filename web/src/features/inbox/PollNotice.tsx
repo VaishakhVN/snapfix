@@ -14,7 +14,7 @@ export function PollNotice({ error, hasData, retry }: { error: Error; hasData: b
             ? "Could not refresh. What is shown may be out of date."
             : "Could not load the messages."}
       </p>
-      {isSignedOut && <p>To keep an unsent reply, sign in in another tab, then choose “Try again”.</p>}
+      {isSignedOut && <p>To keep what you have written, sign in in another tab, then choose “Try again”.</p>}
       <div className="actions">
         <button type="button" onClick={retry}>
           Try again

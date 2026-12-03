@@ -28,17 +28,23 @@ function usePages<TPage extends { nextCursor: string | null }>(queryKey: QueryKe
     queryKey,
     queryFn: ({ pageParam, signal }) =>
       apiFetch<TPage>(pageParam === null ? path : `${path}?cursor=${encodeURIComponent(pageParam)}`, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+        signal: withTimeout(signal),
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
-    retry: false, // the next poll is the retry
-    networkMode: "always", // offline is a failure to show, not a pause
-    staleTime: 0,
-    refetchInterval: (query) => (isFinal(query.state.error) ? false : POLL_MS),
-    refetchIntervalInBackground: false,
+    ...polling,
   });
 }
+
+export const withTimeout = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+
+export const polling = {
+  retry: false, // the next poll is the retry
+  networkMode: "always", // offline is a failure to show, not a pause
+  staleTime: 0,
+  refetchInterval: (query: { state: { error: Error | null } }) => (isFinal(query.state.error) ? false : POLL_MS),
+  refetchIntervalInBackground: false,
+} as const;
 
 /** Polling would only repeat these. */
 const isFinal = (error: Error | null) => statusOf(error) === 401 || statusOf(error) === 404;

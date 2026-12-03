@@ -296,6 +296,19 @@ or without photos.
   the photo fails.
 - Times are the shop's. Text is plain.
 
+**Approved for PR 7 (customer simulator):**
+- `/simulator` and its link appear only if the session says that the simulator is on. The server decides. A permanent notice
+  says that the user writes as a customer and must use invented data.
+- One endpoint is preselected; with several, staff choose. Addresses are checked, never reformatted.
+- When nobody knows whether a message was stored (lost connection, 408, 429 or 5xx), the form is locked. "Try again" repeats
+  the same customer, endpoint, text, photos and provider ID. Editing takes a new ID after a warning. A duplicate answer
+  counts as sent, unless it names no message.
+- Photos are checked before sending and shown by name and size, without a preview, because that would need `blob:` in the
+  Content Security Policy. File names are never sent.
+- A customer's 50 newest replies are polled like the inbox. Each customer has its own request and cache, so a late answer
+  cannot appear under another. There is no customer-side thread.
+- What was typed and chosen is lost on leaving the page. Nothing is kept in the browser's storage.
+
 ## 9. Dependencies
 Checked 2026-12-03 against NuGet, the GitHub advisory database and the Azurite repository.
 
