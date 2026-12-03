@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { PageLayout } from "../../app/PageLayout";
 import { ApiError, type Shop } from "../../api/client";
-import { useSession } from "../auth/session";
+import { CURRENCY_IN_USE, STALE_EDIT } from "../../api/problemTypes";
+import { useIsOwner } from "../auth/session";
 import {
   changedFields,
   PROFILE_FIELDS,
@@ -15,17 +16,12 @@ import {
 } from "./profileDraft";
 import { useFetchLatestShop, usePricedServices, useShop, useUpdateShop } from "./shop";
 
-/** Match ProblemTypes on the server. */
-const STALE_EDIT = "urn:snapfix:problem:stale-edit";
-const CURRENCY_IN_USE = "urn:snapfix:problem:currency-in-use";
-
 const CAPACITY_HELP =
   "How many benches can be in use at the same time. Availability does not account for bookings yet.";
 
 export function ProfilePage() {
-  const session = useSession();
+  const isOwner = useIsOwner();
   const shop = useShop();
-  const isOwner = session.data?.roles.includes("Owner") ?? false;
 
   return (
     <PageLayout>
