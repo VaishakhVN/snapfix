@@ -279,7 +279,8 @@ snapfix/
 
 ## 5. Deviations from the approved plan
 
-Recorded during the Milestone 1 audit (2026-11-25). "Approved" means the project owner explicitly
+D1–D6 were recorded during the Milestone 1 audit (2026-11-25); D7 during Milestone 2 design.
+"Approved" means the project owner explicitly
 accepted the deviation; "Recorded" means it is a factual difference, noted for transparency.
 
 | # | Plan says | Implementation | Status |
@@ -290,6 +291,7 @@ accepted the deviation; "Recorded" means it is a factual difference, noted for t
 | D4 | `/health/ready` → 503 "with the DB stopped" (§3.3) | The test points a separate API instance at an unreachable database, instead of stopping the shared test container (which would break concurrently running tests). Same observable behaviour: 503. | Recorded |
 | D5 | File layout in §3.1: `Infrastructure/Web/SpaHosting`, `Infrastructure/Health/`, `Tenancy/…`, `web/src/features/auth/useSession.ts`, `Fixtures/PostgresFixture.cs` | SPA hosting and health checks are configured inline in `Program.cs`; the session hooks are in `session.ts`; the fixture is `IntegrationFixture.cs`; tenancy also has `ITenantOwned`, `TenantUnitOfWork` and `TenantResolutionMiddleware` | Recorded (naming/organisation only) |
 | D6 | §3.4: "dev seed passwords live only in `appsettings.Development.json` and `.env.example`" | Holds after removing the Playwright fallback (2026-11-25). The integration tests contain separate **test-only** credentials for their throwaway Testcontainers database (`IntegrationFixture`, `TestShop`). These are not dev seed passwords and are never used outside tests. | Recorded |
+| D7 | One transaction per request "keeps reads consistent" (§1.3) | Incorrect as written: no isolation level is set, so PostgreSQL's default Read Committed gives each statement its own snapshot. ADR 0004 specifies one read-only Repeatable Read transaction per tenant GET, with version-checked writes staying at Read Committed. §1.3 is left verbatim. | **Approved** 2026-12-02; not yet implemented |
 
 ### Additions made during implementation (not in the plan)
 These were added because tests or security review showed they were needed. None changes a planned requirement.
