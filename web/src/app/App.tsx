@@ -3,6 +3,7 @@ import { LoginPage } from "../features/auth/LoginPage";
 import { RequireAuth } from "../features/auth/RequireAuth";
 import { ClosuresPage } from "../features/closures/ClosuresPage";
 import { HoursPage } from "../features/hours/HoursPage";
+import { ServicesPage } from "../features/services/ServicesPage";
 import { ProfilePage } from "../features/shop/ProfilePage";
 import { ShopHomePage } from "../features/shop/ShopHomePage";
 
@@ -15,6 +16,7 @@ export function App() {
         <Route path="/settings/profile" element={<ProfilePage />} />
         <Route path="/settings/hours" element={<HoursPage />} />
         <Route path="/settings/closures" element={<ClosuresPage />} />
+        <Route path="/settings/services" element={<ServicesPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

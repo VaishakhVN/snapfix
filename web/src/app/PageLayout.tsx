@@ -23,6 +23,7 @@ export function PageLayout({ children }: { children: ReactNode }) {
           <NavLink to="/settings/profile">Shop profile</NavLink>
           <NavLink to="/settings/hours">Weekly hours</NavLink>
           <NavLink to="/settings/closures">Closures</NavLink>
+          <NavLink to="/settings/services">Services</NavLink>
         </nav>
         <span className="user">{session.data?.email}</span>
         <button type="button" onClick={handleLogout} disabled={logout.isPending}>
