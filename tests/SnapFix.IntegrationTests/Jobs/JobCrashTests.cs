@@ -93,7 +93,7 @@ public sealed class JobCrashTests(IntegrationFixture fixture)
             start.Environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"] = "SnapFix.IntegrationTests";
             start.Environment["ConnectionStrings__Database"] = fixture.AppConnectionString();
             start.Environment["Jobs__Lease"] = "00:00:08";
-            start.Environment["Jobs__HandlerTimeout"] = "00:00:07";
+            start.Environment["Jobs__HandlerTimeout"] = "00:00:04";
             start.Environment["Jobs__PollInterval"] = "00:00:00.100";
             start.Environment[CrashHostingStartup.KindVariable] = kind;
             start.Environment[CrashHostingStartup.CrashPointVariable] = crashPoint;

@@ -134,13 +134,22 @@ public sealed class JobRunnerTests(IntegrationFixture fixture)
         var row = await jobs.ReadAsync(id);
         Assert.Equal(("Pending", 5), (row.Status, row.Attempts));
         Assert.InRange(row.DueInSeconds, 50, 60);
+        Assert.Single(jobs.Logs.Errors, e => e.Contains("is being dead-lettered", StringComparison.Ordinal));
+        Assert.Single(jobs.Logs.Errors, e =>
+            e.Contains("could not be dead-lettered", StringComparison.Ordinal) && e.Contains($"{id}", StringComparison.Ordinal));
+
+        // Hours later it is tried less often.
+        await jobs.AgeAsync(id, minutes: 600);
+        await jobs.MakeDueAsync(id);
+        Assert.True(await jobs.Runner.RunNextAsync(Ct));
+        Assert.InRange((await jobs.ReadAsync(id)).DueInSeconds, 590, 600);
 
         jobs.Probe.OnDeadLetter = (_, _, _) => Task.CompletedTask;
         await jobs.MakeDueAsync(id);
         Assert.True(await jobs.Runner.RunNextAsync(Ct));
 
         Assert.Equal("Dead", (await jobs.ReadAsync(id)).Status);
-        Assert.Equal((0, 2), (jobs.Probe.Handled, jobs.Probe.DeadLettered));
+        Assert.Equal((0, 3), (jobs.Probe.Handled, jobs.Probe.DeadLettered));
         Assert.Equal(11, await jobs.CapacityAsync());
     }
 
@@ -215,12 +224,135 @@ public sealed class JobRunnerTests(IntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Shutting_down_hands_the_job_over_at_once()
+    public async Task A_dead_letter_that_keeps_failing_holds_back_only_its_own_ordering_key()
+    {
+        await using var jobs = await JobHarness.CreateAsync(fixture);
+        var key = Guid.NewGuid();
+        var stuck = await jobs.EnqueueAsync(key);
+        var held = await jobs.EnqueueAsync(key);
+        await CrashEveryAttemptAsync(jobs, stuck);
+        jobs.Probe.OnDeadLetter = (_, _, _) => throw new InvalidOperationException("deliberate");
+        Assert.True(await jobs.Runner.RunNextAsync(Ct));
+        var other = await jobs.EnqueueAsync(Guid.NewGuid());
+
+        Assert.True(await jobs.Runner.RunNextAsync(Ct));
+        Assert.False(await jobs.Runner.RunNextAsync(Ct));
+        Assert.Equal("Succeeded", (await jobs.ReadAsync(other)).Status);
+        Assert.Equal(("Pending", 0), ((await jobs.ReadAsync(held)).Status, (await jobs.ReadAsync(held)).Attempts));
+
+        // Once the cause is gone it recovers by itself, and the order is kept.
+        jobs.Probe.OnDeadLetter = (_, _, _) => Task.CompletedTask;
+        await jobs.MakeDueAsync(stuck);
+        Assert.True(await jobs.Runner.RunNextAsync(Ct));
+        Assert.Equal("Dead", (await jobs.ReadAsync(stuck)).Status);
+        Assert.True(await jobs.Runner.RunNextAsync(Ct));
+        Assert.Equal("Succeeded", (await jobs.ReadAsync(held)).Status);
+    }
+
+    [Fact]
+    public async Task A_handler_that_ignores_its_timeout_is_reported_and_writes_nothing()
+    {
+        await using var jobs = await JobHarness.CreateAsync(fixture, o => o.HandlerTimeout = TimeSpan.FromMilliseconds(200));
+        var id = await jobs.EnqueueAsync();
+        jobs.Probe.OnHandle = (_, _, _) => Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None);
+
+        Assert.True(await jobs.Runner.RunNextAsync(Ct));
+
+        var row = await jobs.ReadAsync(id);
+        Assert.Equal(("Pending", 1), (row.Status, row.Attempts));
+        Assert.Equal(1, await jobs.CapacityAsync());
+        Assert.Contains(jobs.Logs.Errors, e => e.Contains("ignores its cancellation", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_handler_that_ignores_its_timeout_until_another_runner_took_over_changes_nothing()
+    {
+        await using var jobs = await JobHarness.CreateAsync(fixture, o => o.HandlerTimeout = TimeSpan.FromMilliseconds(200));
+        var id = await jobs.EnqueueAsync();
+        ClaimedJob? takeover = null;
+        jobs.Probe.OnHandle = async (_, _, _) =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(400), CancellationToken.None);
+            await jobs.ExpireLeaseAsync(id);
+            takeover = await jobs.ClaimAsync();
+        };
+
+        Assert.True(await jobs.Runner.RunNextAsync(Ct));
+
+        Assert.Equal("Running", (await jobs.ReadAsync(id)).Status);
+        Assert.Equal(1, await jobs.CapacityAsync());
+        Assert.True(await jobs.FinishAsync(takeover!));
+    }
+
+    [Fact]
+    public async Task A_handler_that_respects_its_timeout_is_not_reported()
+    {
+        await using var jobs = await JobHarness.CreateAsync(fixture);
+        await jobs.EnqueueAsync();
+
+        Assert.True(await jobs.Runner.RunNextAsync(Ct));
+
+        Assert.Empty(jobs.Logs.Errors);
+    }
+
+    [Fact]
+    public async Task Repeated_shutdowns_hand_the_job_over_at_once_without_using_attempts()
     {
         await using var jobs = await JobHarness.CreateAsync(fixture);
         var id = await jobs.EnqueueAsync();
+
+        for (var shutdown = 1; shutdown <= JobPolicy.MaxAttempts + 2; shutdown++)
+        {
+            await RunUntilShutdownAsync(jobs, ct => Task.Delay(TimeSpan.FromMinutes(1), ct));
+            var row = await jobs.ReadAsync(id);
+            Assert.Equal(("Pending", 0, false), (row.Status, row.Attempts, row.HasLease));
+        }
+
+        jobs.Probe.OnHandle = (_, _, _) => Task.CompletedTask;
+        Assert.True(await jobs.Runner.RunNextAsync(Ct)); // due at once
+        Assert.Equal(("Succeeded", 1), ((await jobs.ReadAsync(id)).Status, (await jobs.ReadAsync(id)).Attempts));
+        Assert.Equal(0, jobs.Probe.DeadLettered);
+    }
+
+    [Fact]
+    public async Task An_error_during_a_shutdown_still_uses_an_attempt()
+    {
+        await using var jobs = await JobHarness.CreateAsync(fixture);
+        var id = await jobs.EnqueueAsync();
+
+        await RunUntilShutdownAsync(jobs, _ => throw new InvalidOperationException("deliberate"));
+
+        var row = await jobs.ReadAsync(id);
+        Assert.Equal(("Pending", 1), (row.Status, row.Attempts));
+        Assert.InRange(row.DueInSeconds, 1, 10);
+    }
+
+    [Fact]
+    public async Task A_timeout_followed_by_a_shutdown_still_uses_an_attempt()
+    {
+        await using var jobs = await JobHarness.CreateAsync(fixture, o => o.HandlerTimeout = TimeSpan.FromMilliseconds(200));
+        var id = await jobs.EnqueueAsync();
         using var stopping = new CancellationTokenSource();
         jobs.Probe.OnHandle = async (_, _, ct) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await stopping.CancelAsync();
+            ct.ThrowIfCancellationRequested();
+        };
+
+        Assert.True(await jobs.Runner.RunNextAsync(stopping.Token));
+
+        Assert.Equal(("Pending", 1), ((await jobs.ReadAsync(id)).Status, (await jobs.ReadAsync(id)).Attempts));
+    }
+
+    [Fact]
+    public async Task A_shutdown_while_dead_lettering_does_not_return_an_attempt()
+    {
+        await using var jobs = await JobHarness.CreateAsync(fixture);
+        var id = await jobs.EnqueueAsync();
+        await CrashEveryAttemptAsync(jobs, id);
+        using var stopping = new CancellationTokenSource();
+        jobs.Probe.OnDeadLetter = async (_, _, ct) =>
         {
             await stopping.CancelAsync();
             await Task.Delay(TimeSpan.FromMinutes(1), ct);
@@ -228,9 +360,20 @@ public sealed class JobRunnerTests(IntegrationFixture fixture)
 
         Assert.True(await jobs.Runner.RunNextAsync(stopping.Token).WaitAsync(TimeSpan.FromSeconds(20), Ct));
 
-        var row = await jobs.ReadAsync(id);
-        Assert.Equal(("Pending", false), (row.Status, row.HasLease));
-        Assert.Equal(id, (await jobs.ClaimAsync())!.Id);
+        Assert.Equal(("Pending", 5), ((await jobs.ReadAsync(id)).Status, (await jobs.ReadAsync(id)).Attempts));
+        Assert.True((await jobs.ClaimAsync())!.IsExhausted);
+    }
+
+    [Theory]
+    [InlineData("Jobs:Lease", "00:00:59")]
+    [InlineData("Jobs:HandlerTimeout", "60.00:00:00")]
+    [InlineData("Jobs:PollInterval", "00:00:00.0000001")]
+    public void The_api_refuses_to_start_with_unsafe_timing(string setting, string value)
+    {
+        using var api = new SnapFixApiFactory(
+            fixture.AppConnectionString(), new Dictionary<string, string> { [setting] = value });
+
+        Assert.Throws<OptionsValidationException>(() => api.Services);
     }
 
     [Fact]
@@ -289,6 +432,17 @@ public sealed class JobRunnerTests(IntegrationFixture fixture)
             await jobs.ClaimAsync(); // a runner that never comes back
             await jobs.ExpireLeaseAsync(id);
         }
+    }
+
+    private static async Task RunUntilShutdownAsync(JobHarness jobs, Func<CancellationToken, Task> afterShutdown)
+    {
+        using var stopping = new CancellationTokenSource();
+        jobs.Probe.OnHandle = async (_, _, ct) =>
+        {
+            await stopping.CancelAsync();
+            await afterShutdown(ct);
+        };
+        Assert.True(await jobs.Runner.RunNextAsync(stopping.Token).WaitAsync(TimeSpan.FromSeconds(20), Ct));
     }
 
     private static JobRunnerService CreateService(

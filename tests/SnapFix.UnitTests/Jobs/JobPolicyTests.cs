@@ -32,15 +32,35 @@ public sealed class JobPolicyTests
     }
 
     [Theory]
-    [InlineData(1, 30, 30)] // a handler could outlive its lease
-    [InlineData(1, 0, 30)]
-    [InlineData(0, 30, 60)]
-    public void Unsafe_timing_is_invalid(int poll, int timeout, int lease) =>
-        Assert.False(new JobOptions
+    [InlineData(1, 60)]
+    [InlineData(15, 60)]
+    [InlineData(30, 120)]
+    [InlineData(150, 600)]
+    [InlineData(100_000, 600)]
+    public void A_failed_dead_letter_waits_longer_for_an_older_job(int ageMinutes, int seconds) =>
+        Assert.Equal(
+            TimeSpan.FromSeconds(seconds), JobPolicy.DelayAfterFailedDeadLetter(TimeSpan.FromMinutes(ageMinutes)));
+
+    [Theory]
+    [InlineData(1_000, 30_000, 59_999, false)] // a handler could still be releasing when its lease ends
+    [InlineData(1_000, 30_000, 60_000, true)]
+    [InlineData(1_000, 30_000, 900_000, true)]
+    [InlineData(1_000, 30_000, 900_001, false)] // slow to recover from a crash
+    [InlineData(1_000, 99, 60_000, false)]
+    [InlineData(1_000, 100, 60_000, true)]
+    [InlineData(1_000, 300_000, 600_000, true)]
+    [InlineData(1_000, 300_001, 900_000, false)]
+    [InlineData(99, 30_000, 60_000, false)] // would flood the database
+    [InlineData(100, 30_000, 60_000, true)]
+    [InlineData(60_000, 30_000, 60_000, true)]
+    [InlineData(60_001, 30_000, 60_000, false)]
+    [InlineData(1_000, -1, 60_000, false)]
+    public void Only_safe_timing_is_valid(int poll, int timeout, int lease, bool valid) =>
+        Assert.Equal(valid, new JobOptions
         {
-            PollInterval = TimeSpan.FromSeconds(poll),
-            HandlerTimeout = TimeSpan.FromSeconds(timeout),
-            Lease = TimeSpan.FromSeconds(lease),
+            PollInterval = TimeSpan.FromMilliseconds(poll),
+            HandlerTimeout = TimeSpan.FromMilliseconds(timeout),
+            Lease = TimeSpan.FromMilliseconds(lease),
         }.IsValid);
 
     [Fact]

@@ -6,7 +6,7 @@ public static class JobsRegistration
     {
         services.AddOptions<JobOptions>()
             .Bind(configuration.GetSection(JobOptions.SectionName))
-            .Validate(o => o.IsValid, "Jobs: the intervals must be positive and Lease longer than HandlerTimeout.")
+            .Validate(o => o.IsValid, "Jobs: PollInterval must be 100 ms to 1 min, HandlerTimeout 100 ms to 5 min, and Lease at least twice HandlerTimeout and at most 15 min.")
             .ValidateOnStart();
         services.AddSingleton<JobHandlerRegistry>();
         services.AddSingleton<JobRunner>();

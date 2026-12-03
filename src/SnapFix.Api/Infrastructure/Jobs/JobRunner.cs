@@ -25,11 +25,20 @@ public sealed class JobRunner(
             return false;
         }
 
+        if (job.IsExhausted)
+        {
+            // At the start, so that a dead-letter attempt that crashes leaves a trace too.
+            logger.LogError(
+                "Job {JobId} ({JobKind}, {JobAge} old) used every attempt and is being dead-lettered", job.Id, job.Kind, job.Age);
+        }
+
+        using var timeout = new CancellationTokenSource();
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             timeout.CancelAfter(options.Value.HandlerTimeout);
-            if (!await ExecuteAsync(job, timeout.Token))
+            using var either = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
+            await using var overdue = WarnWhileOverdue(job);
+            if (!await ExecuteAsync(job, either.Token))
             {
                 logger.LogWarning("Job {JobId} ({JobKind}) lost its lease; nothing was written", job.Id, job.Kind);
             }
@@ -38,20 +47,36 @@ public sealed class JobRunner(
                 logger.LogError("Job {JobId} ({JobKind}) was dead-lettered", job.Id, job.Kind);
             }
         }
-        catch (Exception) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested && !timeout.IsCancellationRequested)
         {
-            // Shutting down is not the job's fault: hand it over now instead of after the lease.
-            await ReleaseAsync(job, TimeSpan.Zero);
+            // Shutting down is not the job's fault: hand it over now, without counting the attempt. An error or
+            // a timeout that happens to coincide with the shutdown does count.
+            await ReleaseAsync(job, (store, ct) => store.TryHandOverAsync(job, ct));
         }
 #pragma warning disable CA1031 // Whatever a handler throws, the job is retried and the runner goes on.
         catch (Exception exception)
 #pragma warning restore CA1031
         {
-            logger.LogWarning(
-                exception, "Job {JobId} ({JobKind}) failed on attempt {Attempt}", job.Id, job.Kind, job.Attempts);
+            TimeSpan delay;
+            if (job.IsExhausted)
+            {
+                delay = JobPolicy.DelayAfterFailedDeadLetter(job.Age);
+                logger.LogError(
+                    exception,
+                    "Job {JobId} ({JobKind}, {JobAge} old) could not be dead-lettered and holds back later jobs with its ordering key; trying again in {Delay}",
+                    job.Id,
+                    job.Kind,
+                    job.Age,
+                    delay);
+            }
+            else
+            {
+                delay = JobPolicy.DelayAfter(job.Attempts);
+                logger.LogWarning(
+                    exception, "Job {JobId} ({JobKind}) failed on attempt {Attempt}", job.Id, job.Kind, job.Attempts);
+            }
 
-            // Failing to dead-letter is retried at the pace of a crash, until the outcome is recorded.
-            await ReleaseAsync(job, job.IsExhausted ? options.Value.Lease : JobPolicy.DelayAfter(job.Attempts));
+            await ReleaseAsync(job, (store, ct) => store.TryReleaseAsync(job, delay, ct));
         }
 
         return true;
@@ -84,13 +109,28 @@ public sealed class JobRunner(
         return true;
     }
 
-    private async Task ReleaseAsync(ClaimedJob job, TimeSpan delay)
+    /// <summary>
+    /// A handler that ignores its cancellation cannot be stopped safely: abandoning it would let its effects run
+    /// beside the next attempt's. It blocks this runner, so it must at least be noticed.
+    /// </summary>
+    private Timer WarnWhileOverdue(ClaimedJob job)
+    {
+        var timeout = options.Value.HandlerTimeout;
+        return new Timer(
+            _ => logger.LogError(
+                "Job {JobId} ({JobKind}) ignores its cancellation and blocks this process's job runner", job.Id, job.Kind),
+            state: null,
+            dueTime: timeout * 1.5,
+            period: timeout);
+    }
+
+    private async Task ReleaseAsync(ClaimedJob job, Func<JobStore, CancellationToken, Task<bool>> release)
     {
         try
         {
             using var timeout = new CancellationTokenSource(ReleaseTimeout);
             await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<JobStore>().TryReleaseAsync(job, delay, timeout.Token);
+            await release(scope.ServiceProvider.GetRequiredService<JobStore>(), timeout.Token);
         }
 #pragma warning disable CA1031 // The lease expires by itself, so a failed release only delays the job.
         catch (Exception exception)

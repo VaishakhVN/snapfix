@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
@@ -27,7 +29,7 @@ internal sealed class JobHarness : IAsyncDisposable
         _fixture = fixture;
         TenantId = tenantId;
         var services = new ServiceCollection();
-        services.AddLogging();
+        services.AddLogging(logging => logging.AddProvider(Logs));
         services.AddDbContext<AppDbContext>(o => AppDbContext.Configure(o, fixture.AppConnectionString()));
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
@@ -44,6 +46,8 @@ internal sealed class JobHarness : IAsyncDisposable
     public Guid TenantId { get; }
 
     public Probe Probe { get; } = new();
+
+    public JobLogs Logs { get; } = new();
 
     public JobRunner Runner => _services.GetRequiredService<JobRunner>();
 
@@ -94,6 +98,10 @@ internal sealed class JobHarness : IAsyncDisposable
     public Task ExpireLeaseAsync(Guid id) =>
         ExecuteAsync("UPDATE jobs SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = @id", id);
 
+    /// <summary>As if the job had been added that long ago.</summary>
+    public Task AgeAsync(Guid id, int minutes) =>
+        ExecuteAsync($"UPDATE jobs SET created_at = created_at - interval '{minutes} minutes' WHERE id = @id", id);
+
     /// <summary>As if a delay passed, without the wait.</summary>
     public Task MakeDueAsync(Guid id) =>
         ExecuteAsync("UPDATE jobs SET available_at = clock_timestamp() WHERE id = @id", id);
@@ -134,6 +142,33 @@ internal sealed class JobHarness : IAsyncDisposable
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue("id", id);
         Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+    }
+}
+
+/// <summary>The errors the runner logged.</summary>
+internal sealed class JobLogs : ILoggerProvider, ILogger
+{
+    private readonly ConcurrentQueue<string> _errors = new();
+
+    public IReadOnlyCollection<string> Errors => _errors;
+
+    public ILogger CreateLogger(string categoryName) => this;
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+    public void Log<TState>(
+        LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        if (IsEnabled(logLevel))
+        {
+            _errors.Enqueue(formatter(state, exception));
+        }
+    }
+
+    public void Dispose()
+    {
     }
 }
 

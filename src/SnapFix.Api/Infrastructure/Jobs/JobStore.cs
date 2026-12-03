@@ -8,7 +8,7 @@ namespace SnapFix.Api.Infrastructure.Jobs;
 /// the job can only be dead-lettered.
 /// </summary>
 public sealed record ClaimedJob(
-    Guid Id, Guid TenantId, string Kind, Guid SubjectId, int Attempts, Guid LeaseToken, bool IsExhausted);
+    Guid Id, Guid TenantId, string Kind, Guid SubjectId, int Attempts, Guid LeaseToken, bool IsExhausted, TimeSpan Age);
 
 /// <summary>
 /// Claims and finishes jobs. The only code that queries <c>jobs</c> without a tenant. PostgreSQL's clock
@@ -49,7 +49,7 @@ public sealed class JobStore(AppDbContext db)
             FROM next
             WHERE jobs.id = next.id
             RETURNING jobs.id, jobs.tenant_id, jobs.kind, jobs.subject_id, jobs.attempts, jobs.lease_token,
-                      next.is_exhausted
+                      next.is_exhausted, clock_timestamp() - jobs.created_at AS age
             """).ToListAsync(cancellationToken);
         return rows.SingleOrDefault();
     }
@@ -76,11 +76,23 @@ public sealed class JobStore(AppDbContext db)
     }
 
     /// <summary>Gives up the lease, making the job available after the delay. False if the lease was lost.</summary>
-    public async Task<bool> TryReleaseAsync(ClaimedJob job, TimeSpan delay, CancellationToken cancellationToken) =>
+    public Task<bool> TryReleaseAsync(ClaimedJob job, TimeSpan delay, CancellationToken cancellationToken) =>
+        TryReleaseAsync(job, delay, attemptsToReturn: 0, cancellationToken);
+
+    /// <summary>
+    /// Gives up the lease because the process is shutting down. The attempt does not count, except that an
+    /// exhausted job stays exhausted. False if the lease was lost.
+    /// </summary>
+    public Task<bool> TryHandOverAsync(ClaimedJob job, CancellationToken cancellationToken) =>
+        TryReleaseAsync(job, TimeSpan.Zero, attemptsToReturn: job.IsExhausted ? 0 : 1, cancellationToken);
+
+    private async Task<bool> TryReleaseAsync(
+        ClaimedJob job, TimeSpan delay, int attemptsToReturn, CancellationToken cancellationToken) =>
         await db.Database.ExecuteSqlAsync(
             $"""
             UPDATE jobs
-            SET status = 'Pending', available_at = clock_timestamp() + {delay}, lease_token = NULL, lease_expires_at = NULL
+            SET status = 'Pending', attempts = attempts - {attemptsToReturn}, available_at = clock_timestamp() + {delay},
+                lease_token = NULL, lease_expires_at = NULL
             WHERE id = {job.Id} AND status = 'Running' AND lease_token = {job.LeaseToken}
             """,
             cancellationToken) == 1;

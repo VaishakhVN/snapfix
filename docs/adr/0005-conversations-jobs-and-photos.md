@@ -113,7 +113,23 @@ only if it supports an idempotency key or lookup (M8).
 - **Order:** a job may carry an ordering key (the conversation) and gets a sequence number while the conversation
   is locked. It can be claimed only when no earlier unfinished job has the same key.
 - A retry can hold back later replies for about 13 minutes, plus handler and lease time.
-- `HttpContext` is not allowed in handlers: this adds the architecture test deferred as D3.
+- `HttpContext` is not allowed in handlers: this adds the architecture test deferred as D3. It sees direct
+  references. PR 4, with the first handler, also checks what handlers receive through their constructors,
+  recursively. PR 3 adds a rule for `IngestInboundMessage`, which is not a job handler.
+
+Agreed on 2026-12-03, when PR 2 was reviewed:
+- **Failing dead-letter step.** It is retried after 1 to 10 minutes, longer for an older job, without limit. Giving up
+  would let later replies overtake one whose outcome is unknown. Each start and each failure is logged as an error with
+  the job's ID and age. It holds back only its own conversation, and recovers by itself once the cause is gone.
+- **Graceful shutdown.** The job is handed over at once, and an attempt that the shutdown cancelled does not count.
+  Errors, timeouts and crashes count. A dead-letter claim returns nothing.
+- **Handlers that ignore cancellation.** Their final writes cannot start after the timeout, and an error is logged while
+  one is overdue. The runner does not abandon them: their effects could then run beside the next attempt's.
+  They block every job in their process, which is the only one today. PR 5 must add the unique delivery key, a token
+  check immediately before handing over, and a channel timeout.
+- **Safe timing.** The API refuses to start unless the poll interval is 100 ms to 1 minute, the timeout 100 ms to 5
+  minutes, and the lease at least twice the timeout and at most 15 minutes.
+- A process claims only the kinds it has handlers for. Finished jobs are kept (see "Obligations for later").
 
 ## 7. Photos
 **Checking.** Actual bytes decide the type, never the name or declared type. Dimensions are read before
@@ -263,10 +279,11 @@ unique delivery key, the decode limit or metadata removal must each fail a test.
 
 ## Obligations for later
 - **M4:** send confirmations through this outbox; decide what opting out means for appointment messages.
-- **M7:** managed identity and user-delegation links; HTTPS-only links; HEIC decision; monitoring of dead-lettered
-  jobs and failed cleanups.
+- **M7:** managed identity and user-delegation links; HTTPS-only links; HEIC decision. Monitoring of dead-lettered jobs,
+  failed cleanups and the oldest unfinished job; an audited way to resolve a job by hand; whether a stuck runner fails a
+  health check. Before production, delete succeeded jobs after 30 days and dead ones after 90, in small batches.
 - **M8, before a real customer:** provider authentication before routing; idempotency or lookup per provider, and
-  what to show when neither exists; retention, export and erasure; opt-out languages and legal review;
+  what to show when neither exists; retention, export and erasure, including job rows; opt-out languages and legal review;
   media fetched in a job.
 
 ## Consequences
