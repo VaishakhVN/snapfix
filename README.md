@@ -117,4 +117,4 @@ Nothing enforces this order yet; automated deployments must (Milestone 7).
 - [ADR 0002: Tenancy with PostgreSQL row-level security](docs/adr/0002-tenancy-rls.md)
 - [ADR 0003: Cookie authentication and antiforgery](docs/adr/0003-cookie-auth.md)
 - [ADR 0004: Shop configuration and availability](docs/adr/0004-shop-configuration-and-availability.md)
-- [ADR 0005: Conversations, photos and jobs](docs/adr/0005-conversations-jobs-and-photos.md) (proposed)
+- [ADR 0005: Conversations, photos and jobs](docs/adr/0005-conversations-jobs-and-photos.md)

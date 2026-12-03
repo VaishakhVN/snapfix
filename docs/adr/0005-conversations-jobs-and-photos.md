@@ -1,6 +1,6 @@
 # ADR 0005: Conversations, simulated channel, photos and jobs (Milestone 3)
 
-- Status: **Proposed**. Decisions 1–9 were approved on 2026-12-03; section 10 lists details awaiting approval.
+- Status: **Accepted**. Decisions 1–9 and the details in section 10 were approved on 2026-12-03.
 - Date: 2026-12-03
 
 ## Context
@@ -122,8 +122,16 @@ decoding. Any failure rejects the whole message.
 **Cleaning.** The image is decoded, rotated upright, converted to sRGB and re-encoded in the same format; only
 that result is stored. Animations keep their first frame. Original bytes and file names are never stored.
 
-**Load.** A 40-megapixel image needs about 160 MB decoded. At most two photo requests run at once, limited
-before the tenant transaction opens, so waiting requests hold no database connection.
+**Load.** A 40-megapixel image needs about 160 MB decoded; rotating or re-encoding may need more at its peak.
+- At most **two photo requests** run at once per API instance, and 10 more wait. Queued requests wait before their
+  body is read, before any image decoding and before the tenant transaction opens, so they hold no decoded image
+  and no database connection. Further requests are refused with 429.
+- At most **two photo decodes** are active in total per API instance, whatever the number of photos. A message's
+  photos are processed one at a time, and each image is released before the next is decoded. A process-wide limit
+  enforces this. A decode counts as active until its re-encoded result is complete.
+- PR 4 measures peak memory in the **runtime container** with two simultaneous maximum-size requests (three photos
+  each, at the byte and pixel limits, needing rotation). The result confirms the limit of two or lowers it, and
+  is recorded here.
 
 **Storage.** One private container; names are random IDs under the tenant ID. Storage has no RLS, so a name
 is used only after an RLS-protected lookup of its `message_photos` row.
@@ -175,8 +183,8 @@ Checked 2026-12-03 against NuGet, the GitHub advisory database and the Azurite r
   browser. PR 4 covers these.
 - Dependabot must move the two SkiaSharp packages together. Testcontainers 4.17.0 is separate (#18, #26).
 
-## 10. Details awaiting approval
-These were not in the approved list. Each is specified above.
+## 10. Further approved details
+These were not among decisions 1–9. Each is specified above.
 
 | # | Detail |
 |---|---|
@@ -184,7 +192,7 @@ These were not in the approved list. Each is specified above.
 | B | Job timing, as in section 6 |
 | C | Ask the channel before setting Blocked or Failed |
 | D | A client message ID prevents duplicate replies |
-| E | Two photo requests at once; the rest wait, and are refused when the queue of 10 is full |
+| E | Two photo requests and two photo decodes at once per API instance, subject to PR 4's memory measurement; 10 requests wait before decoding, and the rest are refused |
 | F | Unreferenced files are deleted by a job after one hour |
 | G | Separate, reusable photo links |
 | H | Phone addresses must already be E.164 |
@@ -231,6 +239,8 @@ migrated during M3 without the owner's approval. A new Compose project is used f
 - Wrong type, disguised type, HEIC, 10 MB and 40-megapixel boundaries, a fourth photo, truncated file: nothing stored.
 - No EXIF, GPS or text metadata in the stored bytes for each format, starting from real metadata; correct rotation.
 - Links expire, cannot be used for another file, and need a lookup in the right shop.
+- With two requests of three photos each, never more than two decodes are active; a queued request decodes nothing and
+  opens no transaction until it starts; a request beyond the queue gets 429.
 - A failed save leaves a file that the cleanup removes; a referenced file is kept.
 
 **Screens (Vitest) and E2E**
@@ -238,7 +248,7 @@ migrated during M3 without the owner's approval. A new Compose project is used f
 - Playwright: text and photo → inbox → reply → simulator, in a disposable shop.
 
 **Mutation checks:** removing RLS, the tenant filter, the endpoint match, the opt-out check, the lease check, the
-unique delivery key or metadata removal must each fail a test.
+unique delivery key, the decode limit or metadata removal must each fail a test.
 
 ## Alternatives considered
 | Alternative | Why not |
