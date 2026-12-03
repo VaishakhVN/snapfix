@@ -108,6 +108,11 @@ end uses the actual duration.
 A period can therefore split on a rollback night: 00:00–01:30 in Chicago becomes
 00:00–01:30 and a second 01:00–01:30, and no repair may span the two.
 
+Conversely, periods on the **same date** join when a clock jump skips the entire break between them,
+because no closed instant separates them. With Chicago hours of 01:00–02:00 and 03:00–04:00, a
+30-minute repair may start at 01:45 on the spring-change date, but not on an ordinary Sunday. Periods
+on different dates never join, even when midnight is skipped.
+
 ### 7. Currency and prices
 | Minimum | Maximum | Meaning |
 |---|---|---|
@@ -273,8 +278,10 @@ for 30-minute services, with no notice limit or bookings.
 | Lord Howe half-hour gap, 4 Oct | 01:00–04:00 | 9 starts; 01:45, then 02:30 |
 | Lord Howe half-hour rollback, 5 Apr | 01:00–03:00 | 9 starts; 01:30 and 01:45 twice |
 
-Also: a repair and a notice period crossing a transition, boundaries wholly inside a gap, and 24:00
-on 23-hour and 25-hour dates.
+Also: a skipped break joining same-date periods, paired with an ordinary Sunday where it does not; no
+joining across a skipped midnight; exact instants across separated rollback windows; a repair and a
+notice period crossing a transition; boundaries wholly inside a gap; and 24:00 on 23-hour and 25-hour
+dates.
 
 ### Availability endpoint
 - Default range, one date missing, invalid, reversed, 14 and 15 dates, and clipping at both ends.

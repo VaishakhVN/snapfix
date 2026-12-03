@@ -31,7 +31,7 @@ public sealed class ArchitectureTests
 
     [Fact]
     public void Expected_modules_exist() =>
-        Assert.Equal(["Identity", "Shops"], ModuleNames());
+        Assert.Equal(["Identity", "Scheduling", "Shops"], ModuleNames());
 
     [Theory]
     [MemberData(nameof(ModulePairs))]
