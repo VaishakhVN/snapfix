@@ -101,7 +101,10 @@ api.MapAuthEndpoints();
 api.MapShopEndpoints();
 
 // Unknown /api routes are 404s, never the SPA's index.html.
-app.Map("/api/{**rest}", () => TypedResults.NotFound()).ExcludeFromDescription();
+app.Map("/api/{**rest}", () => TypedResults.NotFound())
+    .WithName("ApiNotFound")
+    .ClassifyWrite(WriteKind.Other) // accepts every method, but changes nothing
+    .ExcludeFromDescription();
 app.MapFallbackToFile("index.html");
 
 await DevSeeder.SeedAsync(app, CancellationToken.None);

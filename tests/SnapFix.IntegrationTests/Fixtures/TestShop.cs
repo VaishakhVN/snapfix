@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using SnapFix.Api.Development;
+using SnapFix.Api.Modules.Identity;
 
 namespace SnapFix.IntegrationTests.Fixtures;
 
@@ -14,5 +17,17 @@ public sealed record TestShop(Guid TenantId, string Name, string OwnerEmail, str
         var definition = new ShopDefinition($"Test Shop {suffix}", $"owner-{suffix}@example.test", timeZone, "EUR", "de-DE");
         var tenantId = await ShopProvisioner.ProvisionAsync(services, definition, DefaultPassword, cancellationToken);
         return new TestShop(tenantId, definition.Name, definition.OwnerEmail, DefaultPassword);
+    }
+
+    /// <summary>Adds a Staff account to this shop and returns its email. Staff exist only in tests so far.</summary>
+    public async Task<string> AddStaffAsync(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var email = $"staff-{Guid.NewGuid():N}@example.test";
+        var staff = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true, TenantId = TenantId };
+        Assert.True((await users.CreateAsync(staff, DefaultPassword)).Succeeded);
+        Assert.True((await users.AddToRoleAsync(staff, Roles.Staff)).Succeeded);
+        return email;
     }
 }

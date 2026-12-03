@@ -40,9 +40,12 @@ public sealed class ApiClient(HttpClient http) : IDisposable
         return response;
     }
 
-    public async Task SignInAsync(TestShop shop, CancellationToken cancellationToken)
+    public Task SignInAsync(TestShop shop, CancellationToken cancellationToken) =>
+        SignInAsync(shop.OwnerEmail, shop.OwnerPassword, cancellationToken);
+
+    public async Task SignInAsync(string email, string password, CancellationToken cancellationToken)
     {
-        using var response = await LoginAsync(shop.OwnerEmail, shop.OwnerPassword, cancellationToken);
+        using var response = await LoginAsync(email, password, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
 
