@@ -1,6 +1,6 @@
 # Milestone 2: acceptance audit
 
-Written 2026-12-03, against `main` at `a720e88` (#45) plus the closeout PR that adds this file. Criteria are
+Written 2026-12-03. Final state: `main` at `babcba7` (#46). Criteria are
 from `plan.md` §2 (M2) and ADR 0004, "Acceptance tests". Evidence is named tests. Most were matched to
 criteria by name and by earlier review; the bodies marked † were read again for this audit.
 
@@ -10,11 +10,11 @@ criteria by name and by earlier review; the bodies marked † were read again fo
 
 | Check | Local | CI |
 |---|---|---|
-| Build, format | Clean; 0 warnings | Passed on `a720e88` (run 47134034607) |
+| Build, format | Clean; 0 warnings | Passed on `babcba7` (run 47138377765) |
 | Backend unit / integration (real PostgreSQL) | 165 / 358 passed | Passed |
 | Lint, typecheck, generated-type drift | Clean | Passed |
 | Vitest | 273 passed | Passed |
-| Playwright | 9 passed: 5 existing, 4 new | 5 on `a720e88`; the 4 new ones run in the closeout PR |
+| Playwright | 9 passed: 5 existing, 4 new | Passed: 9 |
 
 Local: Windows, Node 24.22.3, .NET SDK 10.0.402, Docker 29.10.1.
 
