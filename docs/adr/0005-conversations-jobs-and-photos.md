@@ -66,9 +66,28 @@ tables implement `ITenantOwned` and call `EnableTenantRls`.
 - Addresses must already be E.164 (`+` and up to 15 digits). Formatting is rejected, not guessed.
 - A message needs text (up to 4,000 characters) or a photo.
 
+Agreed on 2026-12-03, before PR 3:
+- **Tenant.** Ingestion requires the cookie's tenant and compares it with the endpoint's. Taking the tenant from the
+  endpoint alone waits for provider authentication (M8).
+- **Channels.** Only `Simulated` is accepted, and the database refuses others, until M8.
+- **Addresses.** A contact's has 2 to 15 digits, not starting with 0. A shop's endpoint address is an opaque string.
+- **Values.** Text is counted in UTF-16 units and stored as sent. Blank text, NUL and broken surrogate pairs are refused.
+  Provider IDs have 1 to 200 characters and are case-sensitive.
+- **Duplicates.** A result never carries content. If another contact sent the first message, the result says only that
+  it is a duplicate: no message ID either. A reused provider ID therefore cannot lead to another customer's message.
+- **Transaction.** Ingestion opens its own, because losing to a simultaneous duplicate must undo everything. PR 5's
+  simulator route cannot run inside `TenantUnitOfWorkFilter`, and needs a guarded, named exception.
+- **Inactive shops** are treated like any other, because nothing enforces `tenants.is_active` yet. **This must be
+  settled before production** (see "Obligations for later").
+
 ## 4. Opt-out
 - The text is trimmed and compared without case, culture-independently. `Please stop` does not match.
 - The keyword message is stored and shown like any other.
+- **Default.** A contact with no consent events is **not opted out**: the shop may reply. That is not a record of consent
+  to anything else, such as marketing.
+- An event is stored only when the state changes, so `START` without an earlier opt-out stores none. The newest event by
+  sequence number is the current state. Its locale is the shop's at the time.
+- A database trigger refuses updates and deletes of events. Erasure needs an audited way around it (M8).
 - A reply to an opted-out contact is refused with 409 `urn:snapfix:problem:contact-opted-out`.
 - The runner checks again immediately before handing a message over. A `STOP` committed **before** that check
   always blocks it. One committed after it may be too late; a provider call cannot be recalled.
@@ -282,8 +301,12 @@ unique delivery key, the decode limit or metadata removal must each fail a test.
 - **M7:** managed identity and user-delegation links; HTTPS-only links; HEIC decision. Monitoring of dead-lettered jobs,
   failed cleanups and the oldest unfinished job; an audited way to resolve a job by hand; whether a stuck runner fails a
   health check. Before production, delete succeeded jobs after 30 days and dead ones after 90, in small batches.
+- **Before production (decide by M7):** enforce `tenants.is_active` everywhere together: sign-in, existing sessions,
+  inbound messages, queued jobs and delivery. Decide what a customer of an inactive shop sees, and how opt-outs
+  that arrive meanwhile are kept.
 - **M8, before a real customer:** provider authentication before routing; idempotency or lookup per provider, and
-  what to show when neither exists; retention, export and erasure, including job rows; opt-out languages and legal review;
+  what to show when neither exists; retention, export and erasure, including job rows and an audited way around the append-only trigger on
+  `consent_events`; opt-out languages and legal review;
   media fetched in a job.
 
 ## Consequences

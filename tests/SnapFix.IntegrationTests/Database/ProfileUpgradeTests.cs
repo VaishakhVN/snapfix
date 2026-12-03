@@ -61,6 +61,33 @@ public sealed class ProfileUpgradeTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Migrating_gives_every_existing_shop_a_simulated_endpoint_and_can_be_undone()
+    {
+        const string before = "20261203162022_Jobs";
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, before);
+        Guid[] tenants =
+        [
+            await InsertShopAsync(app, "America/Chicago", "USD"),
+            await InsertShopAsync(app, "Europe/London", "GBP", isActive: false),
+        ];
+
+        await MigrateAsync(migrator, target: null);
+
+        foreach (var tenant in tenants)
+        {
+            Assert.Equal(
+                $"Simulated/sim-{tenant}",
+                await ScalarAsync(app, tenant, $"""
+                    SELECT string_agg(channel || '/' || address, ',') FROM channel_endpoints WHERE tenant_id = '{tenant}'
+                    """));
+        }
+
+        await MigrateAsync(migrator, before);
+        await MigrateAsync(migrator, target: null);
+    }
+
+    [Fact]
     public async Task Preflight_passes_on_valid_profiles_before_the_migration_and_reports_counts()
     {
         var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);

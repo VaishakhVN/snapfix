@@ -45,6 +45,8 @@ export function createDisposableShop(): DisposableShop {
     INSERT INTO shop_profiles (id, tenant_id, name, time_zone, currency, locale)
     VALUES (gen_random_uuid(), '${id}', '${shop.name}', 'America/Chicago', 'USD', 'en-US');
     INSERT INTO shop_schedules (tenant_id, version) VALUES ('${id}', 1);
+    INSERT INTO channel_endpoints (id, tenant_id, channel, address)
+    VALUES (gen_random_uuid(), '${id}', 'Simulated', 'sim-${id}');
     ${account(shop.ownerEmail, "Owner")}
     ${account(shop.staffEmail, "Staff")}
     COMMIT;

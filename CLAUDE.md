@@ -27,7 +27,11 @@ Requirements: docs/plan.md.
 - Tenant-scoped endpoints must go through `TenantUnitOfWorkFilter`, added with `.RequireTenant()` (or
   `TenantUnitOfWork` in jobs). It sets `app.tenant_id` with `set_config(..., true)` (transaction-local). Never use a
   session-level `SET`.
-- The tenant comes only from the auth cookie claim (or a job row), never from request input.
+- The tenant comes only from three trusted sources, never from request input: the auth cookie claim, a job row, and
+  `ChannelEndpointDirectory` for inbound messages. Until providers are authenticated (M8), `IngestInboundMessage`
+  only compares the directory's tenant with the cookie's. Nothing else may use `channel_endpoints`
+  (`InboundMessageArchitectureTests`).
+- `consent_events` is append-only (database trigger).
 - Do not enable `EnableRetryOnFailure`: it conflicts with the explicit transactions.
 - Connection strings set `Maximum Pool Size` well below PostgreSQL `max_connections`.
 

@@ -17,6 +17,7 @@ public sealed class DatabaseRoleTests(IntegrationFixture fixture)
     private static readonly HashSet<string> PlatformTablesWithTenantId =
     [
         "users", // login must find the user before any tenant is known
+        "channel_endpoints", // an inbound message arrives before its shop is known; only IDs, channel and address
         "jobs", // a runner claims a job before any tenant is known; only IDs, status and timing (JobStoreTests)
     ];
 
@@ -98,7 +99,12 @@ public sealed class DatabaseRoleTests(IntegrationFixture fixture)
         }
 
         Assert.Superset(
-            new HashSet<string> { "shop_profiles", "shop_schedules", "opening_periods", "closures", "services" }, checkedTables.ToHashSet());
+            new HashSet<string>
+            {
+                "shop_profiles", "shop_schedules", "opening_periods", "closures", "services",
+                "customers", "customer_contacts", "conversations", "messages", "consent_events",
+            },
+            checkedTables.ToHashSet());
         Assert.Empty(violations);
     }
 

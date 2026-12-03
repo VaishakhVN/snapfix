@@ -4,6 +4,7 @@ using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
+using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Shops;
@@ -85,6 +86,8 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", t
 
 // Modules
 builder.Services.AddIdentityModule();
+builder.Services.AddConversationsModule();
+builder.Services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
 builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();
 
 var app = builder.Build();

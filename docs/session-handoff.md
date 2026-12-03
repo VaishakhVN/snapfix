@@ -6,7 +6,7 @@ working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).
 
 ## Verified state
 
-`main` at **`05151c4`** (#49, the job runner). CI run 47179885899 passed on its first attempt: backend (196 unit,
+The last code merge is **`05151c4`** (#49, the job runner). Its CI run 47179885899 passed on its first attempt: backend (196 unit,
 410 integration), frontend (273 Vitest) and E2E (9 Playwright).
 
 Before the merge, E2E on #49 hit its 15-minute limit while downloading Playwright's system packages, and passed
@@ -21,7 +21,7 @@ Scope and design are approved: [ADR 0005](adr/0005-conversations-jobs-and-photos
 |---|---|---|
 | 1 | ADR 0005 | Merged (#48) |
 | 2 | Job runner, D3 architecture test | Merged (#49) |
-| 3 | Inbound messages, routing, opt-out records | Not started |
+| 3 | Inbound messages, routing, opt-out records | In review; see the open PRs |
 | 4 | Photos and Azurite | Not started |
 | 5 | Inbox API, outbound delivery, simulated channel | Not started |
 | 6 | Staff inbox UI | Not started |
@@ -33,15 +33,17 @@ add them. PR 4 must also measure photo memory (ADR 0005, section 7).
 
 Not covered by PR 2's tests: a real process receiving a shutdown signal.
 
-Carried forward from PR 2's review; ADR 0005 has the details:
+PR 3 adds no routes: nothing calls `IngestInboundMessage` in a running API until PR 5.
+
+Carried forward from PR 2's review and PR 3's plan; ADR 0005 has the details:
 
 | When | What |
 |---|---|
-| PR 3 | `HttpContext` rule for `IngestInboundMessage`; `CLAUDE.md` on `channel_endpoints` as a source of the tenant |
 | PR 4 | Recursive `HttpContext` check of handler constructors |
-| PR 5 | Unique delivery key; token check just before hand-over; channel timeout; process kill around the delivery; order of simultaneous replies |
+| PR 5 | Unique delivery key; token check just before hand-over; channel timeout; process kill around the delivery; order of simultaneous replies. Simulator route outside `TenantUnitOfWorkFilter`, as a guarded exception; 404 and 401; opt-out applied to replies |
 | M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner |
-| M8 | Erasure, including job rows |
+| Before production | Enforce `tenants.is_active` everywhere together |
+| M8 | Erasure, including job rows, with an audited way around the append-only trigger on `consent_events` |
 
 ## Milestone 2 (complete)
 
