@@ -1,7 +1,7 @@
 # SnapFix: notes for AI coding agents
 
 Read README.md and docs/adr/ first. These are the rules that are easy to get wrong.
-Current state, open questions and the working agreement: docs/milestone-1-handoff.md.
+Current state and what remains: docs/session-handoff.md. Working agreement: docs/milestone-1-handoff.md §11.
 Requirements: docs/plan.md.
 
 ## Commands
