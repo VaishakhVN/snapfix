@@ -238,9 +238,19 @@ button.secondary {
 }
 
 .closed {
+  display: inline-block;
+  margin: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 999px;
+  color: var(--danger);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.summary {
   margin: 0;
   color: var(--muted);
-  font-style: italic;
 }
 
 .day {

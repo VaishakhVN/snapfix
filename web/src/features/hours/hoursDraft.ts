@@ -96,6 +96,13 @@ function draftRanges(periods: readonly PeriodDraft[]): Range[] {
     .sort(byTime);
 }
 
+/** A draft day in readable times, or null while it is closed, incomplete or has a period that ends too early. */
+export function draftSummary(periods: readonly PeriodDraft[], locale: string): string | null {
+  const ranges = draftRanges(periods);
+  const isReadable = ranges.length === periods.length && ranges.every((range) => range.opens < range.closes);
+  return isReadable && ranges.length > 0 ? dayText(ranges, locale) : null;
+}
+
 /** The ranges a validated draft day stands for, earliest first. */
 export function rangesOf(draft: WeekDraft, weekday: number): Range[] {
   return draftRanges(draft[weekday] ?? []);

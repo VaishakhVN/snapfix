@@ -7,6 +7,7 @@ import { useShop } from "../shop/shop";
 import { useFetchLatestHours, useHours, useUpdateHours } from "./hours";
 import {
   dayText,
+  draftSummary,
   isChanged,
   MAX_PERIODS,
   resolve,
@@ -171,8 +172,6 @@ function HoursEditor({ hours, locale }: { hours: WeeklyHours; locale: string }) 
       )}
       {notice?.kind === "stale" && (
         <StaleWeek
-          // A new review starts with no choices.
-          key={notice.latest?.version ?? "unloaded"}
           edit={current}
           latest={notice.latest}
           locale={locale}
@@ -197,6 +196,7 @@ function HoursEditor({ hours, locale }: { hours: WeeklyHours; locale: string }) 
               <DayEditor
                 key={weekday}
                 name={name}
+                summary={draftSummary(draft[weekday] ?? [], locale)}
                 periods={draft[weekday] ?? []}
                 errors={errors[weekday] ?? []}
                 onChange={(periods) => setDay(weekday, periods)}
@@ -221,12 +221,14 @@ function HoursEditor({ hours, locale }: { hours: WeeklyHours; locale: string }) 
 
 interface DayEditorProps {
   name: string;
+  /** The day as the shop's locale writes it. Time inputs follow the browser's format instead. */
+  summary: string | null;
   periods: readonly PeriodDraft[];
   errors: readonly string[];
   onChange: (periods: readonly PeriodDraft[]) => void;
 }
 
-function DayEditor({ name, periods, errors, onChange }: DayEditorProps) {
+function DayEditor({ name, summary, periods, errors, onChange }: DayEditorProps) {
   const errorId = `${name}-errors`;
 
   function setPeriod(id: string, values: Partial<PeriodDraft>) {
@@ -241,6 +243,7 @@ function DayEditor({ name, periods, errors, onChange }: DayEditorProps) {
     <fieldset className="day" aria-describedby={errors.length > 0 ? errorId : undefined}>
       <legend>{name}</legend>
       {periods.length === 0 && <p className="closed">Closed</p>}
+      {summary && <p className="summary">{summary}</p>}
       {periods.map((period, index) => {
         const label = `${name} period ${index + 1}`;
         return (

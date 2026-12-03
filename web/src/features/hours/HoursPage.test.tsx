@@ -177,6 +177,19 @@ describe("HoursPage", () => {
       expect(screen.getAllByText("Closed")).toHaveLength(7);
     });
 
+    it("reads each day back in the shop's own time format while editing", async () => {
+      backend();
+      await open();
+      expect(await screen.findByText("9:00 AM – 12:00 PM, 1:00 PM – 5:00 PM")).toBeInTheDocument();
+      expect(screen.getByText("6:00 PM – midnight")).toBeInTheDocument();
+
+      setTime(closes("Monday", 2), "18:30");
+      expect(day("Monday").getByText("9:00 AM – 12:00 PM, 1:00 PM – 6:30 PM")).toBeInTheDocument();
+
+      setTime(closes("Monday", 2), "");
+      expect(day("Monday").queryByText(/AM –/)).not.toBeInTheDocument(); // incomplete: nothing to read back
+    });
+
     it("offers at most four periods a day", async () => {
       backend();
       await open();
@@ -246,6 +259,17 @@ describe("HoursPage", () => {
       setTime(opens("Monday", 2), "13:00");
       setTime(closes("Monday", 2), "17:00");
       expect(screen.queryByText(message)).not.toBeInTheDocument();
+    });
+
+    it("does not drop a row that was added but never filled in", async () => {
+      const state = backend();
+      await open();
+
+      await click("Add hours on Tuesday");
+      await save();
+
+      expect(day("Tuesday").getByText("Tuesday, period 1: enter both an opening and a closing time.")).toBeInTheDocument();
+      expect(state.requests).toEqual([]);
     });
 
     it("names every overlap of a long period, on the right day", async () => {
