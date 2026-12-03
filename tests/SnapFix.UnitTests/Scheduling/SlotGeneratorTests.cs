@@ -104,10 +104,10 @@ public sealed class SlotGeneratorTests
         var wide = Closed(Monday, "09:00-10:30");
         var nested = Closed(Monday, "09:30-10:00");
         var later = Closed(Monday, "10:15-11:00");
-        var request = Request(Monday, 30, EveryDay("09:00-12:00")) with { Closures = [later, nested, wide] };
+        var request = Request(Monday, 15, EveryDay("09:00-12:00")) with { Closures = [later, nested, wide] };
 
-        Assert.Equal(["11:00", "11:15", "11:30"], Starts(request));
-        Assert.Equal(["09:00", "11:00", "11:15", "11:30"], Starts(request with { Closures = [later, nested] }));
+        Assert.Equal(["11:00", "11:15", "11:30", "11:45"], Starts(request));
+        Assert.Equal(["09:00", "09:15", "10:00", "11:00", "11:15", "11:30", "11:45"], Starts(request with { Closures = [later, nested] }));
     }
 
     [Fact]
