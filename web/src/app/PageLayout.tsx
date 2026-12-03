@@ -1,0 +1,33 @@
+import type { ReactNode } from "react";
+import { NavLink, useNavigate } from "react-router";
+import { useLogout, useSession } from "../features/auth/session";
+
+/** The header and navigation shared by every signed-in page. */
+export function PageLayout({ children }: { children: ReactNode }) {
+  const session = useSession();
+  const logout = useLogout();
+  const navigate = useNavigate();
+
+  function handleLogout() {
+    logout.mutate(undefined, { onSettled: () => navigate("/login", { replace: true }) });
+  }
+
+  return (
+    <main className="shop-page">
+      <header className="topbar">
+        <span className="brand">SnapFix</span>
+        <nav aria-label="Main">
+          <NavLink to="/" end>
+            Home
+          </NavLink>
+          <NavLink to="/settings/profile">Shop profile</NavLink>
+        </nav>
+        <span className="user">{session.data?.email}</span>
+        <button type="button" onClick={handleLogout} disabled={logout.isPending}>
+          Sign out
+        </button>
+      </header>
+      {children}
+    </main>
+  );
+}

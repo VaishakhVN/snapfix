@@ -10,7 +10,8 @@ export function RequireAuth() {
     return <p role="status">Loading…</p>;
   }
 
-  if (session.isError) {
+  // Once signed in, a failed background check must not unmount a page with unsaved work.
+  if (session.isError && !session.data) {
     return <p role="alert">SnapFix is unavailable right now. Please try again shortly.</p>;
   }
 
