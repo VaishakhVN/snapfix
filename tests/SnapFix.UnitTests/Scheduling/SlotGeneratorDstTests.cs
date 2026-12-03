@@ -58,13 +58,40 @@ public sealed class SlotGeneratorDstTests
         Assert.Equal(Starts(request), Starts(request with { Closures = [Closed("2026-03-08", "02:00-03:00")] }));
     }
 
-    [Fact]
-    public void A_break_that_is_skipped_by_the_clock_does_not_interrupt_open_time()
-    {
-        // 02:00-03:00 does not exist, so no closed instant separates the two periods.
-        var starts = StartsWithOffset(Request("2026-03-08", 30, EveryDay("01:00-02:00", "03:00-04:00"), Chicago));
+    [Theory]
+    // 02:00-03:00 does not exist on this date, so no closed instant separates the two periods.
+    [InlineData("2026-03-08", "01:00-06 01:15-06 01:30-06 01:45-06 03:00-05 03:15-05 03:30-05")]
+    // An ordinary Sunday: the break is real, so a repair cannot span it.
+    [InlineData("2026-03-15", "01:00-05 01:15-05 01:30-05 03:00-05 03:15-05 03:30-05")]
+    public void Periods_join_only_when_the_clock_skips_the_whole_break(string date, string expected) =>
+        Assert.Equal(
+            expected.Split(' '),
+            StartsWithOffset(Request(date, 30, EveryDay("01:00-02:00", "03:00-04:00"), Chicago)));
 
-        Assert.Contains("01:45-06", starts);
+    [Fact]
+    public void Periods_on_different_dates_do_not_join_when_midnight_is_skipped()
+    {
+        // Santiago goes from 24:00 on the 5th straight to 01:00 on the 6th.
+        var request = Request("2026-09-05", 60, EveryDay("01:00-02:00", "23:00-24:00"), Santiago) with
+        {
+            From = Date("2026-09-05"),
+            To = Date("2026-09-06"),
+        };
+
+        Assert.Equal(["01:00-04", "23:00-04", "01:00-03", "23:00-03"], StartsWithOffset(request));
+    }
+
+    [Fact]
+    public void Separated_rollback_windows_give_exact_instants_in_order()
+    {
+        // 00:00-01:30 becomes 05:00-06:30 UTC and, when 01:00 repeats, 07:00-07:30 UTC. Candidates out
+        // of instant order would move the window cursor past the first window and lose its last start.
+        var slots = SlotGenerator.Generate(Request(ChicagoRollback, 15, EveryDay("00:00-01:30"), Chicago));
+
+        Instant At(int hour, int minute) => Instant.FromUtc(2026, 11, 1, hour, minute);
+        Assert.Equal(
+            [At(5, 0), At(5, 15), At(5, 30), At(5, 45), At(6, 0), At(6, 15), At(7, 0), At(7, 15)],
+            slots.Select(s => s.Start.ToInstant()));
     }
 
     [Theory]
