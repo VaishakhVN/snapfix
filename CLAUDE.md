@@ -73,3 +73,7 @@ Requirements: docs/plan.md.
   is not defensible is denied. Lock order: shop day, shop month, platform month, invocations. Counters equal the sum of their
   invocations' charges. The audit holds metadata only: never customer text, arguments, results, errors or request hashes.
   Real spending stays off (`PlatformMonthlyMicros` 0) until the owner decides otherwise.
+- A turn's photos (ADR 0010) are checked under RLS against their message and conversation before storage is read, with no
+  transaction open during reads or decoding. The model gets only prepared bytes and a media type: never an ID, blob name or
+  link. All selected photos or no model call. `PhotoObservation` only when the model received them. Decoding shares
+  `PhotoDecodeGate` with ingestion.

@@ -32,7 +32,7 @@ public sealed partial class TurnTests
         {
             time.Now = time.Now.AddDays(1); // a fresh day each round
             var reservations = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => LedgerAsync(
-                turns, time, options, l => l.ReserveAsync(Context(message), 1, bound, Ct))));
+                turns, time, options, l => l.ReserveAsync(Context(message), 1, bound, InvocationImages.None, Ct))));
 
             Assert.Single(reservations, r => r is not null);
             var day = DateOnly.FromDateTime(time.Now.UtcDateTime);
@@ -53,9 +53,9 @@ public sealed partial class TurnTests
         var options = new UsageOptions { PlatformMonthlyMicros = 100 };
         var bound = Bound(600, 0, inputMicrosPerMillion: 100_000); // 60 micros
 
-        var taken = await LedgerAsync(first, time, options, l => l.ReserveAsync(Context(a), 1, bound, Ct));
+        var taken = await LedgerAsync(first, time, options, l => l.ReserveAsync(Context(a), 1, bound, InvocationImages.None, Ct));
         Assert.NotNull(taken);
-        Assert.Null(await LedgerAsync(second, time, options, l => l.ReserveAsync(Context(b), 1, bound, Ct)));
+        Assert.Null(await LedgerAsync(second, time, options, l => l.ReserveAsync(Context(b), 1, bound, InvocationImages.None, Ct)));
         Assert.Equal("", await second.ReadAsync(Invocations)); // denied: nothing recorded
 
         // The first call used less than it reserved, which leaves room for the second shop.
@@ -64,7 +64,7 @@ public sealed partial class TurnTests
             await l.SettleAsync(taken, Settled(InvocationOutcome.Answered, 300, 0, UsageSource.Reported), Ct);
             return 0;
         });
-        Assert.NotNull(await LedgerAsync(second, time, options, l => l.ReserveAsync(Context(b), 1, bound, Ct)));
+        Assert.NotNull(await LedgerAsync(second, time, options, l => l.ReserveAsync(Context(b), 1, bound, InvocationImages.None, Ct)));
 
         Assert.Equal("90", await PlatformAsync(month));
         Assert.Equal("30", await first.ReadAsync("SELECT micros::text FROM model_usage_counters WHERE period = 'Month'"));
@@ -78,9 +78,9 @@ public sealed partial class TurnTests
         var message = await TurnMessageAsync(turns);
         var time = new SetClock(DateTimeOffset.UtcNow);
 
-        Assert.Null(await LedgerAsync(turns, time, new UsageOptions(), l => l.ReserveAsync(Context(message), 1, Bound(10, 10, 1), Ct)));
+        Assert.Null(await LedgerAsync(turns, time, new UsageOptions(), l => l.ReserveAsync(Context(message), 1, Bound(10, 10, 1), InvocationImages.None, Ct)));
         Assert.Null(await LedgerAsync(turns, time, new UsageOptions(), l => l.ReserveAsync(
-            Context(message), 1, Bound(10, 10) with { IsDefensible = false }, Ct)));
+            Context(message), 1, Bound(10, 10) with { IsDefensible = false }, InvocationImages.None, Ct)));
         Assert.Equal("", await turns.ReadAsync(Invocations));
     }
 
@@ -158,8 +158,8 @@ public sealed partial class TurnTests
         var job = Guid.Parse(await turns.ReadAsync($"SELECT id::text FROM jobs WHERE kind = '{turns.Kind}'"));
         var lease = Guid.NewGuid();
         await turns.Shop.SqlAsync($"UPDATE jobs SET status = 'Running', finished_at = NULL, lease_token = '{lease}', lease_expires_at = now() + interval '5 minutes' WHERE id = '{job}'");
-        var live = await LedgerAsync(turns, time, options, l => l.ReserveAsync(Context(message, job, lease), 1, Bound(100, 10), Ct));
-        var lost = await LedgerAsync(turns, time, options, l => l.ReserveAsync(Context(message), 1, Bound(200, 20), Ct));
+        var live = await LedgerAsync(turns, time, options, l => l.ReserveAsync(Context(message, job, lease), 1, Bound(100, 10), InvocationImages.None, Ct));
+        var lost = await LedgerAsync(turns, time, options, l => l.ReserveAsync(Context(message), 1, Bound(200, 20), InvocationImages.None, Ct));
         Assert.NotNull(live);
         Assert.NotNull(lost);
         var before = await CountersAsync(turns);
@@ -215,7 +215,7 @@ public sealed partial class TurnTests
         var message = await TurnMessageAsync(turns);
         var time = new SetClock(new DateTimeOffset(2026, 6, 30, 23, 59, 59, TimeSpan.Zero));
         var options = new UsageOptions();
-        var reservation = await LedgerAsync(turns, time, options, l => l.ReserveAsync(Context(message), 1, Bound(100, 10), Ct));
+        var reservation = await LedgerAsync(turns, time, options, l => l.ReserveAsync(Context(message), 1, Bound(100, 10), InvocationImages.None, Ct));
         Assert.NotNull(reservation);
 
         time.Now = time.Now.AddSeconds(2); // past midnight, into July
@@ -230,7 +230,7 @@ public sealed partial class TurnTests
         Assert.Equal("2026-06-30/2026-06-01", await turns.ReadAsync("SELECT day || '/' || month FROM model_invocations"));
 
         // The new day starts empty.
-        var july = await LedgerAsync(turns, time, options, l => l.ReserveAsync(Context(message), 2, Bound(5, 1), Ct));
+        var july = await LedgerAsync(turns, time, options, l => l.ReserveAsync(Context(message), 2, Bound(5, 1), InvocationImages.None, Ct));
         Assert.Equal(new DateOnly(2026, 7, 1), july!.Day);
         Assert.Equal("5", await turns.ReadAsync("SELECT input_tokens::text FROM model_usage_counters WHERE starts_on = '2026-07-01' AND period = 'Day'"));
     }
@@ -289,7 +289,7 @@ public sealed partial class TurnTests
         var lease = Guid.NewGuid();
         await turns.Shop.SqlAsync($"UPDATE jobs SET status = 'Running', finished_at = NULL, lease_token = '{lease}', lease_expires_at = now() + interval '5 minutes' WHERE id = '{job}'");
         var message = await TurnMessageAsync(turns);
-        Assert.NotNull(await LedgerAsync(turns, TimeProvider.System, new UsageOptions(), l => l.ReserveAsync(Context(message, job, lease), 9, Bound(100, 10), Ct)));
+        Assert.NotNull(await LedgerAsync(turns, TimeProvider.System, new UsageOptions(), l => l.ReserveAsync(Context(message, job, lease), 9, Bound(100, 10), InvocationImages.None, Ct)));
 
         using var owner = await turns.Shop.SignInAsync();
         using var response = await owner.Http.GetAsync("/api/shop/assistant/usage", Ct);

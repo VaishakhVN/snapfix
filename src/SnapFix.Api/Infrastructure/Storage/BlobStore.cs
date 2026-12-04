@@ -44,6 +44,41 @@ public sealed class BlobStore
             },
             cancellationToken));
 
+    /// <summary>
+    /// The blob's content, or null if there is no such blob. A blob longer than <paramref name="maxBytes"/> is an error, and
+    /// no more than that is ever held.
+    /// </summary>
+    public async Task<byte[]?> DownloadAsync(string name, int maxBytes, CancellationToken cancellationToken)
+    {
+        const string failed = "The file could not be read.";
+        try
+        {
+            var response = await _container.GetBlobClient(name).DownloadStreamingAsync(cancellationToken: cancellationToken);
+            using var content = response.Value;
+            if (content.Details.ContentLength > maxBytes)
+            {
+                throw new StorageException(failed, 413, "TooLarge");
+            }
+
+            var buffer = new byte[content.Details.ContentLength];
+            await content.Content.ReadExactlyAsync(buffer, cancellationToken);
+            return buffer;
+        }
+        catch (RequestFailedException exception) when (exception.Status == 404)
+        {
+            return null;
+        }
+        catch (RequestFailedException exception)
+        {
+            throw new StorageException(failed, exception.Status, exception.ErrorCode);
+        }
+        catch (AggregateException exception)
+        {
+            var last = exception.InnerExceptions.OfType<RequestFailedException>().LastOrDefault();
+            throw new StorageException(failed, last?.Status ?? 0, last?.ErrorCode);
+        }
+    }
+
     /// <summary>Does nothing if it is already gone.</summary>
     public Task DeleteAsync(string name, CancellationToken cancellationToken) =>
         GuardAsync("The file could not be deleted.", () => _container.GetBlobClient(name).DeleteIfExistsAsync(

@@ -16,8 +16,9 @@ separate decisions** by the owner, and none has been made.
 |---|---|---|
 | 1 | Job lanes, hazards at ingestion ([ADR 0007](adr/0007-job-lanes-and-hazards-at-ingestion.md)) | Merged (#63, `1493c00`) |
 | 2 | Model session: IDs, whole-round validation, input limits, deadline ([ADR 0008](adr/0008-model-session.md)) | Merged (#64, `8a0fa16`) |
-| 3 | Usage ledger: reservations, settlement, recovery, metadata audit, owner usage endpoint ([ADR 0009](adr/0009-model-usage-ledger.md)) | See the pull requests |
-| 4 | Photo handling | Design to be reviewed before any code |
+| 3 | Usage ledger: reservations, settlement, recovery, metadata audit, owner usage endpoint ([ADR 0009](adr/0009-model-usage-ledger.md)) | Merged (#65, `154ec86`) |
+| 4 | Photos for the model: exchange selection, RLS-checked reads, bounded preparation, observation gate ([ADR 0010](adr/0010-photos-for-the-model.md)) | See the pull requests |
+| 5 | Provider adapter | Design to be reviewed before any code |
 
 | M4 PR | Content | Status |
 |---|---|---|
@@ -37,7 +38,7 @@ Migrations of M4: archived services through `ConversationHazard`. All ran on tes
 | **Qualified review of the hazard copy and terms** | Approved for the simulator only |
 | Model ids | Configuration, verified against the provider. Never hard-coded |
 | Intake per case | A conversation has no separate repairs yet |
-| Photos for the assistant | `PhotoObservation` exists; nothing produces one |
+| Photos for the assistant | Fake-only (ADR 0010). Sending photos to a provider needs a data-sharing decision and a real image bound |
 | A defensible bound and a spend ceiling | ADR 0009: a real adapter must bound the whole request, its maximum output and its price. The ceiling is zero |
 
 ## Carried forward
@@ -75,6 +76,6 @@ The audit's "Known limits" lists what nobody has verified.
 ## To resume
 
 > SnapFix Milestone 5 is in progress; check which of its PRs are merged. Read `CLAUDE.md`, `docs/session-handoff.md` and
-> ADRs 0006 to 0009, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
+> ADRs 0006 to 0010, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
 > another PR, merge one, or make a provider, credential, data-sharing, live-call or spending decision until I approve it.
 > Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

@@ -11,7 +11,7 @@ namespace SnapFix.Api.Modules.Assistant;
 /// <summary>The version of the prompt templates and tool definitions that a deployment sends. Never of a request.</summary>
 public static class TurnProtocol
 {
-    public const string Version = "2026-12-04.1";
+    public const string Version = "2026-12-04.2";
 }
 
 /// <summary>
@@ -42,6 +42,15 @@ internal sealed class UsageOptions
 /// <summary>Who makes the calls: one attempt of one turn's job.</summary>
 internal sealed record InvocationContext(Guid MessageId, Guid JobId, int JobAttempt, Guid LeaseToken, ModelIdentity Identity);
 
+/// <summary>The images a call includes, for the audit: how many, and their prepared bytes together (ADR 0010).</summary>
+internal sealed record InvocationImages(int Count, long Bytes)
+{
+    public static InvocationImages None { get; } = new(0, 0);
+
+    public static InvocationImages Of(AssistantModelRequest request) =>
+        new(request.Images.Count, request.Images.Sum(i => (long)i.Content.Length));
+}
+
 /// <summary>A reserved call. Its charge belongs to these UTC periods, whenever it ends.</summary>
 internal sealed record Reservation(Guid Id, DateOnly Day, DateOnly Month, ModelBound Bound);
 
@@ -53,7 +62,7 @@ internal sealed record InvocationSettlement(
 internal interface IInvocationLedger
 {
     /// <summary>Null if the call may not be made: then it is not, and nothing is charged.</summary>
-    Task<Reservation?> ReserveAsync(int number, ModelBound bound, CancellationToken cancellationToken);
+    Task<Reservation?> ReserveAsync(int number, ModelBound bound, InvocationImages images, CancellationToken cancellationToken);
 
     Task SettleAsync(Reservation reservation, InvocationSettlement settlement, CancellationToken cancellationToken);
 }
@@ -78,7 +87,7 @@ internal sealed class ModelLedger(
     public IInvocationLedger For(InvocationContext context) => new Attempt(this, context);
 
     public async Task<Reservation?> ReserveAsync(
-        InvocationContext context, int number, ModelBound bound, CancellationToken cancellationToken)
+        InvocationContext context, int number, ModelBound bound, InvocationImages images, CancellationToken cancellationToken)
     {
         // An adapter that cannot bound its call is never allowed to make it.
         if (!bound.IsDefensible || bound.InputTokens < 0 || bound.OutputTokens < 0 || bound.Micros < 0)
@@ -114,12 +123,12 @@ internal sealed class ModelLedger(
             INSERT INTO model_invocations (
                 tenant_id, id, message_id, job_id, job_attempt, lease_token, number, prompt_version, provider, model,
                 day, month, reserved_at, reserved_input_tokens, reserved_output_tokens, reserved_micros,
-                charged_input_tokens, charged_output_tokens, charged_micros)
+                charged_input_tokens, charged_output_tokens, charged_micros, image_count, image_bytes)
             VALUES (
                 {tenantId}, {id}, {context.MessageId}, {context.JobId}, {context.JobAttempt}, {context.LeaseToken}, {number},
                 {context.Identity.PromptVersion}, {context.Identity.Provider}, {context.Identity.Model},
                 {day}, {month}, {now}, {bound.InputTokens}, {bound.OutputTokens}, {bound.Micros},
-                {bound.InputTokens}, {bound.OutputTokens}, {bound.Micros})
+                {bound.InputTokens}, {bound.OutputTokens}, {bound.Micros}, {images.Count}, {images.Bytes})
             """,
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -255,8 +264,9 @@ internal sealed class ModelLedger(
 
     private sealed class Attempt(ModelLedger ledger, InvocationContext context) : IInvocationLedger
     {
-        public Task<Reservation?> ReserveAsync(int number, ModelBound bound, CancellationToken cancellationToken) =>
-            ledger.ReserveAsync(context, number, bound, cancellationToken);
+        public Task<Reservation?> ReserveAsync(
+            int number, ModelBound bound, InvocationImages images, CancellationToken cancellationToken) =>
+            ledger.ReserveAsync(context, number, bound, images, cancellationToken);
 
         public Task SettleAsync(Reservation reservation, InvocationSettlement settlement, CancellationToken cancellationToken) =>
             ledger.SettleAsync(reservation, settlement, cancellationToken);

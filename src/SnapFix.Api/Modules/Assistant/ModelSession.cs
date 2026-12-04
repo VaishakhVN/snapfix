@@ -1,5 +1,6 @@
 using SnapFix.Api.Modules.Assistant.Domain;
 using SnapFix.Api.Modules.Assistant.Model;
+using SnapFix.Api.Modules.Conversations.Contracts;
 
 namespace SnapFix.Api.Modules.Assistant;
 
@@ -14,7 +15,10 @@ internal sealed record TurnLimits
     /// <summary>Messages read for the history, before the character budget.</summary>
     public int MaxMessages { get; init; } = 30;
 
-    /// <summary>All model work of an attempt, retry delays included. Below the assistant lane's 75 s handler timeout.</summary>
+    /// <summary>
+    /// All work of an attempt from its start: preparing photos, model calls and retry delays. Below the assistant lane's 75 s
+    /// handler timeout.
+    /// </summary>
     public TimeSpan ModelWork { get; init; } = TimeSpan.FromSeconds(60);
 
     public TimeSpan CallTimeout { get; init; } = TimeSpan.FromSeconds(20);
@@ -34,8 +38,17 @@ internal sealed record TurnLimits
     /// <summary>Of one tool's answer, in UTF-8.</summary>
     public int ToolResultBytes { get; init; } = 8 * 1024;
 
-    /// <summary>The complete model input: history, date, every round's calls, arguments and results.</summary>
+    /// <summary>The complete model input: history, date, every round's calls, arguments and results. Images are apart.</summary>
     public int InputCharacters { get; init; } = 64_000;
+
+    /// <summary>Photos of the customer's current exchange sent with each call (ADR 0010).</summary>
+    public int MaxImages { get; init; } = 3;
+
+    /// <summary>
+    /// Each prepared image: at most 1568 pixels on its longer side and 1.15 megapixels, at most 1 MiB as JPEG; all of an
+    /// attempt's images together at most 3 MiB (ADR 0010).
+    /// </summary>
+    public ImageLimits Images { get; init; } = new(LongEdge: 1568, Pixels: 1_150_000, BytesPerImage: 1024 * 1024, BytesPerAttempt: 3 * 1024 * 1024);
 }
 
 /// <summary>What the session gives the turn: the model's answer, or the reason the turn ends without one.</summary>
@@ -61,6 +74,7 @@ internal sealed class ModelSession
     private readonly DateTimeOffset _messageStoredAt;
     private readonly DateTimeOffset _deadline;
     private readonly IReadOnlyList<AssistantMessage> _messages;
+    private readonly IReadOnlyList<ModelImage> _images;
     private readonly DateOnly _shopDate;
     private readonly List<ModelRound> _rounds = [];
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
@@ -72,13 +86,26 @@ internal sealed class ModelSession
         TurnLimits limits,
         DateTimeOffset messageStoredAt,
         IReadOnlyList<AssistantMessage> messages,
-        DateOnly shopDate)
+        DateOnly shopDate,
+        IReadOnlyList<ModelImage>? images = null,
+        DateTimeOffset? attemptStarted = null)
     {
         (_model, _ledger, _time, _limits, _messageStoredAt) = (model, ledger, time, limits, messageStoredAt);
-        _deadline = time.GetUtcNow() + limits.ModelWork;
+        _deadline = (attemptStarted ?? time.GetUtcNow()) + limits.ModelWork;
         _messages = History(messages, limits.HistoryCharacters);
         _shopDate = shopDate;
+        _images = images ?? [];
+        if (_images.Count > limits.MaxImages || _images.Sum(i => (long)i.Content.Length) > limits.Images.BytesPerAttempt)
+        {
+            throw new ArgumentException("The images exceed the turn's limits.", nameof(images));
+        }
     }
+
+    /// <summary>
+    /// Whether every call of this attempt includes images. Prepared once, they are sent unchanged in every round and retry,
+    /// and are released with the session.
+    /// </summary>
+    public bool HasImages => _images.Count > 0;
 
     /// <summary>Model calls so far, retries included.</summary>
     public int Invocations { get; private set; }
@@ -155,7 +182,7 @@ internal sealed class ModelSession
     /// </summary>
     public async Task<SessionStep> NextAsync(Func<CancellationToken, Task<bool>> leaseHeld, CancellationToken cancellationToken)
     {
-        var request = new AssistantModelRequest(_messages, _shopDate, [.. _rounds]);
+        var request = new AssistantModelRequest(_messages, _shopDate, [.. _rounds], _images);
         if (Measure(request) > _limits.InputCharacters)
         {
             return new SessionStep.Ended(HandoffReason.Limit);
@@ -185,8 +212,10 @@ internal sealed class ModelSession
                 throw new OperationCanceledException("The job's lease was lost.");
             }
 
-            // Every actual call, a retry too, is reserved first (ADR 0009). A denied one is not made and costs nothing.
-            if (await _ledger.ReserveAsync(Invocations + 1, _model.Bound(request), cancellationToken) is not { } reservation)
+            // Every actual call, a retry too, is reserved first (ADR 0009), images included (ADR 0010). A denied one is not
+            // made and costs nothing.
+            if (await _ledger.ReserveAsync(Invocations + 1, _model.Bound(request), InvocationImages.Of(request), cancellationToken)
+                is not { } reservation)
             {
                 return new SessionStep.Ended(HandoffReason.Budget);
             }

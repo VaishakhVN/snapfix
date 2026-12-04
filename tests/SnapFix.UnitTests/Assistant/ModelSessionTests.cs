@@ -46,9 +46,12 @@ public sealed class ModelSessionTests
         var request = new AssistantModelRequest(
             [new(AssistantRole.Customer, "hello", 2), new(AssistantRole.Shop, null, 1)],
             Today,
-            [new ModelRound([call], [new ToolResult(call, "[1,2]")])]);
+            [new ModelRound([call], [new ToolResult(call, "[1,2]")])],
+            [new ModelImage(new byte[100], "image/jpeg")]);
 
+        // Images are bounded apart, by count and bytes, and the fake counts its own constant for each.
         Assert.Equal(5 + 10 + (2 + 4 + 3 + 5) + 5, ModelSession.Measure(request));
+        Assert.Equal(ModelSession.Measure(request) + FakeAccounting.ImageTokens, new FakeAccounting().Bound(request).InputTokens);
     }
 
     [Theory]
@@ -344,6 +347,59 @@ public sealed class ModelSessionTests
         Assert.Equal(1, model.Calls);
     }
 
+    // --- Images (ADR 0010) ---
+
+    [Fact]
+    public async Task The_same_images_go_with_every_call_and_reservation_retries_included()
+    {
+        var image = new ModelImage(new byte[300], "image/jpeg");
+        var model = new Model((_, n, _) => n switch
+        {
+            1 => Task.FromResult<AssistantModelOutput>(new AssistantModelOutput.CallTools([Call("a")])),
+            2 => throw new AssistantModelException(ModelFailure.Transient, "busy"),
+            _ => Task.FromResult<AssistantModelOutput>(new AssistantModelOutput.HandOff()),
+        });
+        var ledger = new Ledger();
+        var session = Session(model, limits: Fast(), ledger: ledger, images: [image]);
+
+        Assert.True(session.HasImages);
+        var first = Assert.IsType<SessionStep.Answered>(await session.NextAsync(Held, Ct));
+        var calls = ((AssistantModelOutput.CallTools)first.Output).Calls;
+        session.Record(new ModelRound(calls, [new ToolResult(calls[0], "[]")]));
+        Assert.IsType<SessionStep.Answered>(await session.NextAsync(Held, Ct));
+
+        Assert.Equal(3, model.Calls);
+        Assert.All(model.Requests, r => Assert.Same(image, Assert.Single(r.Images)));
+        Assert.Equal([1, 2, 3], ledger.Reserved.Select(r => r.Number));
+        Assert.All(ledger.Reserved, r => Assert.Equal(new InvocationImages(1, 300), r.Images));
+        Assert.All(ledger.Reserved.Zip(model.Requests), x =>
+            Assert.Equal(ModelSession.Measure(x.Second) + FakeAccounting.ImageTokens, x.First.Bound.InputTokens));
+    }
+
+    [Fact]
+    public async Task Preparing_the_photos_counts_against_the_attempts_deadline()
+    {
+        var model = new Model();
+
+        // 60 s of work from the attempt's start: 56 s spent preparing leaves less than the 5 s a call needs.
+        await Assert.ThrowsAsync<AssistantModelException>(() => Session(model, startedAgo: TimeSpan.FromSeconds(56)).NextAsync(Held, Ct));
+        Assert.Equal(0, model.Calls);
+        Assert.IsType<SessionStep.Answered>(await Session(model, startedAgo: TimeSpan.FromSeconds(54)).NextAsync(Held, Ct));
+        Assert.Equal(1, model.Calls);
+    }
+
+    [Fact]
+    public void A_session_refuses_more_images_than_its_limits()
+    {
+        var limits = new TurnLimits();
+        ModelImage Of(int bytes) => new(new byte[bytes], "image/jpeg");
+
+        Assert.False(Session().HasImages);
+        Assert.Throws<ArgumentException>(() => Session(images: [Of(1), Of(1), Of(1), Of(1)]));
+        Assert.Throws<ArgumentException>(() => Session(
+            limits: limits with { Images = limits.Images with { BytesPerAttempt = 10 } }, images: [Of(6), Of(5)]));
+    }
+
     // --- Helpers ---
 
     private static Task<bool> Held(CancellationToken cancellationToken) => Task.FromResult(true);
@@ -358,7 +414,9 @@ public sealed class ModelSessionTests
         ManualClock? clock = null,
         TurnLimits? limits = null,
         TimeSpan storedAgo = default,
-        Ledger? ledger = null)
+        Ledger? ledger = null,
+        IReadOnlyList<ModelImage>? images = null,
+        TimeSpan startedAgo = default)
     {
         clock ??= new ManualClock();
         return new ModelSession(
@@ -368,7 +426,9 @@ public sealed class ModelSessionTests
             limits ?? new TurnLimits(),
             clock.GetUtcNow() - storedAgo,
             [new AssistantMessage(AssistantRole.Customer, "hello", 0)],
-            Today);
+            Today,
+            images,
+            clock.GetUtcNow() - startedAgo);
     }
 
     private sealed class ManualClock : TimeProvider
@@ -405,18 +465,19 @@ public sealed class ModelSessionTests
     {
         public int Allowed { get; set; } = int.MaxValue;
 
-        public List<(int Number, ModelBound Bound)> Reserved { get; } = [];
+        public List<(int Number, ModelBound Bound, InvocationImages Images)> Reserved { get; } = [];
 
         public List<InvocationSettlement> Settled { get; } = [];
 
-        public Task<Reservation?> ReserveAsync(int number, ModelBound bound, CancellationToken cancellationToken)
+        public Task<Reservation?> ReserveAsync(
+            int number, ModelBound bound, InvocationImages images, CancellationToken cancellationToken)
         {
             if (Reserved.Count >= Allowed)
             {
                 return Task.FromResult<Reservation?>(null);
             }
 
-            Reserved.Add((number, bound));
+            Reserved.Add((number, bound, images));
             return Task.FromResult<Reservation?>(new Reservation(Guid.NewGuid(), new(2026, 6, 1), new(2026, 6, 1), bound));
         }
 

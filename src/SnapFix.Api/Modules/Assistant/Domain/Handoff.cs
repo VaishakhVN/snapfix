@@ -29,6 +29,11 @@ public enum HandoffReason
 
     /// <summary>The shop's token allowance, or the platform's spend ceiling, had no room for the call (ADR 0009).</summary>
     Budget,
+
+    /// <summary>
+    /// A photo the turn selected was gone, or could not be prepared within the limits, before any model call (ADR 0010).
+    /// </summary>
+    PhotoUnavailable,
 }
 
 /// <summary>What a customer is told when staff take over. It ends the turn: nothing else is sent or written with it.</summary>

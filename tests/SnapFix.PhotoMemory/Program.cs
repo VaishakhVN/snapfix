@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using SkiaSharp;
 using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Web;
+using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Photos;
 using SnapFix.UnitTests.Conversations;
 
@@ -14,6 +15,7 @@ return args switch
     ["generate", var directory] => Generate(directory),
     ["load-api", var url, var directory, var format, var email] => await LoadApiAsync(url, directory, format, email),
     ["load", var url, var directory, var format] => await LoadAsync(url, directory, format),
+    ["load-prepare", var url, var directory, var format] => await LoadPrepareAsync(url, directory, format),
     _ => await ServeAsync(args),
 };
 
@@ -24,6 +26,7 @@ static async Task<int> ServeAsync(string[] args)
     builder.Services.AddPhotoRequestLimits();
     builder.Services.AddSingleton<PhotoDecodeGate>();
     builder.Services.AddSingleton(services => new PhotoProcessor(services.GetRequiredService<PhotoDecodeGate>()));
+    builder.Services.AddSingleton<ModelImagePreparer>();
     var app = builder.Build();
     await app.Services.GetRequiredService<BlobStore>().EnsureContainerAsync(CancellationToken.None);
     app.UseRequestLimits();
@@ -61,6 +64,29 @@ static async Task<int> ServeAsync(string[] args)
         GC.KeepAlive(inputs);
         return Results.Ok(string.Join(", ", photos.Select(p => $"{p.Width}x{p.Height} {p.Content.Length}")));
     }).LimitPhotoRequests();
+
+    // As a turn prepares its photos (TurnPhotos, ADR 0010), without the database lookup before it: one stored file at a
+    // time, each dropped once its image is prepared, all images kept until the attempt ends.
+    app.MapPost("/prepare", async (string[] names, ModelImagePreparer preparer, BlobStore blobs, CancellationToken ct) =>
+    {
+        var limits = new ImageLimits(1568, 1_150_000, 1024 * 1024, 3 * 1024 * 1024); // TurnLimits.Images
+        var images = new List<string>();
+        long total = 0;
+        foreach (var name in names)
+        {
+            var stored = await blobs.DownloadAsync(name, PhotoRules.MaxStoredBytes, ct);
+            var image = stored is null ? null : await preparer.PrepareAsync(stored, limits, ct);
+            if (image is null)
+            {
+                return Results.BadRequest(name);
+            }
+
+            total += image.Content.Length;
+            images.Add($"{image.Width}x{image.Height} {image.Content.Length}");
+        }
+
+        return total <= limits.BytesPerAttempt ? Results.Ok(string.Join(", ", images)) : Results.BadRequest(total);
+    });
 
     app.MapGet("/memory", () => string.Create(
         CultureInfo.InvariantCulture,
@@ -155,6 +181,72 @@ static async Task<int> LoadAsync(string url, string directory, string format)
 
     Console.WriteLine($"{format}: {await client.GetStringAsync(new Uri("/memory", UriKind.Relative))}");
     return 0;
+}
+
+// Both assistant slots prepare three stored photos at once, while one photo request is ingested (ADR 0010). The stored
+// files are cleaned and uploaded here, in the loading container, so that only preparing is measured.
+static async Task<int> LoadPrepareAsync(string url, string directory, string format)
+{
+    var storage = new ConfigurationBuilder().AddEnvironmentVariables().Build().GetSection("Storage").Get<StorageOptions>()!;
+    var blobs = new BlobStore(Microsoft.Extensions.Options.Options.Create(storage));
+    using var gate = new PhotoDecodeGate();
+    var input = await File.ReadAllBytesAsync(Path.Combine(directory, $"{format}.bin"));
+    var clean = (await new PhotoProcessor(gate).ProcessAsync(input, CancellationToken.None)).Photo!;
+    Console.WriteLine($"{format}: stored {clean.Width}x{clean.Height}, {clean.Content.Length} bytes");
+
+    using var client = new HttpClient { BaseAddress = new Uri(url), Timeout = TimeSpan.FromMinutes(5) };
+    for (var attempt = 0; attempt < 60; attempt++)
+    {
+        try
+        {
+            await client.GetAsync(new Uri("/memory", UriKind.Relative));
+            break;
+        }
+        catch (HttpRequestException)
+        {
+            await Task.Delay(500);
+        }
+    }
+
+    var succeeded = true;
+    for (var round = 1; round <= 3; round++)
+    {
+        var slots = new List<string[]>();
+        for (var slot = 0; slot < 2; slot++)
+        {
+            var names = Enumerable.Range(0, 3).Select(_ => $"{Guid.Empty}/{Guid.NewGuid()}").ToArray();
+            foreach (var name in names)
+            {
+                await blobs.UploadAsync(name, clean.Content, clean.ContentType, CancellationToken.None);
+            }
+
+            slots.Add(names);
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var prepared = slots.Select(async names =>
+        {
+            using var response = await client.PostAsJsonAsync(new Uri("/prepare", UriKind.Relative), names);
+            return $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}";
+        });
+        var ingested = Task.Run(async () =>
+        {
+            using var content = new MultipartFormDataContent();
+            for (var i = 0; i < 3; i++)
+            {
+                content.Add(new ByteArrayContent(input), "photos", $"{i}");
+            }
+
+            using var response = await client.PostAsync(new Uri("/photos", UriKind.Relative), content);
+            return $"{(int)response.StatusCode} ingested";
+        });
+        var results = await Task.WhenAll([.. prepared, ingested]);
+        succeeded &= results.All(r => r.StartsWith("200", StringComparison.Ordinal));
+        Console.WriteLine($"{format} round {round}, {watch.Elapsed.TotalSeconds:F0} s: {string.Join(" | ", results)}");
+    }
+
+    Console.WriteLine($"{format}: {await client.GetStringAsync(new Uri("/memory", UriKind.Relative))}");
+    return succeeded ? 0 : 1;
 }
 
 // Through the real API: sign-in, antiforgery, database, storage. The password comes from the environment.
