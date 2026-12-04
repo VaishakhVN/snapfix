@@ -9,7 +9,8 @@ Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11.
 [ADR 0006](adr/0006-assistant-proposals-and-appointments.md). **The owner's manual M3 demo is deferred**, and no M4 demo by
 the owner has taken place.
 
-**Milestone 5** is in progress, fake-only. **Provider credentials, external data sharing, live calls and spending are
+**Milestone 5** is in progress. The Anthropic adapter exists but is offline: live access is off by default, and no
+inference is defensible yet (ADR 0011, section 4). **Provider credentials, external data sharing, live calls and spending are
 separate decisions** by the owner, and none has been made.
 
 | M5 PR | Content | Status |
@@ -17,8 +18,9 @@ separate decisions** by the owner, and none has been made.
 | 1 | Job lanes, hazards at ingestion ([ADR 0007](adr/0007-job-lanes-and-hazards-at-ingestion.md)) | Merged (#63, `1493c00`) |
 | 2 | Model session: IDs, whole-round validation, input limits, deadline ([ADR 0008](adr/0008-model-session.md)) | Merged (#64, `8a0fa16`) |
 | 3 | Usage ledger: reservations, settlement, recovery, metadata audit, owner usage endpoint ([ADR 0009](adr/0009-model-usage-ledger.md)) | Merged (#65, `154ec86`) |
-| 4 | Photos for the model: exchange selection, RLS-checked reads, bounded preparation, observation gate ([ADR 0010](adr/0010-photos-for-the-model.md)) | See the pull requests |
-| 5 | Provider adapter | Design to be reviewed before any code |
+| 4 | Photos for the model: exchange selection, RLS-checked reads, bounded preparation, observation gate ([ADR 0010](adr/0010-photos-for-the-model.md)) | Merged (#66, `25c58fe`) |
+| 5 | Anthropic adapter, offline: live-access switch, background readiness, zero SDK retries, sanitized failures, bound analysis ([ADR 0011](adr/0011-anthropic-provider-adapter.md)) | See the pull requests |
+| 6 | Evaluation harness | Plan to be reviewed before any code |
 
 | M4 PR | Content | Status |
 |---|---|---|
@@ -38,8 +40,10 @@ Migrations of M4: archived services through `ConversationHazard`. All ran on tes
 | **Qualified review of the hazard copy and terms** | Approved for the simulator only |
 | Model ids | Configuration, verified against the provider. Never hard-coded |
 | Intake per case | A conversation has no separate repairs yet |
-| Photos for the assistant | Fake-only (ADR 0010). Sending photos to a provider needs a data-sharing decision and a real image bound |
-| A defensible bound and a spend ceiling | ADR 0009: a real adapter must bound the whole request, its maximum output and its price. The ceiling is zero |
+| Photos for the assistant | `SendImages` is off (ADR 0011). Sending photos to a provider is a separate data-sharing decision |
+| **A defensible input bound** | ADR 0011, section 4: only the model's context window is documented. Accept it, with allowances to match, or find a tighter documented bound. Until then every inference is denied before HTTP |
+| Live access, key, prices, spend ceiling | Separate decisions (ADR 0011). The ceiling is zero |
+| An evaluation of prompt, tools and templates | M5 PR 6 |
 
 ## Carried forward
 
@@ -76,6 +80,6 @@ The audit's "Known limits" lists what nobody has verified.
 ## To resume
 
 > SnapFix Milestone 5 is in progress; check which of its PRs are merged. Read `CLAUDE.md`, `docs/session-handoff.md` and
-> ADRs 0006 to 0010, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
+> ADRs 0006 to 0011, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
 > another PR, merge one, or make a provider, credential, data-sharing, live-call or spending decision until I approve it.
 > Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

@@ -11,7 +11,7 @@ namespace SnapFix.Api.Modules.Assistant;
 /// <summary>The version of the prompt templates and tool definitions that a deployment sends. Never of a request.</summary>
 public static class TurnProtocol
 {
-    public const string Version = "2026-12-04.2";
+    public const string Version = "2026-12-04.3";
 }
 
 /// <summary>

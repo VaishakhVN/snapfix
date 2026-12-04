@@ -297,6 +297,7 @@ internal sealed class ModelSession
                     AssistantModelOutput.Reply => "Reply",
                     AssistantModelOutput.CallTools => "CallTools",
                     AssistantModelOutput.HandOff => "HandOff",
+                    AssistantModelOutput.Rejected => "Rejected",
                     _ => null,
                 },
                 output is AssistantModelOutput.CallTools { Calls: var calls } ? ModelLedger.ToolCounts(calls) : null,
