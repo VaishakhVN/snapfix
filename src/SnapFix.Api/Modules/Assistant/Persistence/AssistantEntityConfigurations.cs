@@ -41,7 +41,8 @@ internal sealed class IntakeRevisionConfiguration : IEntityTypeConfiguration<Int
             table.HasCheckConstraint("ck_intake_revisions_field", "field IN ('Device', 'Symptoms', 'PhotoObservation')");
             table.HasCheckConstraint(
                 "ck_intake_revisions_author",
-                "(author = 'Assistant' AND staff_user_id IS NULL AND value IS NOT NULL) OR (author = 'Staff' AND staff_user_id IS NOT NULL)");
+                "(author = 'Assistant' AND staff_user_id IS NULL AND value IS NOT NULL) OR (author = 'Staff' AND staff_user_id IS NOT NULL) "
+                + "OR (author = 'Customer' AND staff_user_id IS NULL AND value IS NOT NULL AND field IN ('Device', 'Symptoms'))");
             table.HasCheckConstraint("ck_intake_revisions_value", "value <> ''");
         });
         builder.HasKey(r => new { r.TenantId, r.Id });

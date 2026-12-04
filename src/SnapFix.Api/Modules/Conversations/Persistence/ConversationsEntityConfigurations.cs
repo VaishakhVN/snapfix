@@ -11,7 +11,11 @@ namespace SnapFix.Api.Modules.Conversations.Persistence;
 /// <summary>Until a channel authenticates its provider, the database refuses it too.</summary>
 internal static class SupportedChannels
 {
+    /// <summary>Endpoints: the counter has none (ADR 0013).</summary>
     public const string Check = "channel = 'Simulated'";
+
+    /// <summary>Contacts and messages: the simulator, and the shop's own counter (ADR 0013).</summary>
+    public const string ContactCheck = "channel IN ('Simulated', 'Counter')";
 }
 
 internal sealed class ChannelEndpointConfiguration : IEntityTypeConfiguration<ChannelEndpoint>
@@ -44,9 +48,11 @@ internal sealed class CustomerContactConfiguration : IEntityTypeConfiguration<Cu
     {
         builder.ToTable("customer_contacts", table =>
         {
-            table.HasCheckConstraint("ck_customer_contacts_channel", SupportedChannels.Check);
+            table.HasCheckConstraint("ck_customer_contacts_channel", SupportedChannels.ContactCheck);
             table.HasCheckConstraint(
-                "ck_customer_contacts_address", $"address ~ '{InboundMessageRules.ContactAddressPattern}'");
+                "ck_customer_contacts_address",
+                $"(channel <> 'Simulated' OR address ~ '{InboundMessageRules.ContactAddressPattern}') "
+                + $"AND (channel <> 'Counter' OR address ~ '{CounterReference.Pattern}')");
         });
         builder.HasKey(c => new { c.TenantId, c.Id });
         builder.Property(c => c.Id).ValueGeneratedNever();
@@ -92,7 +98,7 @@ internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
     {
         builder.ToTable("messages", table =>
         {
-            table.HasCheckConstraint("ck_messages_channel", SupportedChannels.Check);
+            table.HasCheckConstraint("ck_messages_channel", SupportedChannels.ContactCheck);
             table.HasCheckConstraint("ck_messages_text", "text <> ''");
             table.HasCheckConstraint(
                 "ck_messages_direction",
@@ -156,6 +162,56 @@ internal sealed class SimulatedDeliveryConfiguration : IEntityTypeConfiguration<
         builder.HasKey(d => new { d.TenantId, d.MessageId });
         builder.HasOne<Message>().WithMany()
             .HasForeignKey(d => new { d.TenantId, d.MessageId }).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class CounterDeliveryConfiguration : IEntityTypeConfiguration<CounterDelivery>
+{
+    public void Configure(EntityTypeBuilder<CounterDelivery> builder)
+    {
+        builder.ToTable("counter_deliveries");
+        builder.HasKey(d => new { d.TenantId, d.MessageId });
+        builder.HasOne<Message>().WithMany()
+            .HasForeignKey(d => new { d.TenantId, d.MessageId }).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+/// <summary>Each state's columns, checked by the database too (ADR 0013).</summary>
+internal sealed class CounterSessionConfiguration : IEntityTypeConfiguration<CounterSession>
+{
+    public void Configure(EntityTypeBuilder<CounterSession> builder)
+    {
+        builder.ToTable("counter_sessions", table =>
+        {
+            table.HasCheckConstraint("ck_counter_sessions_reference", $"reference ~ '{CounterReference.Pattern}'");
+            table.HasCheckConstraint(
+                "ck_counter_sessions_closed",
+                "(closed_at IS NULL AND close_reason IS NULL) OR "
+                + "(closed_at IS NOT NULL AND close_reason IN ('Closed', 'Replaced'))");
+            table.HasCheckConstraint(
+                "ck_counter_sessions_intake",
+                "(intake_completed_at IS NULL AND conversation_id IS NULL AND handoff_reason IS NULL) OR "
+                + "(intake_completed_at IS NOT NULL AND conversation_id IS NOT NULL)");
+            table.HasCheckConstraint(
+                "ck_counter_sessions_handoff",
+                "handoff_reason IS NULL OR handoff_reason IN ('UrgentHazard', 'BatteryHazard', 'LiquidHazard', 'UncheckedHazard')");
+            table.HasCheckConstraint(
+                "ck_counter_sessions_submission",
+                "(submission_id IS NULL AND proposal_id IS NULL AND submitted_at IS NULL) OR "
+                + "(submission_id IS NOT NULL AND proposal_id IS NOT NULL AND submitted_at IS NOT NULL "
+                + "AND intake_completed_at IS NOT NULL AND handoff_reason IS NULL)");
+        });
+        builder.HasKey(s => new { s.TenantId, s.Id });
+        builder.Property(s => s.Id).ValueGeneratedNever();
+        builder.Property(s => s.Reference).HasMaxLength(CounterReference.Length);
+        builder.Property(s => s.CloseReason).HasConversion<string>().HasMaxLength(20);
+        builder.Property(s => s.HandoffReason).HasMaxLength(20);
+        builder.HasIndex(s => new { s.TenantId, s.Reference }).IsUnique();
+        // One open session per device: starting one closes the last, and this makes a race fail instead of opening two.
+        builder.HasIndex(s => new { s.TenantId, s.DeviceUserId }).IsUnique().HasFilter("closed_at IS NULL");
+        builder.HasIndex(s => new { s.TenantId, s.ConversationId }).IsUnique();
+        builder.HasOne<Conversation>().WithMany()
+            .HasForeignKey(s => new { s.TenantId, s.ConversationId }).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

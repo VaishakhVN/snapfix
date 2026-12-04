@@ -1,9 +1,15 @@
 namespace SnapFix.Api.Modules.Conversations.Domain;
 
-/// <summary>How customers reach a shop. Others are added with their providers' authentication (Milestone 8).</summary>
+/// <summary>How customers reach a shop. Remote ones are added with their providers' authentication (Milestone 8).</summary>
 public enum ChannelType
 {
     Simulated,
+
+    /// <summary>
+    /// The shop's own counter device (ADR 0013). It has no endpoint: its shop is the signed-in device's. A contact's address is
+    /// the session's display reference, which never authorizes anything.
+    /// </summary>
+    Counter,
 }
 
 /// <summary>

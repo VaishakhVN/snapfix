@@ -20,4 +20,33 @@ public interface ISlotFacts
 
     /// <summary>What awaits staff in this conversation, as the customer asked for it, or null.</summary>
     Task<OfferFacts?> ReadPendingRequestAsync(Guid conversationId, CancellationToken cancellationToken);
+
+    /// <summary>What became of a proposal: staff's decision and, once confirmed, the appointment as booked. Null if unknown.</summary>
+    Task<ProposalOutcomeFacts?> ReadProposalOutcomeAsync(Guid proposalId, CancellationToken cancellationToken);
 }
+
+public enum ProposalState
+{
+    /// <summary>Staff have not decided.</summary>
+    Pending,
+
+    Confirmed,
+    Rejected,
+
+    /// <summary>Replaced by a later request in the same conversation.</summary>
+    Superseded,
+}
+
+/// <param name="State">Staff's decision.</param>
+/// <param name="ServiceId">What the customer asked for.</param>
+/// <param name="Time">What the customer asked for.</param>
+/// <param name="Terms">What the customer saw.</param>
+/// <param name="Appointment">Once confirmed: what staff booked, which may differ from what was asked.</param>
+public sealed record ProposalOutcomeFacts(
+    ProposalState State, Guid ServiceId, BookingInterval Time, ServiceTerms Terms, AppointmentFacts? Appointment);
+
+/// <param name="ServiceId">What was booked.</param>
+/// <param name="Time">As booked.</param>
+/// <param name="Terms">As staff accepted them.</param>
+/// <param name="IsCancelled">Staff cancelled it since.</param>
+public sealed record AppointmentFacts(Guid ServiceId, BookingInterval Time, ServiceTerms Terms, bool IsCancelled);

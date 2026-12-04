@@ -2327,6 +2327,461 @@
           }
         }
       }
+    },
+    "/api/counter/sessions": {
+      "post": {
+        "tags": [
+          "Counter"
+        ],
+        "summary": "Starts a customer's session. The device's previous session ends now, whatever its state.",
+        "operationId": "StartCounterSession",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/counter/services": {
+      "get": {
+        "tags": [
+          "Counter"
+        ],
+        "summary": "The services a customer can choose from.",
+        "operationId": "GetCounterServices",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterServiceList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/counter/sessions/{id}": {
+      "get": {
+        "tags": [
+          "Counter"
+        ],
+        "summary": "The session's stage and, once submitted, what staff decided. Reading does not keep it open.",
+        "operationId": "GetCounterSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterSessionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/counter/sessions/{id}/intake": {
+      "post": {
+        "tags": [
+          "Counter"
+        ],
+        "summary": "Records the device, the problem and the safety answers, once. A hazard, or a check that could not finish, hands the customer to staff with a fixed text; nothing can be requested then. Sending it again returns the session as it is.",
+        "operationId": "RecordCounterIntake",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterIntakeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/counter/sessions/{id}/times": {
+      "post": {
+        "tags": [
+          "Counter"
+        ],
+        "summary": "Offers times for a service. Only after an intake without a handoff, and before a request.",
+        "operationId": "FindCounterTimes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterTimesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterOfferList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/counter/sessions/{id}/request": {
+      "post": {
+        "tags": [
+          "Counter"
+        ],
+        "summary": "Asks staff for an offered time, once per session. Sending the same submission again returns the session as it is; a time that can no longer be requested is a conflict, and the customer chooses again. Nothing is booked until staff confirm.",
+        "operationId": "RequestCounterAppointment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterRequestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/counter/sessions/{id}/close": {
+      "post": {
+        "tags": [
+          "Counter"
+        ],
+        "summary": "Ends the session. The shop keeps the request or booking. Closing it again changes nothing.",
+        "operationId": "CloseCounterSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2391,7 +2846,7 @@
           },
           "contactAddress": {
             "type": "string",
-            "description": "The customer's address, E.164."
+            "description": "The customer's address: E.164, or a counter reference (ADR 0013)."
           },
           "serviceId": {
             "type": "string",
@@ -2859,6 +3314,277 @@
           }
         }
       },
+      "CounterBooking": {
+        "required": [
+          "serviceId",
+          "time",
+          "terms",
+          "timeText",
+          "estimateText"
+        ],
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "The service.",
+            "format": "uuid"
+          },
+          "time": {
+            "description": "Start and end in the shop's time zone.",
+            "$ref": "#/components/schemas/BookingInterval"
+          },
+          "terms": {
+            "description": "Name, duration and estimate.",
+            "$ref": "#/components/schemas/BookingTerms"
+          },
+          "timeText": {
+            "type": "string",
+            "description": "The time, written for the customer."
+          },
+          "estimateText": {
+            "type": "string",
+            "description": "The estimate, written for the customer."
+          }
+        }
+      },
+      "CounterIntakeRequest": {
+        "required": [
+          "device",
+          "problem",
+          "urgentSigns",
+          "batteryProblem",
+          "liquidContact"
+        ],
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device, 1-1000 characters."
+          },
+          "problem": {
+            "type": "string",
+            "description": "What is wrong, 1-1000 characters."
+          },
+          "urgentSigns": {
+            "type": "boolean",
+            "description": "Smoke, fire, sparks, a burning smell, hissing or extreme heat now."
+          },
+          "batteryProblem": {
+            "type": "boolean",
+            "description": "A swollen, damaged or overheating battery."
+          },
+          "liquidContact": {
+            "type": "boolean",
+            "description": "The device got wet or had liquid on it."
+          }
+        },
+        "description": "What the customer typed and answered. Every answer is required: there is no default for a safety question."
+      },
+      "CounterOffer": {
+        "required": [
+          "offerId",
+          "booking"
+        ],
+        "type": "object",
+        "properties": {
+          "offerId": {
+            "type": "string",
+            "description": "Choose it with this ID.",
+            "format": "uuid"
+          },
+          "booking": {
+            "description": "The time and terms offered.",
+            "$ref": "#/components/schemas/CounterBooking"
+          }
+        }
+      },
+      "CounterOfferList": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CounterOffer"
+            },
+            "description": "Times that can be requested now, earliest first. Empty if none."
+          }
+        }
+      },
+      "CounterOutcome": {
+        "required": [
+          "status",
+          "requested",
+          "booked"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Pending (staff have not decided), Confirmed, Rejected, Cancelled (after it was confirmed) or Withdrawn."
+          },
+          "requested": {
+            "description": "What the customer asked for, as they saw it.",
+            "$ref": "#/components/schemas/CounterBooking"
+          },
+          "booked": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Once confirmed: what staff booked. The service, time or estimate may differ from the request.",
+                "$ref": "#/components/schemas/CounterBooking"
+              }
+            ]
+          }
+        }
+      },
+      "CounterRequestRequest": {
+        "required": [
+          "submissionId",
+          "offerId",
+          "name",
+          "phone"
+        ],
+        "type": "object",
+        "properties": {
+          "submissionId": {
+            "type": "string",
+            "description": "The device's ID for this request. Sending it again returns the same result.",
+            "format": "uuid"
+          },
+          "offerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "The customer's name, 1-100 characters."
+          },
+          "phone": {
+            "type": "string",
+            "description": "A phone number staff can call: 5-30 characters of digits, spaces, +, -, ( and )."
+          }
+        },
+        "description": "Asks staff for an offered time. Staff confirm or reject it; nothing is booked yet."
+      },
+      "CounterServiceList": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CounterServiceResponse"
+            },
+            "description": "The shop's services that are not archived, by name."
+          }
+        }
+      },
+      "CounterServiceResponse": {
+        "required": [
+          "id",
+          "terms",
+          "estimateText"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The service.",
+            "format": "uuid"
+          },
+          "terms": {
+            "description": "Name, duration and estimate.",
+            "$ref": "#/components/schemas/BookingTerms"
+          },
+          "estimateText": {
+            "type": "string",
+            "description": "The estimate, written for the customer."
+          }
+        }
+      },
+      "CounterSessionResponse": {
+        "required": [
+          "sessionId",
+          "reference",
+          "stage",
+          "handoffText",
+          "outcome",
+          "idleExpiresAt",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Names the session in every later call, together with this device's sign-in.",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string",
+            "description": "For the customer and staff to recognize the request, such as K-7Q2M9XKD. It authorizes nothing."
+          },
+          "stage": {
+            "type": "string",
+            "description": "Intake, ChooseTime, HandedToStaff or Submitted."
+          },
+          "handoffText": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When staff took over: the fixed text to show the customer. Never a model's."
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Once submitted: what became of the request.",
+                "$ref": "#/components/schemas/CounterOutcome"
+              }
+            ]
+          },
+          "idleExpiresAt": {
+            "type": "string",
+            "description": "When the session ends unless the device changes something before.",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the session ends at the latest.",
+            "format": "date-time"
+          }
+        }
+      },
+      "CounterTimesRequest": {
+        "required": [
+          "serviceId",
+          "from"
+        ],
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "First shop-local date to look at; today if absent. Up to a week is shown.",
+            "format": "date"
+          }
+        }
+      },
       "CreateClosureRequest": {
         "required": [
           "firstDate",
@@ -3037,7 +3763,7 @@
               "null",
               "string"
             ],
-            "description": "Who that is from: Assistant or Staff. Null if nothing was recorded."
+            "description": "Who that is from: Assistant, Customer (at the counter) or Staff. Null if nothing was recorded."
           },
           "assistantValue": {
             "type": [
@@ -3092,7 +3818,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Assistant or Staff."
+            "description": "Assistant, Customer or Staff."
           },
           "staffEmail": {
             "type": [
@@ -3396,7 +4122,7 @@
           },
           "contactAddress": {
             "type": "string",
-            "description": "The customer's address, E.164."
+            "description": "The customer's address: E.164, or a counter reference such as K-7Q2M9XKD (ADR 0013)."
           },
           "isOptedOut": {
             "type": "boolean",
@@ -4016,6 +4742,9 @@
     },
     {
       "name": "Simulator"
+    },
+    {
+      "name": "Counter"
     }
   ]
 }

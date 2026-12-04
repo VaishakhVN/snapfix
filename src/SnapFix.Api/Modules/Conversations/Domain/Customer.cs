@@ -32,7 +32,7 @@ public sealed class CustomerContact : ITenantOwned
 
     public ChannelType Channel { get; private set; }
 
-    /// <summary>E.164.</summary>
+    /// <summary>E.164; on the counter, the session's display reference (ADR 0013).</summary>
     public string Address { get; private set; } = string.Empty;
 }
 

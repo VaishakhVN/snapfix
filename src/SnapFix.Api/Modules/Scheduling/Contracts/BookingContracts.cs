@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
+using SnapFix.Api.Modules.Shops.Contracts;
 
 namespace SnapFix.Api.Modules.Scheduling.Contracts;
 
@@ -15,7 +16,19 @@ public sealed record BookingTerms(
     [property: JsonRequired] string EstimateKind,
     [property: JsonRequired] string? EstimateMin,
     [property: JsonRequired] string? EstimateMax,
-    [property: JsonRequired] string? EstimateCurrency);
+    [property: JsonRequired] string? EstimateCurrency)
+{
+    public static BookingTerms From(ServiceTerms terms) => new(
+        terms.Name,
+        terms.DurationMinutes,
+        terms.Estimate.Kind.ToString(),
+        Format(terms.Estimate.Min, terms.Estimate.Currency),
+        Format(terms.Estimate.Max, terms.Estimate.Currency),
+        terms.Estimate.Currency);
+
+    private static string? Format(decimal? amount, string? currency) =>
+        amount is { } value && currency is not null ? ServiceEstimate.Format(value, currency) : null;
+}
 
 /// <param name="StartsAt">With the offset the shop's clock had when it was recorded.</param>
 /// <param name="EndsAt">With the offset the shop's clock had when it was recorded.</param>
@@ -24,7 +37,7 @@ public sealed record BookingInterval(DateTimeOffset StartsAt, DateTimeOffset End
 
 /// <param name="Id">The proposal.</param>
 /// <param name="ConversationId">Where the customer asked.</param>
-/// <param name="ContactAddress">The customer's address, E.164.</param>
+/// <param name="ContactAddress">The customer's address: E.164, or a counter reference such as K-7Q2M9XKD (ADR 0013).</param>
 /// <param name="IsOptedOut">Confirming then needs the no-message acknowledgement.</param>
 /// <param name="ServiceId">What the customer asked for.</param>
 /// <param name="Time">What the customer saw.</param>
@@ -60,7 +73,7 @@ public sealed record ConfirmProposalResponse(Guid AppointmentId, bool MessageQue
 
 /// <param name="Id">The appointment.</param>
 /// <param name="ConversationId">The customer's conversation.</param>
-/// <param name="ContactAddress">The customer's address, E.164.</param>
+/// <param name="ContactAddress">The customer's address: E.164, or a counter reference (ADR 0013).</param>
 /// <param name="ServiceId">What was booked.</param>
 /// <param name="Time">As booked.</param>
 /// <param name="Terms">As staff accepted them.</param>

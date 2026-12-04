@@ -18,6 +18,7 @@ public class SnapFixApiFactory(string connectionString, IReadOnlyDictionary<stri
         builder.UseSetting("RateLimiting:Login:PermitLimit", "10000");
 
         builder.UseSetting("Simulator:Enabled", "true"); // off unless turned on
+        builder.UseSetting("Counter:Enabled", "true"); // off unless turned on
 
         foreach (var (key, value) in IntegrationFixture.StorageSettings)
         {

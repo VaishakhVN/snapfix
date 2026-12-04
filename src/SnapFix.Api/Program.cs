@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using NodaTime;
 using SnapFix.Api.Development;
 using SnapFix.Api.Infrastructure.Jobs;
@@ -8,6 +9,7 @@ using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Assistant;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Contracts;
+using SnapFix.Api.Modules.Conversations.Counter;
 using SnapFix.Api.Modules.Conversations.Photos;
 using SnapFix.Api.Modules.Conversations.Simulator;
 using SnapFix.Api.Modules.Identity;
@@ -97,6 +99,10 @@ builder.Services.AddConversationsModule();
 builder.Services.AddSchedulingModule();
 builder.Services.AddAssistantModule(builder.Configuration);
 builder.Services.Configure<SimulatorOptions>(builder.Configuration.GetSection(SimulatorOptions.SectionName));
+builder.Services.AddOptions<CounterOptions>()
+    .Bind(builder.Configuration.GetSection(CounterOptions.SectionName))
+    .Validate(o => o.IsValid, $"{CounterOptions.SectionName} needs an idle timeout above zero and an absolute one from it to 4 hours.")
+    .ValidateOnStart();
 builder.Services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
 builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();
 
@@ -141,6 +147,12 @@ api.MapPhotoEndpoints();
 if (app.Configuration.GetValue<bool>($"{SimulatorOptions.SectionName}:{nameof(SimulatorOptions.Enabled)}"))
 {
     api.MapSimulatorEndpoints();
+}
+
+var counter = app.Services.GetRequiredService<IOptions<CounterOptions>>().Value;
+if (counter.Enabled)
+{
+    api.MapCounterEndpoints(app.Environment, counter);
 }
 
 // Unknown /api routes are 404s, never the SPA's index.html.

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using SnapFix.Api.Infrastructure.Jobs;
+using SnapFix.Api.Modules.Assistant.Contracts;
 using SnapFix.Api.Modules.Assistant.Model;
 using SnapFix.Api.Modules.Assistant.Model.Anthropic;
 using SnapFix.Api.Modules.Conversations.Contracts;
@@ -23,6 +24,10 @@ public static class AssistantModule
             .ValidateOnStart();
         services.AddScoped<ModelLedger>();
 
+        // The counter needs both without any model (ADR 0013).
+        services.AddSingleton<IHazardCheck, HazardCheck>();
+        services.AddScoped<ICustomerIntake, CustomerIntake>();
+
         var provider = configuration[ProviderKey];
         if (string.IsNullOrEmpty(provider))
         {
@@ -41,7 +46,6 @@ public static class AssistantModule
         }
 
         services.AddScoped<TurnTools>();
-        services.AddSingleton<IHazardCheck, HazardCheck>();
         services.AddSingleton<TurnLimits>();
         services.AddScoped<TurnEndings>();
         services.AddScoped<IInboundMessageListener, TurnTrigger>();

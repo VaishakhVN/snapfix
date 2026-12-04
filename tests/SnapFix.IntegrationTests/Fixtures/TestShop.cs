@@ -30,4 +30,16 @@ public sealed record TestShop(Guid TenantId, string Name, string OwnerEmail, str
         Assert.True((await users.AddToRoleAsync(staff, Roles.Staff)).Succeeded);
         return email;
     }
+
+    /// <summary>Adds a counter device's account to this shop and returns its email (ADR 0013).</summary>
+    public async Task<string> AddCounterDeviceAsync(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var email = $"counter-{Guid.NewGuid():N}@example.test";
+        var device = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true, TenantId = TenantId };
+        Assert.True((await users.CreateAsync(device, DefaultPassword)).Succeeded);
+        Assert.True((await users.AddToRoleAsync(device, Roles.Counter)).Succeeded);
+        return email;
+    }
 }

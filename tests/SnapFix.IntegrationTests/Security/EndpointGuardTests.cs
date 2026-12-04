@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using SnapFix.Api.Modules.Identity.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
 
 namespace SnapFix.IntegrationTests.Security;
@@ -15,6 +17,7 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
     [
         "Login", "Logout", "ApiNotFound", "CreateReply", "SendSimulatorMessage",
         "ResumeAssistant", "CorrectIntake", "ConfirmProposal", "RejectProposal", "CancelAppointment",
+        "StartCounterSession", "RecordCounterIntake", "FindCounterTimes", "RequestCounterAppointment", "CloseCounterSession",
     ];
 
     /// <summary>Endpoints that work without a tenant: sign-in, session and the 404 catch-all.</summary>
@@ -34,6 +37,30 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
     [Fact]
     public void Every_endpoint_is_tenant_scoped_or_a_named_platform_endpoint() =>
         Assert.Empty(EndpointGuard.TenantViolations(ApiEndpoints, PlatformEndpoints, OwnTransactionEndpoints));
+
+    /// <summary>A counter device reaches its own routes only, and they admit nothing but a counter device (ADR 0013).</summary>
+    [Fact]
+    public void Only_the_counter_routes_admit_a_counter_device_and_they_admit_nothing_else()
+    {
+        var violations = new List<string>();
+        foreach (var endpoint in ApiEndpoints)
+        {
+            var isCounterRoute = endpoint.RoutePattern.RawText!.StartsWith("/api/counter", StringComparison.Ordinal);
+            var policies = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy).ToList();
+            if (isCounterRoute != policies.Contains(AuthorizationPolicies.CounterDevice))
+            {
+                violations.Add(endpoint.RoutePattern.RawText);
+            }
+
+            if (isCounterRoute && policies.Any(p => p != AuthorizationPolicies.CounterDevice))
+            {
+                violations.Add($"{endpoint.RoutePattern.RawText} has another policy too");
+            }
+        }
+
+        Assert.Empty(violations);
+        Assert.Contains(ApiEndpoints, e => EndpointGuard.Name(e) == "GetCounterSession");
+    }
 
     [Fact]
     public void The_guard_sees_the_real_endpoints_and_has_no_outdated_exemptions()

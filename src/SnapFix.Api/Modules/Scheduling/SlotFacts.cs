@@ -31,6 +31,37 @@ internal sealed class SlotFacts(AppDbContext db, ShopCalendar calendar) : ISlotF
         return current;
     }
 
+    public async Task<ProposalOutcomeFacts?> ReadProposalOutcomeAsync(Guid proposalId, CancellationToken cancellationToken)
+    {
+        var proposal = await db.Set<AppointmentProposal>().AsNoTracking()
+            .SingleOrDefaultAsync(p => p.Id == proposalId, cancellationToken);
+        if (proposal is null)
+        {
+            return null;
+        }
+
+        var appointment = proposal.Status == ProposalStatus.Confirmed
+            ? await db.Set<Appointment>().AsNoTracking().SingleOrDefaultAsync(a => a.ProposalId == proposalId, cancellationToken)
+            : null;
+        return new ProposalOutcomeFacts(
+            proposal.Status switch
+            {
+                ProposalStatus.PendingStaffReview => ProposalState.Pending,
+                ProposalStatus.Confirmed => ProposalState.Confirmed,
+                ProposalStatus.Rejected => ProposalState.Rejected,
+                ProposalStatus.Superseded => ProposalState.Superseded,
+                _ => throw new InvalidOperationException("The proposal has an unknown status."),
+            },
+            proposal.ServiceId,
+            proposal.Time.ToInterval(),
+            proposal.Terms,
+            appointment is null
+                ? null
+                : new AppointmentFacts(
+                    appointment.ServiceId, appointment.Time.ToInterval(), appointment.Terms,
+                    appointment.Status == AppointmentStatus.Cancelled));
+    }
+
     public async Task<OfferFacts?> ReadPendingRequestAsync(Guid conversationId, CancellationToken cancellationToken)
     {
         var pending = await db.Set<AppointmentProposal>().AsNoTracking().SingleOrDefaultAsync(

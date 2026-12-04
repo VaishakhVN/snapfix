@@ -290,5 +290,8 @@ public sealed class AssistantDataTests(IntegrationFixture fixture)
 
         public Task<OfferFacts?> ReadPendingRequestAsync(Guid conversationId, CancellationToken cancellationToken) =>
             inner.ReadPendingRequestAsync(conversationId, cancellationToken);
+
+        public Task<ProposalOutcomeFacts?> ReadProposalOutcomeAsync(Guid proposalId, CancellationToken cancellationToken) =>
+            inner.ReadProposalOutcomeAsync(proposalId, cancellationToken);
     }
 }

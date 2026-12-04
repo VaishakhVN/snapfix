@@ -29,13 +29,13 @@ public static class AuthEndpoints
             .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
         auth.MapPost("/logout", Logout)
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.SignedIn)
             .WithName("Logout")
             .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
         auth.MapGet("/me", GetSession)
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.SignedIn)
             .WithName("GetSession")
             .ProducesProblem(StatusCodes.Status401Unauthorized);
 
