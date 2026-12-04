@@ -58,6 +58,7 @@ public static class ClosureEndpoints
 
         var closure = ShopClosure.Create(
             tenant.TenantId, request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
+        await WaitForBookingsAsync(db, tenant, cancellationToken);
         db.ShopClosures.Add(closure);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -70,7 +71,7 @@ public static class ClosureEndpoints
 
     /// <summary>Replaces one closure. Owner only. The version must be the one the edit was based on.</summary>
     internal static async Task<Results<Ok<ClosureResponse>, ValidationProblem, ProblemHttpResult>> UpdateClosure(
-        Guid id, UpdateClosureRequest request, AppDbContext db, CancellationToken cancellationToken)
+        Guid id, UpdateClosureRequest request, AppDbContext db, ITenantContext tenant, CancellationToken cancellationToken)
     {
         var errors = ClosureRules.Validate(
             request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
@@ -79,6 +80,8 @@ public static class ClosureEndpoints
         {
             return TypedResults.ValidationProblem(errors);
         }
+
+        await WaitForBookingsAsync(db, tenant, cancellationToken);
 
         // One conditional statement: a competing save makes this wait and then re-check the version.
         var reason = ClosureRules.NormalizeReason(request.Reason);
@@ -101,7 +104,7 @@ public static class ClosureEndpoints
 
     /// <summary>Permanently removes one closure. Owner only. Other closures stay in force.</summary>
     internal static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> DeleteClosure(
-        Guid id, int? version, AppDbContext db, CancellationToken cancellationToken)
+        Guid id, int? version, AppDbContext db, ITenantContext tenant, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
         AddVersionError(errors, version);
@@ -110,12 +113,19 @@ public static class ClosureEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
+        await WaitForBookingsAsync(db, tenant, cancellationToken);
         var deleted = await db.ShopClosures
             .Where(c => c.Id == id && c.Version == version)
             .ExecuteDeleteAsync(cancellationToken);
 
         return deleted == 0 ? await MissingOrStaleAsync(id, db, cancellationToken) : TypedResults.NoContent();
     }
+
+    /// <summary>A booking in progress has read the closures, so a save must come before or after it (ADR 0006).</summary>
+    private static Task<int> WaitForBookingsAsync(
+        AppDbContext db, ITenantContext tenant, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM shop_schedules WHERE tenant_id = {tenant.TenantId} FOR SHARE", cancellationToken);
 
     private static void AddVersionError(Dictionary<string, string[]> errors, int? version)
     {

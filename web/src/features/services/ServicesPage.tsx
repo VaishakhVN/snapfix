@@ -376,7 +376,7 @@ function ServicesEditor({ services, shop }: { services: readonly Service[]; shop
             <p>
               <strong>{describeService(task.service, locale)}</strong>
             </p>
-            <p>This is permanent and cannot be undone.</p>
+            <p>This is permanent and cannot be undone. Appointments and requests keep the details they recorded.</p>
           </div>
           {failed}
           <div className="actions">

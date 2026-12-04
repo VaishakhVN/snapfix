@@ -93,6 +93,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", t
 // Modules
 builder.Services.AddIdentityModule();
 builder.Services.AddConversationsModule();
+builder.Services.AddSchedulingModule();
 builder.Services.Configure<SimulatorOptions>(builder.Configuration.GetSection(SimulatorOptions.SectionName));
 builder.Services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
 builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();

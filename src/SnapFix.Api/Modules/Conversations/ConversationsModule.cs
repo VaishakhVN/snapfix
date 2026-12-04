@@ -1,4 +1,5 @@
 using SnapFix.Api.Infrastructure.Jobs;
+using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Photos;
 
@@ -11,6 +12,7 @@ public static class ConversationsModule
         services.AddScoped<ChannelEndpointDirectory>();
         services.AddScoped<IngestInboundMessage>();
         services.AddScoped<ContactConsent>();
+        services.AddScoped<IConversationLock, ConversationLock>();
         services.AddScoped<SaveReply>();
         services.AddScoped<IOutboundChannel, SimulatedChannel>();
         services.AddJobHandler<DeliverReply>(DeliverReply.Kind);

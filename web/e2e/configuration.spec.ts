@@ -72,7 +72,7 @@ test("an owner configures hours and a service, sees the times, and a closure rem
   await expect(page.getByRole("heading", { level: 3 })).toHaveCount(7);
   await expect(page.getByText("No times available")).toHaveCount(6);
   await expect(page.getByText(/America\/Chicago/)).toBeVisible();
-  await expect(page.getByText("They do not account for bookings.")).toBeVisible();
+  await expect(page.getByText(/services and confirmed appointments/)).toBeVisible();
 
   // Close that Monday from 09:00 to 10:00.
   const date = isoDate((await monday(page).getByRole("heading").textContent()) ?? "");

@@ -91,6 +91,54 @@ public sealed class ProfileUpgradeTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Milestone_3_data_survives_the_booking_migration_unchanged_and_stays_active()
+    {
+        const string milestone3 = "20261203211058_OutboundMessages";
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, milestone3);
+        Guid[] tenants = [await InsertShopAsync(app, "America/Chicago", "USD"), await InsertShopAsync(app, "Europe/London", "GBP")];
+        foreach (var (tenant, currency) in tenants.Zip(["USD", "GBP"]))
+        {
+            await using var connection = await OpenAsync(app, tenant);
+            await using var insert = new NpgsqlCommand(
+                $"""
+                INSERT INTO shop_schedules (tenant_id, version) VALUES ('{tenant}', 1);
+                INSERT INTO opening_periods (tenant_id, weekday, opens_minute, closes_minute) VALUES ('{tenant}', 1, 540, 1020);
+                INSERT INTO services (id, tenant_id, name, duration_minutes, price_min, price_max, price_currency, version) VALUES
+                  ('{Guid.NewGuid()}', '{tenant}', 'Priced', 60, 50, 90, '{currency}', 3),
+                  ('{Guid.NewGuid()}', '{tenant}', 'Unpriced', 30, NULL, NULL, NULL, 1);
+                INSERT INTO customers (id, tenant_id, created_at) VALUES ('{tenant}', '{tenant}', now());
+                INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
+                VALUES ('{tenant}', '{tenant}', '{tenant}', 'Simulated', '+15550100');
+                INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at) VALUES ('{tenant}', '{tenant}', '{tenant}', now());
+                COMMIT;
+                """, connection);
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        const string services = """
+            SELECT string_agg(name || duration_minutes || coalesce(price_min || '-' || price_max || price_currency, 'none') || version, ',' ORDER BY name)
+            FROM services
+            """;
+        var before = new[] { await ScalarAsync(app, tenants[0], services), await ScalarAsync(app, tenants[1], services) };
+
+        await MigrateAsync(migrator, target: null);
+
+        Assert.Equal(before, new[] { await ScalarAsync(app, tenants[0], services), await ScalarAsync(app, tenants[1], services) });
+        foreach (var tenant in tenants)
+        {
+            Assert.Equal("2/0/0/0", await ScalarAsync(app, tenant, """
+                SELECT (SELECT count(*) FROM services WHERE archived_at IS NULL) || '/' || (SELECT count(*) FROM offered_slots)
+                  || '/' || (SELECT count(*) FROM appointment_proposals) || '/' || (SELECT count(*) FROM appointments)
+                """));
+        }
+
+        await MigrateAsync(migrator, milestone3);
+        await MigrateAsync(migrator, target: null);
+        Assert.Equal(before[0], await ScalarAsync(app, tenants[0], services));
+    }
+
+    [Fact]
     public async Task Migrating_gives_every_existing_shop_a_simulated_endpoint_and_can_be_undone()
     {
         const string before = "20261203162022_Jobs";

@@ -1,10 +1,13 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Shops.Contracts;
 
 namespace SnapFix.Api.Modules.Shops;
 
-internal sealed class ShopConfigurationReader(AppDbContext db) : IShopConfigurationReader
+internal sealed class ShopConfigurationReader(AppDbContext db, ITenantContext tenant) : IShopConfigurationReader
 {
     public async Task<ShopConfiguration> ReadAsync(
         Guid serviceId, DateOnly closuresFrom, CancellationToken cancellationToken)
@@ -23,11 +26,37 @@ internal sealed class ShopConfigurationReader(AppDbContext db) : IShopConfigurat
             .Select(c => new ClosurePeriod(c.FirstDate, c.LastDate, c.StartMinute, c.EndMinute))
             .ToListAsync(cancellationToken);
 
-        var serviceMinutes = await db.ShopServices.AsNoTracking()
-            .Where(s => s.Id == serviceId)
-            .Select(s => (int?)s.DurationMinutes)
-            .SingleOrDefaultAsync(cancellationToken);
+        var service = await db.ShopServices.AsNoTracking()
+            .SingleOrDefaultAsync(s => s.Id == serviceId && s.ArchivedAt == null, cancellationToken);
+        var terms = service is null ? null : new ServiceTerms(
+            service.Name,
+            service.DurationMinutes,
+            service is { PriceMin: { } min, PriceMax: { } max, PriceCurrency: { } currency }
+                ? ServiceEstimate.Priced(min, max, currency)
+                : ServiceEstimate.Unpriced);
 
-        return new ShopConfiguration(profile, hasSchedule ? hours : null, closures, serviceMinutes);
+        return new ShopConfiguration(profile, hasSchedule ? hours : null, closures, terms);
+    }
+
+    public async Task<ShopConfiguration> ReadForBookingAsync(
+        Guid serviceId, DateOnly closuresFrom, CancellationToken cancellationToken)
+    {
+        // At Repeatable Read the snapshot would predate the lock, and a booking committed meanwhile would be missed.
+        if (db.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != IsolationLevel.ReadCommitted)
+        {
+            throw new InvalidOperationException("Booking needs a Read Committed transaction.");
+        }
+
+        var tenantId = tenant.TenantId;
+
+        // Excludes other bookings, hours saves (they update this row) and closure saves (they share-lock it).
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM shop_schedules WHERE tenant_id = {tenantId} FOR UPDATE", cancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM shop_profiles WHERE tenant_id = {tenantId} FOR SHARE", cancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM services WHERE tenant_id = {tenantId} AND id = {serviceId} FOR SHARE", cancellationToken);
+
+        return await ReadAsync(serviceId, closuresFrom, cancellationToken);
     }
 }

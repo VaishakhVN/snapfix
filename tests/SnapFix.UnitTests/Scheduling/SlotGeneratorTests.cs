@@ -135,7 +135,7 @@ public sealed class SlotGeneratorTests
         var request = Request(Monday, 30, EveryDay("09:00-17:00")) with
         {
             Now = Instant.FromUtc(2026, 6, 1, 10, 0) + Duration.FromSeconds(secondsAfterTen),
-            Policy = SlotPolicy.Milestone2,
+            Policy = SlotPolicy.Default,
         };
 
         Assert.Equal(firstStart, Starts(request)[0]);
@@ -148,7 +148,7 @@ public sealed class SlotGeneratorTests
         var request = Request("2026-03-08", 30, EveryDay("00:00-06:00"), "America/Chicago") with
         {
             Now = Instant.FromUtc(2026, 3, 8, 7, 0),
-            Policy = SlotPolicy.Milestone2,
+            Policy = SlotPolicy.Default,
         };
 
         Assert.Equal("04:00", Starts(request)[0]);
@@ -162,7 +162,7 @@ public sealed class SlotGeneratorTests
             Now = Instant.FromUtc(2026, 6, 1, 0, 0),
             From = Date("2026-05-01"),
             To = Date("2026-12-31"),
-            Policy = SlotPolicy.Milestone2,
+            Policy = SlotPolicy.Default,
         };
 
         var dates = SlotGenerator.Generate(request).Select(s => s.Start.Date).ToList();
@@ -177,8 +177,8 @@ public sealed class SlotGeneratorTests
     {
         var now = Instant.FromUtc(2026, 12, 3, 2, 42);
 
-        Assert.Equal(Date("2026-12-02"), SlotPolicy.Milestone2.BookableDates(now, Zone("America/Chicago")).First);
-        Assert.Equal(Date("2026-12-03"), SlotPolicy.Milestone2.BookableDates(now, Zone("Europe/London")).First);
+        Assert.Equal(Date("2026-12-02"), SlotPolicy.Default.BookableDates(now, Zone("America/Chicago")).First);
+        Assert.Equal(Date("2026-12-03"), SlotPolicy.Default.BookableDates(now, Zone("Europe/London")).First);
     }
 
     [Fact]
@@ -187,7 +187,7 @@ public sealed class SlotGeneratorTests
         {
             From = Date("2030-01-01"),
             To = Date("2030-01-07"),
-            Policy = SlotPolicy.Milestone2,
+            Policy = SlotPolicy.Default,
         }));
 
     // --- Capacity ---

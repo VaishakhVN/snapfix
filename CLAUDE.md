@@ -38,6 +38,8 @@ Requirements: docs/plan.md.
 - It alone uses `RequireTenantWithOwnTransaction()`; `EndpointGuardTests` names it.
 - Every lock takes the contact before the conversation. A channel is called with no transaction open, only after checking
   the opt-out and, last, `JobLease.IsHeldAsync`. Ask the channel before setting Blocked or Failed.
+- Only `ConfirmProposal` creates an appointment, at Read Committed, under the booking lock (contact, conversation, schedule
+  header, profile, service). Whatever edits hours or closures must lock the header. Services are archived, never deleted.
 - Customer addresses and message text never go into URLs, logs or exceptions.
 - `consent_events` is append-only (database trigger).
 - Do not enable `EnableRetryOnFailure`: it conflicts with the explicit transactions.

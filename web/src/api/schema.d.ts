@@ -148,7 +148,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Returns every service, by name. */
+        /** Returns every service that is not archived, by name. */
         get: operations["GetServices"];
         put?: never;
         /** Adds a service. Owner only. */
@@ -170,7 +170,7 @@ export interface paths {
         /** Replaces one service. Owner only. The version must be the one the edit was based on. */
         put: operations["UpdateService"];
         post?: never;
-        /** Permanently removes one service. Owner only. Nothing references services in Milestone 2. */
+        /** Archives one service and clears its price. Owner only. It cannot be restored; bookings keep what they recorded. */
         delete: operations["DeleteService"];
         options?: never;
         head?: never;
@@ -184,7 +184,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Returns when a service could be performed, from hours, closures and duration. It does not account for bookings. */
+        /** Returns when a service could be performed, from hours, closures, duration and confirmed appointments. Proposals that staff have not confirmed do not count. */
         get: operations["GetAvailability"];
         put?: never;
         post?: never;
@@ -341,7 +341,7 @@ export interface components {
             token: string;
             headerName: string;
         };
-        /** @description Possible starts for one service. They reflect opening hours, closures and the service's duration, and do not account for bookings. Each slot is an alternative, not part of a set to book together. */
+        /** @description Possible starts for one service. They reflect opening hours, closures, the service's duration and confirmed appointments. Each slot is an alternative, not part of a set to book together. */
         AvailabilityResponse: {
             /** Format: uuid */
             serviceId: string;

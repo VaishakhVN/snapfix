@@ -62,7 +62,7 @@ public sealed class SlotGeneratorOracleTests
             To = date.PlusDays(1),
             Capacity = random.Next(1, 4),
             Now = dayStart + Duration.FromMinutes(random.Next(-300, 300)),
-            Policy = SlotPolicy.Milestone2,
+            Policy = SlotPolicy.Default,
             Closures = [.. Enumerable.Range(0, random.Next(0, 4)).Select(_ =>
             {
                 var start = random.Next(0, 1400);

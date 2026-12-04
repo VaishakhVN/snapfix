@@ -196,7 +196,8 @@ One-sided, reversed and negative ranges are rejected. Empty never means zero.
   names are one line of at most 200 characters. The API takes only strict decimal strings;
   locale-aware price entry is the UI's job (Step 6).
 - Supported currencies are a documented, dated list based on ISO 4217.
-- Services are permanently deleted after confirmation. Nothing references them in M2.
+- Services are permanently deleted after confirmation. Nothing references them in M2. *(Since M4 they are archived and
+  their price is cleared: ADR 0006.)*
 
 ### 8. Simultaneous edits and consistent reads
 **Versions.** Integer versions on the profile (including capacity), the weekly schedule, each service
@@ -273,7 +274,8 @@ could combine old periods with a new version and defeat the stale check. This co
 | H | Changing the shop's time zone is allowed. Before saving, the UI warns that weekly hours keep their wall-clock times, closures keep their local dates and times, and availability is recalculated in the new zone |
 
 ## Milestone 4 obligations
-Requirements and decisions that M4 must address before appointments can be confirmed:
+Requirements and decisions that M4 must address before appointments can be confirmed. Answered in
+[ADR 0006](0006-assistant-proposals-and-appointments.md), section 6. Closures stay **Owner-only for M4** (obligation 10):
 
 1. **Revalidate capacity transactionally** when staff confirm, and **prevent double booking** under
    concurrent confirmations (requirement).

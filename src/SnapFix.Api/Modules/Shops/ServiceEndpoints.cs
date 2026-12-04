@@ -41,10 +41,10 @@ public static class ServiceEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
     }
 
-    /// <summary>Returns every service, by name.</summary>
+    /// <summary>Returns every service that is not archived, by name.</summary>
     internal static async Task<Ok<List<ServiceResponse>>> GetServices(AppDbContext db, CancellationToken cancellationToken)
     {
-        var services = await db.ShopServices.AsNoTracking()
+        var services = await Active(db).AsNoTracking()
             .OrderBy(s => s.Name).ThenBy(s => s.Id)
             .ToListAsync(cancellationToken);
         return TypedResults.Ok(services.Select(s => ToResponse(
@@ -96,7 +96,7 @@ public static class ServiceEndpoints
         }
 
         // Missing and stale are reported before a currency conflict.
-        if (!await db.ShopServices.AnyAsync(s => s.Id == id && s.Version == request.Version, cancellationToken))
+        if (!await Active(db).AnyAsync(s => s.Id == id && s.Version == request.Version, cancellationToken))
         {
             return await MissingOrStaleAsync(id, db, cancellationToken);
         }
@@ -112,7 +112,7 @@ public static class ServiceEndpoints
         try
         {
             // One conditional statement: a competing save makes this wait and then re-check the version.
-            updated = await db.ShopServices
+            updated = await Active(db)
                 .Where(s => s.Id == id && s.Version == request.Version)
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(x => x.Name, name)
@@ -133,9 +133,9 @@ public static class ServiceEndpoints
             : TypedResults.Ok(ToResponse(id, request.Version + 1, name, request.DurationMinutes, price));
     }
 
-    /// <summary>Permanently removes one service. Owner only. Nothing references services in Milestone 2.</summary>
+    /// <summary>Archives one service and clears its price. Owner only. It cannot be restored; bookings keep what they recorded.</summary>
     internal static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> DeleteService(
-        Guid id, int? version, AppDbContext db, CancellationToken cancellationToken)
+        Guid id, int? version, AppDbContext db, TimeProvider time, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
         AddVersionError(errors, version);
@@ -144,12 +144,22 @@ public static class ServiceEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        var deleted = await db.ShopServices
+        var now = time.GetUtcNow();
+        var archived = await Active(db)
             .Where(s => s.Id == id && s.Version == version)
-            .ExecuteDeleteAsync(cancellationToken);
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.ArchivedAt, now)
+                    .SetProperty(x => x.PriceMin, (decimal?)null)
+                    .SetProperty(x => x.PriceMax, (decimal?)null)
+                    .SetProperty(x => x.PriceCurrency, (string?)null)
+                    .SetProperty(x => x.Version, x => x.Version + 1),
+                cancellationToken);
 
-        return deleted == 0 ? await MissingOrStaleAsync(id, db, cancellationToken) : TypedResults.NoContent();
+        return archived == 0 ? await MissingOrStaleAsync(id, db, cancellationToken) : TypedResults.NoContent();
     }
+
+    /// <summary>An archived service is treated as missing everywhere but in the bookings that refer to it.</summary>
+    private static IQueryable<ShopService> Active(AppDbContext db) => db.ShopServices.Where(s => s.ArchivedAt == null);
 
     /// <summary>
     /// The currency the owner saw must be the shop's. The write then uses that verified value, and the
@@ -175,7 +185,7 @@ public static class ServiceEndpoints
     /// <summary>Another shop's service looks exactly like one that does not exist.</summary>
     private static async Task<ProblemHttpResult> MissingOrStaleAsync(
         Guid id, AppDbContext db, CancellationToken cancellationToken) =>
-        await db.ShopServices.AnyAsync(s => s.Id == id, cancellationToken)
+        await Active(db).AnyAsync(s => s.Id == id, cancellationToken)
             ? TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "The service was changed since you opened it.",
