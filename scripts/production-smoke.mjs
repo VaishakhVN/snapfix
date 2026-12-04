@@ -12,7 +12,7 @@
 // - over HTTPS, a sign-in made before the API's container is recreated still works after it (persisted keys).
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,13 +33,19 @@ const strongPassword = () => `Smoke-${randomBytes(18).toString("base64url")}`;
 
 // ---- Setup ------------------------------------------------------------------------------------------------------------
 
-const certificate = join(work, "tls.crt");
-const key = join(work, "tls.key");
+// The certificate gets a directory of its own, which is mounted into the API's container. The API runs there as a user that is
+// not this one, so the directory and both files must be readable by others. Nothing else in `work` is mounted.
+const certs = join(work, "certs");
+mkdirSync(certs);
+chmodSync(certs, 0o755);
+const certificate = join(certs, "tls.crt");
+const key = join(certs, "tls.key");
 execFileSync("openssl", [
   "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
   "-keyout", key, "-out", certificate,
   "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
 ], { stdio: "ignore" });
+chmodSync(certificate, 0o644);
 chmodSync(key, 0o644); // throwaway: the API's user in the container must read it
 const trusted = readFileSync(certificate);
 
@@ -54,7 +60,7 @@ writeFileSync(envFile, [
   "STORAGE_PUBLIC_ENDPOINT=https://localhost:10443/smokephotos",
   `SNAPFIX_HTTP_PORT=${httpPort}`,
   `SMOKE_HTTPS_PORT=${httpsPort}`,
-  `SMOKE_CERT_DIR=${work.replaceAll("\\", "/")}`,
+  `SMOKE_CERT_DIR=${certs.replaceAll("\\", "/")}`,
   "",
 ].join("\n"));
 
