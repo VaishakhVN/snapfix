@@ -6,7 +6,8 @@ import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import https from "node:https";
 import { join } from "node:path";
 
-export const strongPassword = () => `Smoke-${randomBytes(18).toString("base64url")}`;
+// Identity requires a digit, which random base64url text lacks about once in sixty: the trailing 7 guarantees one.
+export const strongPassword = () => `Smoke-${randomBytes(18).toString("base64url")}-7`;
 
 /**
  * A throwaway certificate for localhost, in a directory of its own that is mounted into the API's container. The API runs
