@@ -243,7 +243,7 @@ internal sealed class IngestInboundMessage(
         {
             var conversationId = await db.Set<Message>()
                 .Where(m => m.Id == messageId).Select(m => m.ConversationId).SingleAsync(cancellationToken);
-            await listener.OnStoredAsync(conversationId, messageId, cancellationToken);
+            await listener.OnStoredAsync(conversationId, messageId, text, cancellationToken);
         }
     }
 

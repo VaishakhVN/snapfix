@@ -4,20 +4,41 @@ using SnapFix.Api.Infrastructure.Tenancy;
 
 namespace SnapFix.Api.Infrastructure.Jobs;
 
-/// <summary>Claims and runs one job at a time (ADR 0005, section 6).</summary>
+/// <summary>Claims and runs one job at a time, in one lane (ADR 0005, section 6, and ADR 0007).</summary>
 public sealed class JobRunner(
     IServiceScopeFactory scopes, JobHandlerRegistry registry, IOptions<JobOptions> options, ILogger<JobRunner> logger)
 {
     private static readonly TimeSpan ReleaseTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>Runs the next job. False if there was none.</summary>
+    /// <summary>Runs the next job of any lane, trying the delivery lane first. False if there was none.</summary>
     public async Task<bool> RunNextAsync(CancellationToken stoppingToken)
     {
+        foreach (var lane in Enum.GetValues<JobLane>())
+        {
+            if (await RunNextAsync(lane, stoppingToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Runs the next job of one lane, with that lane's lease and timeout. False if there was none.</summary>
+    public async Task<bool> RunNextAsync(JobLane lane, CancellationToken stoppingToken)
+    {
+        var kinds = registry.KindsIn(lane);
+        if (kinds.Count == 0)
+        {
+            return false;
+        }
+
+        var timing = options.Value.For(lane);
         ClaimedJob? job;
         await using (var scope = scopes.CreateAsyncScope())
         {
             job = await scope.ServiceProvider.GetRequiredService<JobStore>()
-                .ClaimAsync(registry.Kinds, options.Value.Lease, stoppingToken);
+                .ClaimAsync(kinds, timing.Lease, stoppingToken);
         }
 
         if (job is null)
@@ -35,9 +56,9 @@ public sealed class JobRunner(
         using var timeout = new CancellationTokenSource();
         try
         {
-            timeout.CancelAfter(options.Value.HandlerTimeout);
+            timeout.CancelAfter(timing.HandlerTimeout);
             using var either = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
-            await using var overdue = WarnWhileOverdue(job);
+            await using var overdue = WarnWhileOverdue(job, lane, timing.HandlerTimeout);
             if (!await ExecuteAsync(job, either.Token))
             {
                 logger.LogWarning("Job {JobId} ({JobKind}) lost its lease; nothing was written", job.Id, job.Kind);
@@ -112,18 +133,18 @@ public sealed class JobRunner(
 
     /// <summary>
     /// A handler that ignores its cancellation cannot be stopped safely: abandoning it would let its effects run
-    /// beside the next attempt's. It blocks this runner, so it must at least be noticed.
+    /// beside the next attempt's. It blocks one loop of its lane (never the other lane), so it must at least be noticed.
     /// </summary>
-    private Timer WarnWhileOverdue(ClaimedJob job)
-    {
-        var timeout = options.Value.HandlerTimeout;
-        return new Timer(
+    private Timer WarnWhileOverdue(ClaimedJob job, JobLane lane, TimeSpan timeout) =>
+        new(
             _ => logger.LogError(
-                "Job {JobId} ({JobKind}) ignores its cancellation and blocks this process's job runner", job.Id, job.Kind),
+                "Job {JobId} ({JobKind}) ignores its cancellation and blocks a loop of this process's {JobLane} lane",
+                job.Id,
+                job.Kind,
+                lane),
             state: null,
             dueTime: timeout * 1.5,
             period: timeout);
-    }
 
     private async Task ReleaseAsync(ClaimedJob job, Func<JobStore, CancellationToken, Task<bool>> release)
     {

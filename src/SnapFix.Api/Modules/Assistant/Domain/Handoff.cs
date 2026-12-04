@@ -17,6 +17,12 @@ public enum HandoffReason
 
     /// <summary>Every attempt failed.</summary>
     Failed,
+
+    /// <summary>
+    /// The hazard check ran out of time, at ingestion and again in the turn's job. It may be a hazard of any kind, so staff
+    /// are called as for one, with the general text (ADR 0007).
+    /// </summary>
+    UncheckedHazard,
 }
 
 /// <summary>What a customer is told when staff take over. It ends the turn: nothing else is sent or written with it.</summary>
@@ -56,4 +62,7 @@ public static class Handoffs
     };
 
     public static Handoff General(HandoffReason reason) => new(reason, GeneralText);
+
+    /// <summary>For a message whose hazard check ran out of time: its kind is unknown, so no hazard's text fits.</summary>
+    public static Handoff Unchecked { get; } = General(HandoffReason.UncheckedHazard);
 }

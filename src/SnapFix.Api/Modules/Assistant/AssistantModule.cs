@@ -33,8 +33,10 @@ public static class AssistantModule
         }
 
         services.AddScoped<TurnTools>();
+        services.AddSingleton<IHazardCheck, HazardCheck>();
+        services.AddScoped<TurnEndings>();
         services.AddScoped<IInboundMessageListener, TurnTrigger>();
-        services.AddJobHandler<TurnRunner>(TurnRunner.Kind);
+        services.AddJobHandler<TurnRunner>(TurnRunner.Kind, JobLane.Assistant);
         services.AddSingleton<IAssistantModel>(new FakeAssistantModel(DemoScript.Next));
         return services;
     }

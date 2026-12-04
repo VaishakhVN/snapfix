@@ -129,8 +129,8 @@ only if it supports an idempotency key or lookup (M8).
 | Parameter | Value |
 |---|---|
 | Poll interval | 1 second |
-| Concurrency | One job at a time per process; several processes are safe |
-| Lease / handler timeout | 60 seconds / 30 seconds |
+| Concurrency | One job at a time per lane loop; several processes are safe. Lanes: [ADR 0007](0007-job-lanes-and-hazards-at-ingestion.md) |
+| Lease / handler timeout | 60 seconds / 30 seconds (delivery lane; the assistant lane has its own, ADR 0007) |
 | Attempts | 5, counted when claimed, so a crash counts |
 | Delays | 10 s, 30 s, 2 min, 10 min |
 
@@ -155,7 +155,7 @@ Agreed on 2026-12-03, when PR 2 was reviewed:
   Errors, timeouts and crashes count. A dead-letter claim returns nothing.
 - **Handlers that ignore cancellation.** Their final writes cannot start after the timeout, and an error is logged while
   one is overdue. The runner does not abandon them: their effects could then run beside the next attempt's.
-  They block every job in their process, which is the only one today. PR 5 must add the unique delivery key, a token
+  They block their loop: since ADR 0007, only one loop of their own lane, never the delivery lane. PR 5 must add the unique delivery key, a token
   check immediately before handing over, and a channel timeout.
 - **Safe timing.** The API refuses to start unless the poll interval is 100 ms to 1 minute, the timeout 100 ms to 5
   minutes, and the lease at least twice the timeout and at most 15 minutes.
