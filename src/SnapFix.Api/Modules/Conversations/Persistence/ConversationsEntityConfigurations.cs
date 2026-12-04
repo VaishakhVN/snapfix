@@ -69,6 +69,7 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
         builder.Property(c => c.HandledBy).HasConversion<string>().HasMaxLength(20).HasDefaultValue(ConversationHandler.Assistant);
         builder.Property(c => c.HandlingReason).HasConversion<string>().HasMaxLength(20);
         builder.Property(c => c.NeedsAttention).HasDefaultValue(false);
+        builder.Property(c => c.HandlingPeriod).HasDefaultValue(0);
         builder.HasKey(c => new { c.TenantId, c.Id });
         builder.Property(c => c.Id).ValueGeneratedNever();
         builder.HasIndex(c => new { c.TenantId, c.ContactId }).IsUnique();

@@ -11,6 +11,12 @@ public enum HandoffReason
 
     /// <summary>The model gave up, or the customer asked for a person.</summary>
     Requested,
+
+    /// <summary>Too many turns or model calls.</summary>
+    Limit,
+
+    /// <summary>Every attempt failed.</summary>
+    Failed,
 }
 
 /// <summary>What a customer is told when staff take over. It ends the turn: nothing else is sent or written with it.</summary>

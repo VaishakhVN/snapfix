@@ -136,6 +136,7 @@ api.MapShopEndpoints();
 api.MapAvailabilityEndpoints();
 api.MapBookingEndpoints();
 api.MapConversationEndpoints();
+api.MapAssistantEndpoints();
 api.MapPhotoEndpoints();
 if (app.Configuration.GetValue<bool>($"{SimulatorOptions.SectionName}:{nameof(SimulatorOptions.Enabled)}"))
 {

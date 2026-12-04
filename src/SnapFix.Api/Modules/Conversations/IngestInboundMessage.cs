@@ -3,6 +3,7 @@ using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Domain;
 using SnapFix.Api.Modules.Conversations.Photos;
 using SnapFix.Api.Modules.Shops.Contracts;
@@ -27,6 +28,7 @@ internal sealed class IngestInboundMessage(
     PhotoProcessor processor,
     BlobStore blobs,
     JobEnqueuer jobs,
+    IEnumerable<IInboundMessageListener> listeners,
     ILogger<IngestInboundMessage> logger)
 {
     public async Task<IngestResult> HandleAsync(InboundMessage message, CancellationToken cancellationToken)
@@ -85,6 +87,7 @@ internal sealed class IngestInboundMessage(
                     return new IngestResult(IngestOutcome.StorageUnavailable);
                 }
 
+                await NotifyAsync(messageId, message.Text, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return new IngestResult(IngestOutcome.Stored, messageId);
             }
@@ -226,6 +229,22 @@ internal sealed class IngestInboundMessage(
 
         await RecordConsentAsync(tenantId, contactId, messageId, message.Text, receivedAt, cancellationToken);
         return messageId;
+    }
+
+    /// <summary>The contact and conversation are still locked.</summary>
+    private async Task NotifyAsync(Guid messageId, string text, CancellationToken cancellationToken)
+    {
+        if (OptOutKeywords.Parse(text) is not null)
+        {
+            return;
+        }
+
+        foreach (var listener in listeners)
+        {
+            var conversationId = await db.Set<Message>()
+                .Where(m => m.Id == messageId).Select(m => m.ConversationId).SingleAsync(cancellationToken);
+            await listener.OnStoredAsync(conversationId, messageId, cancellationToken);
+        }
     }
 
     private async Task<Guid?> LockContactAsync(

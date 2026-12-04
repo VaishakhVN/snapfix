@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -478,10 +479,15 @@ public sealed class BookingTests(IntegrationFixture fixture)
 
     private Task<BookingShop> StartAsync(int capacity = 1) => StartAsync(fixture, capacity);
 
-    internal static async Task<BookingShop> StartAsync(IntegrationFixture fixture, int capacity = 1)
+    internal static async Task<BookingShop> StartAsync(
+        IntegrationFixture fixture, int capacity = 1, Action<IWebHostBuilder>? configure = null)
     {
         var clock = new MovableClock { Now = Monday7Am };
-        var host = fixture.Api.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IClock>(clock)));
+        var host = fixture.Api.WithWebHostBuilder(b =>
+        {
+            b.ConfigureTestServices(s => s.AddSingleton<IClock>(clock));
+            configure?.Invoke(b);
+        });
         var shop = new BookingShop(fixture, host, clock, await TestShop.CreateAsync(fixture.Api.Services, Ct, Berlin));
         await shop.SqlAsync($"""
             UPDATE shop_profiles SET capacity = {capacity};

@@ -60,6 +60,11 @@ internal sealed class ShopConfigurationReader(AppDbContext db, ITenantContext te
             .Where(s => ids.Contains(s.Id) && s.ArchivedAt == null)
             .ToListAsync(cancellationToken)).ToDictionary(s => s.Id, ToTerms);
 
+    public async Task<IReadOnlyDictionary<Guid, ServiceTerms>> ListServicesAsync(CancellationToken cancellationToken) =>
+        (await db.ShopServices.AsNoTracking()
+            .Where(s => s.ArchivedAt == null)
+            .ToListAsync(cancellationToken)).ToDictionary(s => s.Id, ToTerms);
+
     private static ServiceTerms ToTerms(ShopService service) => new(
         service.Name,
         service.DurationMinutes,

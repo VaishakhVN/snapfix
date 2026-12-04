@@ -347,6 +347,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the shop's assistant switch. */
+        get: operations["GetAssistantSettings"];
+        /** Turns the shop's assistant on or off. Owner only. Repeating it changes nothing. */
+        put: operations["UpdateAssistantSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{id}/photos/{photoId}/link": {
         parameters: {
             query?: never;
@@ -475,6 +493,12 @@ export interface components {
             confirmation: string;
             /** @description What changed since: OutsideHours, Closed, OverCapacity, TimeZoneChanged, OffsetChanged, ServiceArchived, ServiceChanged. The appointment stays until staff cancel it. */
             warnings: string[];
+        };
+        AssistantSettingsResponse: {
+            /** @description The shop's switch. Off unless an owner turned it on. */
+            enabled: boolean;
+            /** @description Whether this installation has an assistant at all. */
+            isAvailable: boolean;
         };
         /** @description Possible starts for one service. They reflect opening hours, closures, the service's duration and confirmed appointments. Each slot is an alternative, not part of a set to book together. */
         AvailabilityResponse: {
@@ -910,6 +934,9 @@ export interface components {
             messageId: null | string;
             /** @description Whether the provider ID was used before, so that nothing was stored. */
             isDuplicate: boolean;
+        };
+        UpdateAssistantSettingsRequest: {
+            enabled: boolean;
         };
         /** @description A complete replacement: leaving out the reason removes it. Version is the one the edit was based on; a stale one is refused. */
         UpdateClosureRequest: {
@@ -2405,6 +2432,84 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetAssistantSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSettingsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateAssistantSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAssistantSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

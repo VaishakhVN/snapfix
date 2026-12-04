@@ -4,6 +4,33 @@ using SnapFix.Api.Modules.Assistant.Domain;
 
 namespace SnapFix.Api.Modules.Assistant.Persistence;
 
+internal sealed class AssistantTurnConfiguration : IEntityTypeConfiguration<AssistantTurn>
+{
+    public void Configure(EntityTypeBuilder<AssistantTurn> builder)
+    {
+        builder.ToTable("assistant_turns", table => table.HasCheckConstraint(
+            "ck_assistant_turns_outcome",
+            "(outcome IS NULL AND ended_at IS NULL AND handoff_reason IS NULL) OR "
+            + "(outcome IS NOT NULL AND outcome IN ('Replied', 'HandedOff', 'Discarded') AND ended_at IS NOT NULL "
+            + "AND (outcome = 'HandedOff') = (handoff_reason IS NOT NULL))"));
+        builder.HasKey(t => new { t.TenantId, t.MessageId });
+        builder.Property(t => t.Sequence).UseIdentityAlwaysColumn();
+        builder.Property(t => t.Outcome).HasConversion<string>().HasMaxLength(20);
+        builder.Property(t => t.HandoffReason).HasConversion<string>().HasMaxLength(20);
+        builder.HasIndex(t => new { t.TenantId, t.ConversationId, t.Sequence }).IsUnique();
+    }
+}
+
+internal sealed class AssistantSettingsConfiguration : IEntityTypeConfiguration<AssistantSettings>
+{
+    public void Configure(EntityTypeBuilder<AssistantSettings> builder)
+    {
+        builder.ToTable("assistant_settings");
+        builder.HasKey(s => s.TenantId);
+        builder.Property(s => s.TenantId).ValueGeneratedNever();
+    }
+}
+
 /// <summary>The migration adds the append-only trigger, which EF Core cannot model.</summary>
 internal sealed class IntakeRevisionConfiguration : IEntityTypeConfiguration<IntakeRevision>
 {

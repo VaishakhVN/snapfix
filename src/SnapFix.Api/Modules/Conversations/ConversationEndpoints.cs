@@ -193,8 +193,9 @@ public static class ConversationEndpoints
             return NotFound();
         }
 
-        await db.Set<Conversation>().Where(c => c.Id == id).ExecuteUpdateAsync(
+        await db.Set<Conversation>().Where(c => c.Id == id && c.HandledBy == ConversationHandler.Staff).ExecuteUpdateAsync(
             s => s.SetProperty(c => c.HandledBy, ConversationHandler.Assistant)
+                .SetProperty(c => c.HandlingPeriod, c => c.HandlingPeriod + 1)
                 .SetProperty(c => c.HandlingReason, (HandlingReason?)null)
                 .SetProperty(c => c.NeedsAttention, false),
             cancellationToken);

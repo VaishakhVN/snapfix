@@ -21,6 +21,9 @@ public interface IShopConfigurationReader
     /// <summary>The current terms of those of these services that exist and are not archived.</summary>
     Task<IReadOnlyDictionary<Guid, ServiceTerms>> ReadServicesAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>The terms of every service that is not archived.</summary>
+    Task<IReadOnlyDictionary<Guid, ServiceTerms>> ListServicesAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>A shop's saved configuration, exactly as stored. Null means the part does not exist.</summary>
