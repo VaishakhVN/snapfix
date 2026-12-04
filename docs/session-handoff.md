@@ -24,7 +24,7 @@ Design: [ADR 0013](adr/0013-counter-channel.md).
 | M6 PR | Content | Status |
 |---|---|---|
 | 1 | Counter backend, [#69](https://github.com/VaishakhVN/snapfix/pull/69) | **Merged** as `187c301`. All three checks passed on the PR head and on `main` |
-| 2 | Counter tablet UI and the two-customer E2E story, branch `m6-pr2-counter-tablet` | **Open for review** (see below). Do not merge without the owner |
+| 2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70), branch `m6-pr2-counter-tablet` | **Open for review** (see below). Do not merge without the owner |
 | Part B | What a real shop needs: production and device account setup, a tested restore, the items in plan section 7 | Not started |
 
 ### PR 2: what it adds
