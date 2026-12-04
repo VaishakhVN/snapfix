@@ -293,11 +293,13 @@ public sealed partial class CounterTests(IntegrationFixture fixture)
             reviewed.Services.GetRequiredService<EndpointDataSource>().Endpoints,
             e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == "StartCounterSession");
 
-        WebApplicationFactory<Program> Production(bool reviewed) =>
-            new SnapFixApiFactory(
-                fixture.AppConnectionString(),
-                new Dictionary<string, string> { ["Counter:HazardWordingReviewed"] = reviewed ? "true" : "false" })
-            .WithWebHostBuilder(b => b.UseEnvironment("Production"));
+        WebApplicationFactory<Program> Production(bool reviewed)
+        {
+            var settings = IntegrationFixture.ProductionSettings(Path.Combine(Path.GetTempPath(), $"snapfix-keys-{Guid.NewGuid():N}"));
+            settings["Counter:HazardWordingReviewed"] = reviewed ? "true" : "false";
+            return new SnapFixApiFactory(fixture.AppConnectionString(), settings)
+                .WithWebHostBuilder(b => b.UseEnvironment("Production"));
+        }
     }
 
     // --- One session per device, and only the device's own ---

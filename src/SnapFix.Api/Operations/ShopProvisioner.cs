@@ -5,14 +5,15 @@ using SnapFix.Api.Modules.Conversations.Domain;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Shops.Domain;
 
-namespace SnapFix.Api.Development;
+namespace SnapFix.Api.Operations;
 
 public sealed record ShopDefinition(string Name, string OwnerEmail, string TimeZone, string Currency, string Locale);
 
 /// <summary>
-/// Creates a shop (tenant + profile) and its owner account in one transaction. Used by the
-/// development seeder and by tests. Self-service onboarding (W9) will replace it with a proper
-/// module once it exists; it lives here because it spans the Shops, Identity and Conversations modules.
+/// Creates a shop (tenant + profile) and its owner account in one transaction: a failure leaves neither. Used by the
+/// production account setup (<see cref="AdminCommands"/>), the development seeder and tests. Self-service onboarding (W9)
+/// will replace it with a proper module once it exists; it lives here because it spans the Shops, Identity and
+/// Conversations modules.
 /// </summary>
 public static class ShopProvisioner
 {

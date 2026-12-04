@@ -1,0 +1,14 @@
+# For the production smoke test only (scripts/production-smoke.mjs), on top of docker-compose.prod.yml.
+# Adds an HTTPS endpoint with a throwaway certificate that the test makes and trusts. HTTPS on the shop's network is a later
+# M6 Part B PR; this only lets the test use the Secure sign-in cookie the way a browser would.
+services:
+  api:
+    environment:
+      Kestrel__Endpoints__Http__Url: http://+:8080
+      Kestrel__Endpoints__Https__Url: https://+:8443
+      Kestrel__Endpoints__Https__Certificate__Path: /certs/tls.crt
+      Kestrel__Endpoints__Https__Certificate__KeyPath: /certs/tls.key
+    volumes:
+      - ${SMOKE_CERT_DIR:?set by the smoke test}:/certs:ro
+    ports:
+      - "127.0.0.1:${SMOKE_HTTPS_PORT:?set by the smoke test}:8443"

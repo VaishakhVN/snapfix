@@ -32,6 +32,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS app
 WORKDIR /app
 COPY --from=build /out/app ./
 COPY --from=web /web/dist ./wwwroot
+# Data Protection keys (sign-ins), on a volume in production. A new volume takes this directory's owner.
+RUN mkdir -p /var/lib/snapfix/keys && chown "$APP_UID" /var/lib/snapfix/keys
 USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "SnapFix.Api.dll"]

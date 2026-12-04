@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Operations;
 
 namespace SnapFix.Api.Development;
 
