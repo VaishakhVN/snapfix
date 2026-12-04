@@ -77,7 +77,8 @@ The photo files are read from the stopped store's volume straight into the encry
   - a damaged or truncated file (age authenticates every chunk and the end);
   - unknown entry types or unsafe names;
   - another format;
-  - a database version this software does not know (a backup from a newer SnapFix);
+  - a database version this software does not know (a backup from a newer SnapFix), or none recorded. A backup records the
+    newest applied migration from `__ef_migrations_history`, and refuses to start if that is not a version it knows;
   - a newer PostgreSQL major version;
   - another photo store;
   - another storage account name.
@@ -86,7 +87,7 @@ The photo files are read from the stopped store's volume straight into the encry
   2. runs `apply`. Apply refuses unless the file's hash equals the one verify checked and the target is empty. It decrypts
      again, writes the photos, and restores the dump with `pg_restore --single-transaction --exit-on-error`;
   3. compares the result with the manifest: the app role neither superuser nor `BYPASSRLS`, the same forced-RLS tables, the
-     same triggers;
+     same triggers, the same database version;
   4. runs the migrator, which upgrades a backup from an older version;
   5. starts the project.
 
@@ -125,9 +126,17 @@ the real host scripts: bash and PowerShell 7 on Linux. Locally on Windows it dri
 - after a killed or failed backup: the database open, SnapFix running, earlier backups unchanged;
 - a killed write leaves only its partial file, which the next backup removes;
 - that a backup holds only ciphertext;
-- every restore refusal, each leaving nothing behind: wrong key, corruption, truncation, a newer version, another format,
-  another storage account, a tampered photo, an existing project;
+- Ctrl+C during a backup and during a restore, through every shell. On Linux it is SIGINT to the script's process group.
+  On Windows it is a real console Ctrl+C event (`scripts/lib/WindowsCtrlC.cs`), which reaches the script and its
+  docker.exe children. An interrupted backup exits 1, deletes nothing and leaves SnapFix running. An interrupted restore
+  exits 1 and removes what it created, and the running installation is unchanged;
+- every restore refusal, each leaving nothing behind: wrong key, corruption, truncation, a newer version, no recorded
+  version, another format, another storage account, a tampered photo, an existing project;
 - a failed or interrupted restore removing what it created;
+- a backup from the **previous database version**. An installation is migrated to the second-newest migration only and
+  given a shop, staff, services and a photo. It is backed up, then restored by this version, whose migrator brings it to
+  the newest migration. Checked afterwards: every row as before; roles, grants, RLS, policies, triggers and functions as in
+  an installation made by this version; sign-in with the original passwords; the photo byte for byte;
 - a full restore: an equal fingerprint of every table's rows, ownership, grants, default privileges, RLS, policies,
   triggers, functions, roles and sequences; the photos byte for byte; sign-in with the original passwords; old cookies
   refused; RLS holding for the app role; the append-only triggers refusing;
@@ -136,8 +145,9 @@ the real host scripts: bash and PowerShell 7 on Linux. Locally on Windows it dri
 ## Consequences
 - Backups need a few minutes of downtime, scheduled at closing time.
 - These stay open:
-  - restoring a backup from an **older** version runs the migrator. This is not exercised until there is an older release to
-    restore;
+  - restoring a backup made by an older **release**. The test covers an older database version, backed up by this
+    version's tool. This PR introduces the backup format, so no older release can make a backup. Every later release keeps
+    the previous-version check, and a change of format needs a new ADR;
   - encryption at rest of the running Data Protection keys;
   - the production photo store;
   - the restore drill on the shop's computer (README), which the owner runs and records;

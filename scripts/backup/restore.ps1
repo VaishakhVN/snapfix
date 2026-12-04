@@ -14,6 +14,10 @@ param(
     [int] $HttpPort = 0
 )
 $ErrorActionPreference = 'Continue'
+# Whether this script is the process's own (powershell -File), not run from someone's open PowerShell window. See the end.
+$ownProcess = @([Environment]::GetCommandLineArgs() | Where-Object {
+        $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) -and (Resolve-Path -LiteralPath $_).ProviderPath -eq $PSCommandPath
+    }).Count -gt 0
 
 function Write-Step([string] $message) {
     [Console]::Error.WriteLine(('[{0}] {1}' -f [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'), $message))
@@ -63,7 +67,7 @@ $verified = ($LASTEXITCODE -eq 0)
 $sha = $null
 foreach ($line in @($result)) { if ("$line" -match '^sha256=([0-9a-f]{64})$') { $sha = $Matches[1] } }
 if (-not $verified -or -not $sha) {
-    Invoke-Compose down --remove-orphans 2>$null | Out-Null
+    $null = Invoke-Compose down --remove-orphans
     Write-Step 'Restore refused. Nothing was created.'
     exit 1
 }
@@ -92,11 +96,16 @@ finally {
         }
         else {
             Write-Step "Restore FAILED. Removing the new project $Project, which held nothing else"
-            Invoke-Compose --profile tools down -v --remove-orphans 2>$null | Out-Null
+            # An assignment, not a pipeline: after Ctrl+C a pipeline here would end this block before its exit.
+            $null = Invoke-Compose --profile tools down -v --remove-orphans
         }
     }
+    else {
+        Write-Step "Restored into $Project. To use it, set SNAPFIX_PROJECT=$Project in $envFile, stop the old installation, and start this one (README `"Backups`"). Everyone signs in again."
+    }
+    # Here, not after the block: on Ctrl+C PowerShell runs this block and then stops, with exit code 0 unless it exits here.
+    # Windows PowerShell 5.1 still ends a script with parameters with 0 after Ctrl+C (tested), so the process's exit code
+    # is also set directly. Only when the process is this script's own: in an open window it would close the window.
+    if ($ownProcess) { $host.SetShouldExit($status) }
+    exit $status
 }
-if ($status -eq 0) {
-    Write-Step "Restored into $Project. To use it, set SNAPFIX_PROJECT=$Project in $envFile, stop the old installation, and start this one (README `"Backups`"). Everyone signs in again."
-}
-exit $status

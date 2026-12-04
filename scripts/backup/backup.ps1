@@ -55,5 +55,6 @@ finally {
     }
     elseif ($status -eq 0) { Write-Step 'Backup complete. SnapFix is running.' }
     else { Write-Step 'Backup FAILED. Earlier backups are untouched. SnapFix is running.' }
+    # Here, not after the block: on Ctrl+C PowerShell runs this block and then stops, with exit code 0 unless it exits here.
+    exit $status
 }
-exit $status

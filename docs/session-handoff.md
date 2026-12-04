@@ -11,7 +11,7 @@ history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) ย
   bare `docker compose down -v`. For E2E use `COMPOSE_PROJECT_NAME=snapfix-e2e`.
 - **Preserve the parked local commit `7d18b60` on `m5-pr7-live-smoke`.** It was never pushed. Do not merge it.
 - Focused PRs. Merge only with the owner's approval and every check green on the final head, then verify `main`. The
-  `main` ruleset requires four checks (see [`github-settings.md`](github-settings.md)).
+  `main` ruleset requires five checks, Backup and restore included (see [`github-settings.md`](github-settings.md)).
   Dependabot PRs stay separate.
 
 ## M5: real AI provider: offline work complete, live acceptance deferred (open)
@@ -66,8 +66,9 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 - HTTPS on the shop's network for staff devices and the tablet. Until then, production listens on `127.0.0.1` only.
 - **Backups and a tested restore**: built in B2 (open, ADR 0015). What remains after it:
   - the **restore drill on the shop's computer**, which the owner runs and records (README "Backups");
-  - restoring a backup from an **older** version: the migrator upgrades it, but this is not exercised until there is an older
-    release;
+  - restoring a backup made by an older **release**. The test restores a backup from the previous database version (one
+    migration back) and checks that the migrator upgrades it and keeps every row. B2 introduces the backup format, so no
+    earlier release can make a backup;
   - an off-site copy (rotating disks) is the shop's routine; `.env.production` is kept apart from the backups by hand.
 - The photo store on the shop's computer: Azurite is an emulator. Photo links need HTTPS. Backups record the store's image
   and refuse another (ADR 0015); they do not make Azurite the permanent store.
@@ -86,11 +87,32 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
    - Dependabot alerts and security updates, secret scanning with push protection, private vulnerability reporting, CodeQL
      default setup;
    - fork workflows need approval; Actions have a read-only token.
-2. **The owner reviews Part B PR 2** (backups and a tested restore). Merge only with approval and every check green on the
-   final head, including the new **Backup and restore** check. Once it has been stable and green on `main`, add it to the
-   ruleset's required checks (`github-settings.md` ยง2) with the owner's approval.
+2. **Part B PR 2** (backups and a tested restore, #74). The owner approved the merge once the remaining verification gaps
+   were closed and every check passed on the final head. **Backup and restore** is the ruleset's fifth required check
+   (owner's approval, 2026-12-04). The review rounds found and fixed:
+   - Linux: the tool now runs under `tini` (a minimal init that forwards signals), so Ctrl+C ends it;
+   - backups recorded an empty database version, because the tool read EF Core's default history table, not
+     `__ef_migrations_history`. The newer-version refusal was therefore off for real backups. A backup now refuses to start
+     without a known version, and a restore refuses a backup without one;
+   - Windows PowerShell 5.1 ended an interrupted restore with exit code 0;
+   - test passwords sometimes lacked a digit.
 
 ## Minor development issues
+- **Intermittent backend failure: a DDL statement waits on a lock (to investigate separately).** On PR #74, CI run
+  47439293507 (head `de94131`), the integration test
+  `ConfirmationTests.If_the_message_cannot_be_saved_nothing_is_booked` failed once with `Npgsql.NpgsqlException: Exception
+  while reading from stream` (inner `TimeoutException`) after 30 s. A rerun of the same head passed. The PR changes no .NET
+  code, and the test had not failed in the earlier CI history searched (the last 15 failed runs).
+  - **What the test does.** As the migrator it runs `CREATE FUNCTION` and `CREATE TRIGGER ... ON messages` in
+    `AsMigratorAsync` (`ConfirmationTests.cs:205`, the statement at `:512`). Its `finally` drops them again.
+  - **Likely cause, unconfirmed.** `CREATE TRIGGER` takes a SHARE ROW EXCLUSIVE lock on `messages`. The integration tests
+    share one database and run in parallel, so any open transaction that has touched `messages` (another test, or a job
+    runner holding a transaction) makes it wait. The wait outlasts Npgsql's 30-second command timeout. If the timeout hit
+    the `finally`'s `DROP`, a trigger could be left behind for that tenant. It is scoped to one tenant, so other tests stay
+    unaffected.
+  - **Investigate, without weakening the test or simply raising the timeout.** Log `pg_locks` and `pg_stat_activity` when
+    it times out. Look for a transaction held open longer than it should be. Consider a fault-injection point that needs
+    no DDL on a shared table during the run, for example a per-test table or a seam in the code.
 - **`KEEP_SMOKE_STACK=1` loses the smoke certificate.** With it, `scripts/production-smoke.mjs` keeps the stack running but
   still deletes its working directory, which holds the bind-mounted throwaway certificate. A kept stack then cannot restart
   its API with HTTPS. Only local debugging uses the option; CI never sets it. Fix: keep the working directory too when the

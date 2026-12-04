@@ -26,6 +26,8 @@ readonly DEST=/backups
 readonly PHOTOS=/photos
 readonly MARKER=.snapfix-backup-destination
 readonly MIGRATIONS=/usr/local/share/snapfix/migrations.txt
+# AppDbContext renames EF Core's history table (MigrationsHistoryTable).
+readonly HISTORY=__ef_migrations_history
 readonly ENTRY=/usr/local/lib/snapfix/entry.sh
 readonly NAME_RE='^snapfix-[0-9]{8}T[0-9]{6}Z\.age$'
 # Written by Azurite in its --location directory. The photo section of a backup is specific to the photo store (ADR 0015).
@@ -119,6 +121,10 @@ unlock() {
   sql "ALTER DATABASE $DB CONNECTION LIMIT -1" postgres
 }
 
+latest_migration() {
+  sql "SELECT coalesce(max(migration_id), '') FROM $HISTORY"
+}
+
 rls_tables() {
   sql "SELECT coalesce(string_agg(relname, ',' ORDER BY relname), '') FROM pg_class
        WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relrowsecurity AND relforcerowsecurity"
@@ -149,15 +155,23 @@ create() {
   say "Dumping the database"
   pg_dump -Fc -d "$DB" -f "$WORK/database.dump"
   pg_restore --list "$WORK/database.dump" >/dev/null
+  # Each value is read before the manifest is written: a failure inside the here-document below would go unnoticed.
+  local latest major rls triggers
+  latest=$(latest_migration)
+  [[ -n "$latest" ]] && grep -qxF -- "$latest" "$MIGRATIONS" ||
+    fail "The database's version ('$latest') is not one this version of SnapFix knows. Nothing was backed up."
+  major=$(($(sql 'SHOW server_version_num') / 10000))
+  rls=$(rls_tables)
+  triggers=$(trigger_count)
   cat >"$WORK/manifest.txt" <<EOF
 format=$FORMAT
 created=$stamp
-latest_migration=$(sql 'SELECT coalesce(max("MigrationId"), '"''"') FROM "__EFMigrationsHistory"')
-postgres_major=$(($(sql 'SHOW server_version_num') / 10000))
+latest_migration=$latest
+postgres_major=$major
 photo_store=${SNAPFIX_PHOTO_STORE:?}
 storage_account=${STORAGE_ACCOUNT_NAME:?}
-rls_tables=$(rls_tables)
-triggers=$(trigger_count)
+rls_tables=$rls
+triggers=$triggers
 EOF
   (cd "$WORK" && sha256sum database.dump) >"$WORK/checksums.sha256"
   (cd / && find photos -type f -print0 | sort -z | xargs -0 -r sha256sum) >>"$WORK/checksums.sha256"
@@ -259,7 +273,8 @@ read_backup() {
   format=$(manifest format)
   [[ "$format" == "$FORMAT" ]] || fail "Backup format '$format' is not supported by this version of SnapFix."
   latest=$(manifest latest_migration)
-  [[ -z "$latest" ]] || grep -qxF -- "$latest" "$MIGRATIONS" ||
+  [[ -n "$latest" ]] || fail "The backup does not record its database version."
+  grep -qxF -- "$latest" "$MIGRATIONS" ||
     fail "The backup was made by a newer SnapFix (database version $latest). Restore it with that version or a later one."
   backup_major=$(manifest postgres_major)
   tool_major=$(pg_restore --version | grep -oE '[0-9]+' | head -n1)
@@ -299,6 +314,7 @@ apply() {
     fail "The app role may bypass row-level security."
   [[ "$(rls_tables)" == "$(manifest rls_tables)" ]] || fail "Row-level security differs from the backup's."
   [[ "$(trigger_count)" == "$(manifest triggers)" ]] || fail "The database's triggers differ from the backup's."
+  [[ "$(latest_migration)" == "$(manifest latest_migration)" ]] || fail "The database's version differs from the backup's."
   say "Restored the backup made $(manifest created)."
 }
 

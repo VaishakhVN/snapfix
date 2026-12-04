@@ -14,12 +14,16 @@
 // - a backup holds only ciphertext;
 // - a restore is refused, with nothing created and the running installation untouched, for a wrong key, a corrupted, truncated
 //   or tampered backup, a backup from a newer version or another format or storage account, and an existing project;
-// - a restore that fails or is interrupted after it began removes what it created;
+// - a backup interrupted with Ctrl+C, through every shell (Windows PowerShell 5.1 on Windows), deletes nothing and leaves
+//   SnapFix running;
+// - a restore that fails or is interrupted with Ctrl+C after it began removes what it created, and the running installation
+//   is untouched;
+// - a backup from the previous database version is restored, brought up to date by the migrator, and keeps its data;
 // - a restore into a fresh project brings back the same data, roles, grants, row-level security, append-only triggers and
 //   photos; staff sign in with their passwords, and sign-ins from before the restore do not carry over.
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -28,8 +32,13 @@ import { Browser, checks, expect, makeCertificate, run, strongPassword } from ".
 
 const LIVE = "snapfix-backup-test";
 const restored = (n) => `${LIVE}-restored-${n}`;
-const PROJECTS = [LIVE, restored(1), restored(2), restored(3), restored(4), restored(5)];
+const OLDER = `${LIVE}-older`;
+const PROJECTS = [LIVE, OLDER, restored(1), restored(2), restored(3), restored(4), restored(5), restored(6)];
 const TOOL_IMAGE = "snapfix/backup:local";
+// This version's database versions (EF Core migrations, newest last).
+const migrations = readdirSync(fileURLToPath(new URL("../src/SnapFix.Api/Infrastructure/Persistence/Migrations", import.meta.url)))
+  .map((file) => /^(\d{14}_[A-Za-z0-9]+)\.cs$/.exec(file)?.[1]).filter(Boolean).sort();
+const [previous, latest] = migrations.slice(-2);
 const NAME_RE = /^snapfix-\d{8}T\d{6}Z\.age$/;
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -51,7 +60,8 @@ const { dir: certs, ca } = makeCertificate(work);
 const backups = join(work, "backups");
 const elsewhere = join(work, "not-a-destination");
 const bad = join(work, "bad");
-for (const dir of [backups, elsewhere, bad, join(work, "key-a"), join(work, "key-b"), join(work, "key-c")]) mkdirSync(dir);
+const olderBackups = join(work, "older-backups");
+for (const dir of [backups, elsewhere, bad, olderBackups, join(work, "key-a"), join(work, "key-b"), join(work, "key-c")]) mkdirSync(dir);
 const identity = (name) => join(work, `key-${name}`, "snapfix-backup-identity.txt");
 const envFile = join(work, "test.env");
 const writeEnv = (recipients) => writeFileSync(envFile, [
@@ -122,15 +132,43 @@ function runScript(shell, script, { options, env } = {}) {
   return run(command, args, { cwd: root, env: composeEnv({ SNAPFIX_ENV_FILE: envFile, ...env }) });
 }
 
-/** Starts a host script in the background, in its own process group, so that it can be interrupted like Ctrl+C. */
+/** On Windows, the helper that presses Ctrl+C in a console of the script's own (scripts/lib/WindowsCtrlC.cs). */
+let ctrlCHelper = "";
+function windowsCtrlC() {
+  if (!ctrlCHelper) {
+    const exe = join(work, "ctrlc.exe");
+    const result = run("powershell", ["-NoProfile", "-Command", `Add-Type -TypeDefinition (Get-Content -Raw '${
+      join(root, "scripts", "lib", "WindowsCtrlC.cs")}') -OutputAssembly '${exe}' -OutputType ConsoleApplication`]);
+    if (result.status !== 0) throw new Error(`Compiling the Ctrl+C helper failed: ${result.stderr}`);
+    ctrlCHelper = exe;
+  }
+  return ctrlCHelper;
+}
+
+/**
+ * Starts a host script in the background so that it can be interrupted as Ctrl+C at a keyboard would: on Linux and macOS,
+ * SIGINT to its process group; on Windows, a Ctrl+C event in a console of its own.
+ */
 function startScript(shell, script, { options, env } = {}) {
   const { command, args } = scriptCall(shell, script, options);
-  const child = spawn(command, args, { cwd: root, env: scriptEnv(env), detached: !windows, stdio: ["ignore", "pipe", "pipe"] });
+  if (windows) {
+    const id = randomBytes(6).toString("hex");
+    const trigger = join(work, `ctrlc-${id}.go`);
+    const result = join(work, `ctrlc-${id}.txt`);
+    const child = spawn(windowsCtrlC(), [trigger, result, command, ...args],
+      { cwd: root, env: scriptEnv(env), detached: true, windowsHide: true, stdio: "ignore" });
+    const done = new Promise((resolve) => child.on("close", () => {
+      const output = existsSync(result) ? readFileSync(result, "utf8") : "";
+      resolve({ status: Number(/^exit=(-?\d+)/.exec(output)?.[1] ?? NaN), output });
+    }));
+    return { done, interrupt: () => writeFileSync(trigger, "") };
+  }
+  const child = spawn(command, args, { cwd: root, env: scriptEnv(env), detached: true, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (chunk) => (output += chunk));
   child.stderr.on("data", (chunk) => (output += chunk));
   const done = new Promise((resolve) => child.on("close", (status) => resolve({ status, output })));
-  return { child, done };
+  return { done, interrupt: () => process.kill(-child.pid, "SIGINT") };
 }
 
 const restoreOptions = (backup, key, project, port) => ({ backup, identity: key, project, "http-port": port });
@@ -182,6 +220,7 @@ SELECT proname, md5(prosrc) FROM pg_proc WHERE pronamespace = 'public'::regnames
 SELECT datconnlimit FROM pg_database WHERE datname = 'snapfix';
 `;
 const fingerprint = (project) => sql(project, FINGERPRINT);
+const latestMigration = (project) => sql(project, "SELECT max(migration_id) FROM __ef_migrations_history");
 
 // ---- Photos, through the photo store's own API -------------------------------------------------------------------------
 
@@ -246,7 +285,8 @@ const completeBackups = (files) => files.filter((f) => NAME_RE.test(f) && files.
 const report = checks();
 // BACKUP_TEST_ONLY=<regex> runs only the matching checks (for mutation runs). Setup always runs.
 const only = process.env.BACKUP_TEST_ONLY ? new RegExp(process.env.BACKUP_TEST_ONLY) : null;
-const check = (name, body) => (only && !only.test(name) ? Promise.resolve() : report.check(name, body));
+const wanted = (name) => !only || only.test(name);
+const check = (name, body) => (wanted(name) ? report.check(name, body) : Promise.resolve());
 
 async function main() {
   for (const project of PROJECTS) compose(project, ["--profile", "tools", "down", "-v", "--remove-orphans"]);
@@ -275,20 +315,25 @@ async function main() {
   // A shop: owner, staff, two services and two photos.
   const owner = { email: "owner@backup.test", password: strongPassword() };
   const staff = { email: "staff@backup.test", password: strongPassword() };
-  const admin = (args, password) =>
-    compose(LIVE, ["run", "--rm", "--no-deps", "-T", "api", "admin", ...args], { input: `${password}\n` });
-  const created = admin(["create-shop", "--name", "Backup Repair", "--time-zone", "Europe/London", "--currency", "GBP",
-    "--locale", "en-GB", "--owner-email", owner.email], owner.password);
-  const shopId = /Created shop ([0-9a-f-]{36})/.exec(created.stdout)?.[1];
-  expect(shopId, `create-shop failed: ${created.stderr}`);
-  expect(admin(["add-staff", "--shop", shopId, "--email", staff.email], staff.password).status === 0, "add-staff failed.");
-  const liveBrowser = new Browser({ port: ports.live.https, ca });
-  expect((await liveBrowser.signIn(owner.email, owner.password)) === 200, "The owner could not sign in.");
-  for (const [name, minutes] of [["Screen replacement", 60], ["Battery replacement", 45]]) {
-    const response = await liveBrowser.write("POST", "/api/shop/services",
-      { name, durationMinutes: minutes, priceMin: "49.90", priceMax: "89.90", currency: "GBP" });
-    expect(response.status === 201, `Creating a service returned ${response.status}.`);
+  const admin = (project, args, password, env) =>
+    compose(project, ["run", "--rm", "--no-deps", "-T", "api", "admin", ...args], { input: `${password}\n`, env });
+  /** A shop with an owner, a member of staff and two services; returns the shop's ID and the owner's browser. */
+  async function makeShop(project, httpsPort, owner, staff, env) {
+    const created = admin(project, ["create-shop", "--name", "Backup Repair", "--time-zone", "Europe/London", "--currency", "GBP",
+      "--locale", "en-GB", "--owner-email", owner.email], owner.password, env);
+    const id = /Created shop ([0-9a-f-]{36})/.exec(created.stdout)?.[1];
+    expect(id, `create-shop failed: ${created.stderr}`);
+    expect(admin(project, ["add-staff", "--shop", id, "--email", staff.email], staff.password, env).status === 0, "add-staff failed.");
+    const browser = new Browser({ port: httpsPort, ca });
+    expect((await browser.signIn(owner.email, owner.password)) === 200, "The owner could not sign in.");
+    for (const [name, minutes] of [["Screen replacement", 60], ["Battery replacement", 45]]) {
+      const response = await browser.write("POST", "/api/shop/services",
+        { name, durationMinutes: minutes, priceMin: "49.90", priceMax: "89.90", currency: "GBP" });
+      expect(response.status === 201, `Creating a service returned ${response.status}.`);
+    }
+    return { id, browser };
   }
+  const { id: shopId, browser: liveBrowser } = await makeShop(LIVE, ports.live.https, owner, staff);
   const photos = {
     [`photos/${shopId}/backup-test/large.jpg`]: randomBytes(1_500_000),
     [`photos/${shopId}/backup-test/small.jpg`]: randomBytes(2_000),
@@ -381,6 +426,19 @@ async function main() {
     expect(JSON.stringify(listing()) === JSON.stringify(seededListing), "A failed backup changed the destination.");
   });
 
+  for (const shell of shells) {
+    await check(`a backup through ${shell.name} interrupted with Ctrl+C deletes nothing, and SnapFix runs again`, async () => {
+      const script = startScript(shell, "backup", { env: { SNAPFIX_TEST_FAULT: "after-lock:hang" } });
+      await until(() => toolContainers(LIVE, "backup").length > 0 && connectionLimit() === "0", "the backup to close the database");
+      script.interrupt();
+      const result = await script.done;
+      expect(result.status === 1, `An interrupted backup exited with ${result.status}:\n${result.output.slice(-1500)}`);
+      await until(() => toolContainers(LIVE, "backup").length === 0, "the interrupted backup's container to end", 60_000);
+      await afterwardsRunning();
+      expect(JSON.stringify(listing()) === JSON.stringify(seededListing), "An interrupted backup changed the destination.");
+    });
+  }
+
   await check("a backup killed while writing leaves only its partial file, which the next backup removes", async () => {
     const result = await killBackupAt(shells[0], "after-write");
     expect(result.status === 1, `Exit ${result.status}.`);
@@ -418,6 +476,20 @@ async function main() {
   expect(newest, "No backup was made; the restore checks cannot run.");
   const good = join(backups, newest);
 
+  const refusals = [
+    ["a wrong key", good, identity("c"), /made for another key/],
+    ["a corrupted backup", join(bad, "corrupted.age"), identity("a"), /damaged or incomplete/],
+    ["a truncated backup", join(bad, "truncated.age"), identity("a"), /damaged or incomplete/],
+    ["a backup from a newer version", join(bad, "newer.age"), identity("a"), /made by a newer SnapFix/],
+    ["a backup that records no database version", join(bad, "unversioned.age"), identity("a"), /does not record its database version/],
+    ["another backup format", join(bad, "format2.age"), identity("a"), /format '2' is not supported/],
+    ["another storage account", join(bad, "account.age"), identity("a"), /storage account name differs/],
+    ["a tampered photo", join(bad, "tampered.age"), identity("a"), /do not match its checksums/],
+  ];
+  const refusalName = (label) => `a restore refuses ${label}, and creates nothing`;
+  // Made only when a refusal check runs, so that a mutation run of the other checks does not stop here.
+  if (refusals.some(([label]) => wanted(refusalName(label)))) makeDamagedCopies();
+  function makeDamagedCopies() {
   // Damaged and altered copies of the newest backup, made in the backup image (root owns the backups).
   const alter = (name, edit) => tool(`set -e; t=$(mktemp -d); age -d -i /w/key-a/snapfix-backup-identity.txt /w/backups/${newest} | tar -xf - -C "$t";
     cd "$t"; ${edit}; tar -cf - manifest.txt checksums.sha256 database.dump photos | age -r ${a} > /w/bad/${name}`);
@@ -426,22 +498,15 @@ async function main() {
     printf "\\\\$(printf %o $(( (byte + 1) % 256 )))" | dd of=/w/bad/corrupted.age bs=1 seek=4000 conv=notrunc status=none
     head -c $(( $(stat -c %s /w/backups/${newest}) / 2 )) /w/backups/${newest} > /w/bad/truncated.age`);
   alter("newer.age", "sed -i 's/^latest_migration=.*/latest_migration=99991231235959_FromTheFuture/' manifest.txt");
+  alter("unversioned.age", "sed -i 's/^latest_migration=.*/latest_migration=/' manifest.txt");
   alter("format2.age", "sed -i 's/^format=.*/format=2/' manifest.txt");
   alter("account.age", "sed -i 's/^storage_account=.*/storage_account=someoneelse/' manifest.txt");
   alter("tampered.age", "f=$(find photos -type f -name '*' | sort | tail -n1); printf 'X' >> \"$f\"");
   tool("chmod 0644 /w/bad/*");
+  }
 
-  const refusals = [
-    ["a wrong key", good, identity("c"), /made for another key/],
-    ["a corrupted backup", join(bad, "corrupted.age"), identity("a"), /damaged or incomplete/],
-    ["a truncated backup", join(bad, "truncated.age"), identity("a"), /damaged or incomplete/],
-    ["a backup from a newer version", join(bad, "newer.age"), identity("a"), /made by a newer SnapFix/],
-    ["another backup format", join(bad, "format2.age"), identity("a"), /format '2' is not supported/],
-    ["another storage account", join(bad, "account.age"), identity("a"), /storage account name differs/],
-    ["a tampered photo", join(bad, "tampered.age"), identity("a"), /do not match its checksums/],
-  ];
   for (const [label, file, key, message] of refusals) {
-    await check(`a restore refuses ${label}, and creates nothing`, async () => {
+    await check(refusalName(label), async () => {
       const result = runScript(shells[0], "restore", { options: restoreOptions(file, key, restored(1), ports.restored.http), env: restoreEnv });
       expect(result.status === 1 && message.test(result.stderr), `Exit ${result.status}:\n${result.stderr.slice(-600)}`);
       expect(leftovers(restored(1)).length === 0, `The refused restore left ${leftovers(restored(1)).join(", ")}.`);
@@ -471,16 +536,17 @@ async function main() {
     });
   }
 
-  if (!windows) {
-    await check("a restore interrupted with Ctrl+C removes what it created", async () => {
-      const script = startScript(shells[0], "restore", { options: restoreOptions(good, identity("a"), restored(3), ports.restored.http),
+  for (const shell of shells) {
+    await check(`a restore through ${shell.name} interrupted with Ctrl+C removes what it created, and nothing else`, async () => {
+      const script = startScript(shell, "restore", { options: restoreOptions(good, identity("a"), restored(3), ports.restored.http),
         env: { ...restoreEnv, SNAPFIX_TEST_FAULT: "after-photos:hang" } });
       await until(() => toolContainers(restored(3), "restore").length > 0, "the restore to start");
       await sleep(3000);
-      process.kill(-script.child.pid, "SIGINT");
+      script.interrupt();
       const result = await script.done;
-      expect(result.status !== 0, "The interrupted restore reported success.");
+      expect(result.status === 1, `An interrupted restore exited with ${result.status}:\n${result.output.slice(-1500)}`);
       await until(() => leftovers(restored(3)).length === 0, "the interrupted restore to be removed", 60_000);
+      expect(running(LIVE, "api") && fingerprint(LIVE) === before, "The running installation changed.");
     });
   }
 
@@ -498,6 +564,7 @@ async function main() {
   async function restoreAndCompare(shell, target) {
       const result = runScript(shell, "restore", { options: restoreOptions(good, identity("a"), target, ports.restored.http), env: restoreEnv });
       expect(result.status === 0, `Exit ${result.status}:\n${result.stderr.slice(-1500)}`);
+      expect(result.stderr.includes(`database version ${latest}.`), "The backup does not record the database's version.");
       const after = fingerprint(target);
       if (after !== before) {
         const a1 = before.split("\n");
@@ -527,6 +594,60 @@ async function main() {
         const attempt = sqlResult(target, `${statement};`);
         expect(attempt.status !== 0 && /append-only/.test(attempt.stderr), `"${statement}" was allowed after the restore.`);
       }
+  }
+
+  // The previous database version: an installation whose migrations stop one short of this version's, with a shop in it.
+  await check(`a backup from the previous database version (${previous}) is restored, migrated to ${latest}, and keeps its data`,
+    async () => {
+      try {
+        await restoreOlder();
+      } finally {
+        for (const project of [OLDER, restored(6)]) compose(project, ["--profile", "tools", "down", "-v", "--remove-orphans"]);
+      }
+    });
+
+  async function restoreOlder() {
+    // The older installation uses the restored ports: no restored project is running now.
+    const env = { ...restoreEnv, SNAPFIX_HTTP_PORT: String(ports.restored.http), SNAPFIX_BACKUP_DIR: slash(olderBackups) };
+    mustCompose(OLDER, ["up", "-d", "--wait", "postgres", "azurite"], { env });
+    mustCompose(OLDER, ["run", "--rm", "-T", "--no-deps", "migrate", previous, "--connection",
+      `Host=postgres;Database=snapfix;Username=snapfix_migrator;Password=${appPasswords.migrator};GSS Encryption Mode=Disable`],
+    { env });
+    expect(latestMigration(OLDER) === previous, `The older installation is at ${latestMigration(OLDER)}.`);
+    mustCompose(OLDER, ["up", "-d", "--wait", "--no-deps", "api"], { env });
+    const oldOwner = { email: "owner@older.test", password: strongPassword() };
+    const oldStaff = { email: "staff@older.test", password: strongPassword() };
+    const { id } = await makeShop(OLDER, ports.restored.https, oldOwner, oldStaff, env);
+    const photo = [`photos/${id}/older/photo.jpg`, randomBytes(300_000)];
+    expect((await blob(ports.restored.azurite, "PUT", ...photo)).status === 201, "Storing a photo failed.");
+    const rows = (project) => sql(project, FINGERPRINT.split("\n").slice(1, 3).join("\n"));
+    const oldRows = rows(OLDER).split("\n").filter((line) => !line.startsWith("__ef_migrations_history|"));
+
+    mustCompose(OLDER, ["stop", "api", "azurite"], { env });
+    mustCompose(OLDER, ["run", "--rm", "-T", "backup", "init-destination"], { env });
+    const made = mustCompose(OLDER, ["run", "--rm", "-T", "backup", "create"], { env }).trim().split("\n").pop();
+    expect(NAME_RE.test(made), `The older installation's backup is named ${made}.`);
+    compose(OLDER, ["--profile", "tools", "down", "-v", "--remove-orphans"], { env });
+
+    const result = runScript(shells[0], "restore",
+      { options: restoreOptions(join(olderBackups, made), identity("a"), restored(6), ports.restored.http), env: restoreEnv });
+    expect(result.status === 0 && result.stderr.includes(`database version ${previous}`),
+      `Exit ${result.status}:\n${result.stderr.slice(-1500)}`);
+    expect(latestMigration(restored(6)) === latest, `The restored database is at ${latestMigration(restored(6))}, not ${latest}.`);
+    const newRows = rows(restored(6));
+    const lost = oldRows.filter((line) => !newRows.split("\n").includes(line));
+    expect(lost.length === 0, `Rows changed in the migrated restore: ${lost.map((line) => line.split("|")[0]).join(", ")}.`);
+    // Roles, grants, row-level security, policies, triggers and functions: as in an installation made by this version.
+    const catalog = (project) => sql(project, FINGERPRINT.split("\n").filter((_, i) => i >= 3 && i !== 11).join("\n"));
+    expect(catalog(restored(6)) === catalog(LIVE), "The migrated restore's protection differs from a current installation's.");
+    const browser = new Browser({ port: ports.restored.https, ca });
+    expect((await browser.signIn(oldOwner.email, oldOwner.password)) === 200, "The owner cannot sign in after the migrated restore.");
+    expect((await new Browser({ port: ports.restored.https, ca }).signIn(oldStaff.email, oldStaff.password)) === 200,
+      "Staff cannot sign in after the migrated restore.");
+    const services = await browser.request("GET", "/api/shop/services");
+    expect(services.status === 200 && services.json?.length === 2, `The services did not come back (${services.status}).`);
+    const back = await blob(ports.restored.azurite, "GET", photo[0]);
+    expect(back.status === 200 && back.body.equals(photo[1]), "The photo did not come back intact.");
   }
 
   await check("the running installation is unchanged by every backup and restore", async () => {
