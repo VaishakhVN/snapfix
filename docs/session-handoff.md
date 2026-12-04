@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 5 in progress)
 
-Written 2026-12-03. **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git history.
+Written 2026-12-04. **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git history.
 Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11.
 
 ## State
@@ -15,8 +15,9 @@ separate decisions** by the owner, and none has been made.
 | M5 PR | Content | Status |
 |---|---|---|
 | 1 | Job lanes, hazards at ingestion ([ADR 0007](adr/0007-job-lanes-and-hazards-at-ingestion.md)) | Merged (#63, `1493c00`) |
-| 2 | Model session: IDs, whole-round validation, input limits, deadline ([ADR 0008](adr/0008-model-session.md)) | See the pull requests |
-| 3 | Audit and budget | Design to be reviewed before any code |
+| 2 | Model session: IDs, whole-round validation, input limits, deadline ([ADR 0008](adr/0008-model-session.md)) | Merged (#64, `8a0fa16`) |
+| 3 | Usage ledger: reservations, settlement, recovery, metadata audit, owner usage endpoint ([ADR 0009](adr/0009-model-usage-ledger.md)) | See the pull requests |
+| 4 | Photo handling | Design to be reviewed before any code |
 
 | M4 PR | Content | Status |
 |---|---|---|
@@ -37,15 +38,16 @@ Migrations of M4: archived services through `ConversationHazard`. All ran on tes
 | Model ids | Configuration, verified against the provider. Never hard-coded |
 | Intake per case | A conversation has no separate repairs yet |
 | Photos for the assistant | `PhotoObservation` exists; nothing produces one |
+| A defensible bound and a spend ceiling | ADR 0009: a real adapter must bound the whole request, its maximum output and its price. The ceiling is zero |
 
 ## Carried forward
 
 | When | What |
 |---|---|
 | M6 | Who may change closures (ADR 0004, obligation 10), with the audit trail |
-| M7 | Job cleanup, alerts, resolving a job by hand, health of a stuck runner. Managed identity, a provisioned container and https links for storage; a vulnerability check of the Azurite image; dead-lettered photo cleanups |
+| M7 | Retention of the model audit (ADR 0009). Job cleanup, alerts, resolving a job by hand, health of a stuck runner. Managed identity, a provisioned container and https links for storage; a vulnerability check of the Azurite image; dead-lettered photo cleanups |
 | Before production | Enforce `tenants.is_active` everywhere together. Lift the inbox's 5 pages and the limits of the request and appointment lists. Tax presentation of estimates |
-| M8 | **Delivery:** an explicit idempotency and reconciliation strategy for every real provider (accepted for the simulator). Provider authentication. Erasure, including job rows, intake and offers, with an audited way around the append-only triggers |
+| M8 | **Delivery:** an explicit idempotency and reconciliation strategy for every real provider (accepted for the simulator). Provider authentication. Erasure, including job rows, intake, offers and model invocations, with an audited way around the append-only triggers |
 
 The audit's "Known limits" lists what nobody has verified.
 
@@ -58,6 +60,7 @@ The audit's "Known limits" lists what nobody has verified.
 - **Keyboard focus:** move it predictably when a confirmation opens and closes (closures, services, requests, appointments).
 - The closures form keeps an error message after its field is corrected. The services form does not.
 - No warning when leaving a page with unsaved changes.
+- **Usage tile:** the owner's usage endpoint exists (ADR 0009); its UI tile is deferred.
 - If E2E hits its limit while downloading Playwright's system packages, rerun it; cache them in a separate CI PR if it recurs.
 
 ## Rules to keep
@@ -72,6 +75,6 @@ The audit's "Known limits" lists what nobody has verified.
 ## To resume
 
 > SnapFix Milestone 5 is in progress; check which of its PRs are merged. Read `CLAUDE.md`, `docs/session-handoff.md` and
-> ADRs 0006 to 0008, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
+> ADRs 0006 to 0009, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
 > another PR, merge one, or make a provider, credential, data-sharing, live-call or spending decision until I approve it.
 > Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

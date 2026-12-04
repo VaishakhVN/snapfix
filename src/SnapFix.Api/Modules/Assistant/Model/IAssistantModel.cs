@@ -79,17 +79,55 @@ public enum ModelFailure
 }
 
 /// <summary>A failed model call. Its message never contains the request or the answer, because it is logged.</summary>
-public sealed class AssistantModelException(ModelFailure failure, string message, TimeSpan? retryAfter = null)
+public sealed class AssistantModelException(
+    ModelFailure failure, string message, TimeSpan? retryAfter = null, ModelUsageReport? usage = null)
     : Exception(message)
 {
     public ModelFailure Failure { get; } = failure;
 
     /// <summary>The provider's hint, honoured only if it fits the turn's deadline.</summary>
     public TimeSpan? RetryAfter { get; } = retryAfter;
+
+    /// <summary>What the failed call used, if the provider said. Otherwise its reservation stays charged.</summary>
+    public ModelUsageReport? Usage { get; } = usage;
 }
+
+/// <summary>
+/// What is deployed: audited with every call. Never derived from customer content. Its prompt version is that of the prompt
+/// templates and tool definitions, not of any request.
+/// </summary>
+public sealed record ModelIdentity(string Provider, string Model, string PromptVersion);
+
+/// <summary>
+/// What a call may use at most, and its price (ADR 0009). It is reserved before the call, so it must be an upper bound for
+/// the complete outbound request and the maximum output. An adapter that cannot show that says so: such a call is never made.
+/// Prices are in millionths of a US dollar per million tokens.
+/// </summary>
+public sealed record ModelBound(
+    long InputTokens, long OutputTokens, long InputMicrosPerMillion, long OutputMicrosPerMillion, bool IsDefensible)
+{
+    public long Micros => Price(InputTokens, OutputTokens, InputMicrosPerMillion, OutputMicrosPerMillion);
+
+    /// <summary>Rounded up, so that a charge is never below the price.</summary>
+    public static long Price(long input, long output, long inputPerMillion, long outputPerMillion) =>
+        checked(Ceiling((input * inputPerMillion) + (output * outputPerMillion), 1_000_000));
+
+    private static long Ceiling(long value, long divisor) => (value + divisor - 1) / divisor;
+}
+
+/// <summary>Tokens that a call used, and where the counts came from.</summary>
+public sealed record ModelUsageReport(long InputTokens, long OutputTokens, UsageSource Source);
+
+/// <summary>The model's answer and what it used.</summary>
+public sealed record ModelAnswer(AssistantModelOutput Output, ModelUsageReport Usage);
 
 /// <summary>Called with no transaction open. Exceptions must not contain the messages, because they are logged.</summary>
 public interface IAssistantModel
 {
-    Task<AssistantModelOutput> NextAsync(AssistantModelRequest request, CancellationToken cancellationToken);
+    ModelIdentity Identity { get; }
+
+    /// <summary>The reservation for this exact request.</summary>
+    ModelBound Bound(AssistantModelRequest request);
+
+    Task<ModelAnswer> NextAsync(AssistantModelRequest request, CancellationToken cancellationToken);
 }

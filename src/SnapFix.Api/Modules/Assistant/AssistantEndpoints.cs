@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
@@ -28,6 +29,9 @@ public static class AssistantEndpoints
             .WithName("UpdateAssistantSettings")
             .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
             .ClassifyWrite(WriteKind.Configuration);
+        settings.MapGet("/usage", GetAssistantUsage)
+            .WithName("GetAssistantUsage")
+            .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration);
 
         var intake = api.MapGroup("/conversations/{id:guid}/intake")
             .WithTags("Assistant")
@@ -40,6 +44,49 @@ public static class AssistantEndpoints
         intake.MapGet("/", GetIntake).WithName("GetIntake");
         intake.MapPut("/{field}", CorrectIntake).WithName("CorrectIntake").ClassifyWrite(WriteKind.Other);
     }
+
+    /// <summary>
+    /// Returns the shop's model tokens in the current UTC day and month (ADR 0009): its limits, what was used, what is still
+    /// reserved by calls without a known outcome, and what is left. Nothing about other shops or the platform's spend.
+    /// </summary>
+    internal static async Task<Ok<AssistantUsageResponse>> GetAssistantUsage(
+        AppDbContext db,
+        IOptions<UsageOptions> options,
+        TimeProvider time,
+        HttpResponse response,
+        CancellationToken cancellationToken)
+    {
+        var limits = options.Value;
+        var day = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var month = new DateOnly(day.Year, day.Month, 1);
+        var counters = await db.Set<ModelUsageCounter>()
+            .Where(c => (c.Period == UsagePeriod.Day && c.StartsOn == day) || (c.Period == UsagePeriod.Month && c.StartsOn == month))
+            .ToListAsync(cancellationToken);
+        var open = await db.Set<ModelInvocation>()
+            .Where(i => i.Month == month && (i.SettledAt == null || i.Outcome == InvocationOutcome.Unresolved))
+            .Select(i => new { i.Day, i.ChargedInputTokens, i.ChargedOutputTokens })
+            .ToListAsync(cancellationToken);
+
+        UsageWindowResponse Window(UsagePeriod period, DateOnly startsOn, long inputLimit, long outputLimit)
+        {
+            var counter = counters.SingleOrDefault(c => c.Period == period);
+            var pending = open.Where(i => period == UsagePeriod.Month || i.Day == startsOn).ToList();
+            return new UsageWindowResponse(
+                startsOn,
+                Allowance(inputLimit, counter?.InputTokens ?? 0, pending.Sum(i => i.ChargedInputTokens)),
+                Allowance(outputLimit, counter?.OutputTokens ?? 0, pending.Sum(i => i.ChargedOutputTokens)),
+                pending.Count);
+        }
+
+        response.Headers.CacheControl = "no-store";
+        return TypedResults.Ok(new AssistantUsageResponse(
+            Window(UsagePeriod.Day, day, limits.DailyInputTokens, limits.DailyOutputTokens),
+            Window(UsagePeriod.Month, month, limits.MonthlyInputTokens, limits.MonthlyOutputTokens)));
+    }
+
+    /// <summary>The counter holds every charge, open ones included at their full reservation.</summary>
+    private static TokenAllowanceResponse Allowance(long limit, long charged, long outstanding) =>
+        new(limit, charged - outstanding, outstanding, Math.Max(0, limit - charged));
 
     /// <summary>Returns what the customer reported, with staff corrections and everything recorded before.</summary>
     internal static async Task<Results<Ok<IntakeResponse>, ProblemHttpResult>> GetIntake(

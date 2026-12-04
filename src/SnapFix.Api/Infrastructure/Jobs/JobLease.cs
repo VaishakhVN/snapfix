@@ -10,6 +10,9 @@ public sealed class JobLease(AppDbContext db)
 
     public void Set(ClaimedJob job) => _job = job;
 
+    /// <summary>The token of the running job's lease: what proves, later, which attempt did something.</summary>
+    public Guid Token => (_job ?? throw new InvalidOperationException("No job is running in this scope.")).LeaseToken;
+
     /// <summary>
     /// Whether the job is still this runner's. Ask immediately before an effect that cannot be undone. It only narrows
     /// the gap: the lease can still be lost between the answer and the effect.

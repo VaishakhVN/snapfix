@@ -424,6 +424,201 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.ModelInvocation", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("ChargedInputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("charged_input_tokens");
+
+                    b.Property<long>("ChargedMicros")
+                        .HasColumnType("bigint")
+                        .HasColumnName("charged_micros");
+
+                    b.Property<long>("ChargedOutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("charged_output_tokens");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<long?>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<int>("JobAttempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("job_attempt");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<int?>("LatencyMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("latency_ms");
+
+                    b.Property<Guid>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("OutputKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("output_kind");
+
+                    b.Property<long?>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("prompt_version");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("provider");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reserved_at");
+
+                    b.Property<long>("ReservedInputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reserved_input_tokens");
+
+                    b.Property<long>("ReservedMicros")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reserved_micros");
+
+                    b.Property<long>("ReservedOutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reserved_output_tokens");
+
+                    b.Property<DateTimeOffset?>("SettledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at");
+
+                    b.Property<string>("ToolCounts")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("tool_counts");
+
+                    b.Property<string>("UsageSource")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("usage_source");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_model_invocations");
+
+                    b.HasIndex("TenantId", "MessageId")
+                        .HasDatabaseName("ix_model_invocations_tenant_id_message_id");
+
+                    b.HasIndex("TenantId", "SettledAt")
+                        .HasDatabaseName("ix_model_invocations_tenant_id_settled_at");
+
+                    b.HasIndex("JobId", "JobAttempt", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_model_invocations_job_id_job_attempt_number");
+
+                    b.ToTable("model_invocations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_model_invocations_charge", "charged_input_tokens >= 0 AND charged_output_tokens >= 0 AND charged_micros >= 0 AND reserved_input_tokens >= 0 AND reserved_output_tokens >= 0 AND reserved_micros >= 0");
+
+                            t.HasCheckConstraint("ck_model_invocations_settled", "(settled_at IS NULL) = (outcome IS NULL) AND (usage_source IS NULL OR settled_at IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.ModelUsageCounter", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Period")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("period");
+
+                    b.Property<DateOnly>("StartsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("starts_on");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<long>("Micros")
+                        .HasColumnType("bigint")
+                        .HasColumnName("micros");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.HasKey("TenantId", "Period", "StartsOn")
+                        .HasName("pk_model_usage_counters");
+
+                    b.ToTable("model_usage_counters", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_model_usage_counters_amounts", "input_tokens >= 0 AND output_tokens >= 0 AND micros >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.PlatformModelSpend", b =>
+                {
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<long>("Micros")
+                        .HasColumnType("bigint")
+                        .HasColumnName("micros");
+
+                    b.HasKey("Month")
+                        .HasName("pk_platform_model_spend");
+
+                    b.ToTable("platform_model_spend", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_platform_model_spend_micros", "micros >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.ChannelEndpoint", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1654,6 +1849,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_intake_revisions_conversations_tenant_id_conversation_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.ModelInvocation", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Assistant.Domain.AssistantTurn", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_model_invocations_assistant_turns_tenant_id_message_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.ChannelEndpoint", b =>

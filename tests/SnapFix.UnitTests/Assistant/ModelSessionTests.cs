@@ -99,6 +99,76 @@ public sealed class ModelSessionTests
         Assert.Equal(0, model.Calls);
     }
 
+    // --- The ledger (ADR 0009) ---
+
+    [Fact]
+    public async Task A_denied_reservation_ends_the_turn_without_a_call()
+    {
+        var model = new Model();
+        var ledger = new Ledger { Allowed = 0 };
+
+        Assert.Equal(new SessionStep.Ended(HandoffReason.Budget), await Session(model, ledger: ledger).NextAsync(Held, Ct));
+        Assert.Equal(0, model.Calls);
+        Assert.Empty(ledger.Settled);
+    }
+
+    [Fact]
+    public async Task Every_call_is_reserved_before_it_is_made_and_settled_after()
+    {
+        var model = new Model((_, call, _) => call switch
+        {
+            1 => throw new AssistantModelException(
+                ModelFailure.Transient, "busy", TimeSpan.FromMilliseconds(1), new ModelUsageReport(3, 0, UsageSource.Reported)),
+            _ => Task.FromResult<AssistantModelOutput>(new AssistantModelOutput.CallTools(
+                [new ToolCall("a", "find_times", new Dictionary<string, string>()), new ToolCall("b", "made_up", new Dictionary<string, string>())])),
+        });
+        var ledger = new Ledger();
+        var session = Session(model, ledger: ledger);
+
+        Assert.IsType<SessionStep.Answered>(await session.NextAsync(Held, Ct));
+
+        Assert.Equal([1, 2], ledger.Reserved.Select(r => r.Number));
+        Assert.All(ledger.Reserved, r => Assert.Equal(ModelSession.Measure(model.Requests[0]), r.Bound.InputTokens));
+        Assert.Equal(
+            ["Transient/Reported/-/-", "Answered/Estimated/CallTools/{\"find_times\":1,\"other\":1}"],
+            ledger.Settled.Select(s => $"{s.Outcome}/{s.Usage?.Source}/{s.OutputKind ?? "-"}/{s.ToolCounts ?? "-"}"));
+    }
+
+    [Fact]
+    public async Task The_second_call_of_a_retry_can_be_denied()
+    {
+        var model = new Model((_, _, _) => throw new AssistantModelException(ModelFailure.Transient, "busy"));
+        var ledger = new Ledger { Allowed = 1 };
+
+        Assert.Equal(new SessionStep.Ended(HandoffReason.Budget), await Session(model, limits: Fast(), ledger: ledger).NextAsync(Held, Ct));
+        Assert.Equal(1, model.Calls);
+        Assert.Equal([InvocationOutcome.Transient], ledger.Settled.Select(s => s.Outcome));
+    }
+
+    [Fact]
+    public async Task A_timed_out_or_cancelled_call_is_settled_with_unknown_usage()
+    {
+        using var shutdown = new CancellationTokenSource();
+        var model = new Model(async (_, call, ct) =>
+        {
+            if (call == 2)
+            {
+                await shutdown.CancelAsync();
+            }
+
+            await Task.Delay(Timeout.Infinite, ct);
+            return new AssistantModelOutput.HandOff();
+        });
+        var ledger = new Ledger();
+        var session = Session(model, limits: Fast() with { CallTimeout = TimeSpan.FromMilliseconds(100) }, ledger: ledger);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.NextAsync(Held, shutdown.Token));
+
+        Assert.Equal(
+            [(InvocationOutcome.TimedOut, (ModelUsageReport?)null), (InvocationOutcome.Cancelled, null)],
+            ledger.Settled.Select(s => (s.Outcome, s.Usage)));
+    }
+
     // --- Failures, retries and the deadline ---
 
     [Fact]
@@ -284,11 +354,16 @@ public sealed class ModelSessionTests
     private static ToolCall Call(string id) => new(id, "list_services", new Dictionary<string, string>());
 
     private static ModelSession Session(
-        Model? model = null, ManualClock? clock = null, TurnLimits? limits = null, TimeSpan storedAgo = default)
+        Model? model = null,
+        ManualClock? clock = null,
+        TurnLimits? limits = null,
+        TimeSpan storedAgo = default,
+        Ledger? ledger = null)
     {
         clock ??= new ManualClock();
         return new ModelSession(
             model ?? new Model(),
+            ledger ?? new Ledger(),
             clock,
             limits ?? new TurnLimits(),
             clock.GetUtcNow() - storedAgo,
@@ -312,11 +387,43 @@ public sealed class ModelSessionTests
 
         public int Calls => Requests.Count;
 
-        public Task<AssistantModelOutput> NextAsync(AssistantModelRequest request, CancellationToken cancellationToken)
+        public ModelIdentity Identity => FakeAccounting.Identity;
+
+        public ModelBound Bound(AssistantModelRequest request) => new FakeAccounting().Bound(request);
+
+        public async Task<ModelAnswer> NextAsync(AssistantModelRequest request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            return (script ?? ((_, _, _) => Task.FromResult<AssistantModelOutput>(new AssistantModelOutput.HandOff())))(
+            var output = await (script ?? ((_, _, _) => Task.FromResult<AssistantModelOutput>(new AssistantModelOutput.HandOff())))(
                 request, Requests.Count, cancellationToken);
+            return new ModelAnswer(output, FakeAccounting.Usage(request, output));
+        }
+    }
+
+    /// <summary>Records every reservation and settlement. Denies a call once <see cref="Allowed"/> calls were reserved.</summary>
+    private sealed class Ledger : IInvocationLedger
+    {
+        public int Allowed { get; set; } = int.MaxValue;
+
+        public List<(int Number, ModelBound Bound)> Reserved { get; } = [];
+
+        public List<InvocationSettlement> Settled { get; } = [];
+
+        public Task<Reservation?> ReserveAsync(int number, ModelBound bound, CancellationToken cancellationToken)
+        {
+            if (Reserved.Count >= Allowed)
+            {
+                return Task.FromResult<Reservation?>(null);
+            }
+
+            Reserved.Add((number, bound));
+            return Task.FromResult<Reservation?>(new Reservation(Guid.NewGuid(), new(2026, 6, 1), new(2026, 6, 1), bound));
+        }
+
+        public Task SettleAsync(Reservation reservation, InvocationSettlement settlement, CancellationToken cancellationToken)
+        {
+            Settled.Add(settlement);
+            return Task.CompletedTask;
         }
     }
 }

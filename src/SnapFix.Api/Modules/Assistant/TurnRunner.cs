@@ -26,6 +26,7 @@ internal sealed class TurnRunner(
     IConversationLock conversationLock,
     ITurnConversations conversations,
     IAssistantModel model,
+    ModelLedger ledger,
     TurnTools tools,
     ISlotDrafts slots,
     IntakeLog intake,
@@ -94,6 +95,7 @@ internal sealed class TurnRunner(
         var draft = new TurnDraft();
         var session = new ModelSession(
             model,
+            ledger.For(new InvocationContext(messageId, job.JobId, job.Attempt, lease.Token, model.Identity)),
             time,
             limits,
             storedAt,

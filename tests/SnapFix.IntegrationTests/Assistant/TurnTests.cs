@@ -23,7 +23,7 @@ using BookingShop = SnapFix.IntegrationTests.Scheduling.BookingTests.BookingShop
 namespace SnapFix.IntegrationTests.Assistant;
 
 /// <summary>Turns through ingestion and the real job runner, with a scripted model.</summary>
-public sealed class TurnTests(IntegrationFixture fixture)
+public sealed partial class TurnTests(IntegrationFixture fixture)
 {
     private const string Customer = "+15550100";
     private const string Greeting = "Hi! I'm the shop's automated assistant.";
@@ -1041,8 +1041,14 @@ public sealed class TurnTests(IntegrationFixture fixture)
     /// <param name="hazards">Replaces the hazard check, at ingestion and in the turn's job.</param>
     /// <param name="limits">Replaces the turn's limits.</param>
     /// <param name="time">Replaces the host's clock (not the scheduling clock).</param>
+    /// <param name="usage">Replaces the limits on model use.</param>
     private async Task<Turns> StartAsync(
-        bool on = true, string? deliverKind = null, IHazardCheck? hazards = null, TurnLimits? limits = null, TimeProvider? time = null)
+        bool on = true,
+        string? deliverKind = null,
+        IHazardCheck? hazards = null,
+        TurnLimits? limits = null,
+        TimeProvider? time = null,
+        UsageOptions? usage = null)
     {
         var kind = $"turn-{Guid.NewGuid():N}";
         var model = new ScriptedModel();
@@ -1079,6 +1085,11 @@ public sealed class TurnTests(IntegrationFixture fixture)
                 if (time is not null)
                 {
                     services.Replace(ServiceDescriptor.Singleton(time));
+                }
+
+                if (usage is not null)
+                {
+                    services.Replace(ServiceDescriptor.Singleton(Microsoft.Extensions.Options.Options.Create(usage)));
                 }
             });
         });
@@ -1126,8 +1137,21 @@ public sealed class TurnTests(IntegrationFixture fixture)
 
         public void Reply(AssistantModelOutput output) => Script = (_, _) => Task.FromResult(output);
 
-        public Task<AssistantModelOutput> NextAsync(AssistantModelRequest request, CancellationToken cancellationToken) =>
-            Script(request, Interlocked.Increment(ref _calls));
+        /// <summary>Zero unless a test sets a price.</summary>
+        public FakeAccounting Accounting { get; } = new();
+
+        /// <summary>What the answer used; the fake's own accounting unless a test says otherwise.</summary>
+        public Func<AssistantModelRequest, AssistantModelOutput, ModelUsageReport> Usage { get; set; } = FakeAccounting.Usage;
+
+        public ModelIdentity Identity => FakeAccounting.Identity;
+
+        public ModelBound Bound(AssistantModelRequest request) => Accounting.Bound(request);
+
+        public async Task<ModelAnswer> NextAsync(AssistantModelRequest request, CancellationToken cancellationToken)
+        {
+            var output = await Script(request, Interlocked.Increment(ref _calls));
+            return new ModelAnswer(output, Usage(request, output));
+        }
     }
 
     private sealed class Turns(IntegrationFixture fixture, BookingShop shop, ScriptedModel model, string kind) : IAsyncDisposable

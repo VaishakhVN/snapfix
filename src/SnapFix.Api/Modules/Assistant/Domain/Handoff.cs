@@ -26,6 +26,9 @@ public enum HandoffReason
 
     /// <summary>The customer's message was too old to answer by the time a model could be called (ADR 0008).</summary>
     Expired,
+
+    /// <summary>The shop's token allowance, or the platform's spend ceiling, had no room for the call (ADR 0009).</summary>
+    Budget,
 }
 
 /// <summary>What a customer is told when staff take over. It ends the turn: nothing else is sent or written with it.</summary>

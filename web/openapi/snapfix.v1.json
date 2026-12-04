@@ -1796,6 +1796,47 @@
         }
       }
     },
+    "/api/shop/assistant/usage": {
+      "get": {
+        "tags": [
+          "Assistant"
+        ],
+        "summary": "Returns the shop's model tokens in the current UTC day and month (ADR 0009): its limits, what was used, what is still reserved by calls without a known outcome, and what is left. Nothing about other shops or the platform's spend.",
+        "operationId": "GetAssistantUsage",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantUsageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/conversations/{id}/intake": {
       "get": {
         "tags": [
@@ -2392,6 +2433,23 @@
           "isAvailable": {
             "type": "boolean",
             "description": "Whether this installation has an assistant at all."
+          }
+        }
+      },
+      "AssistantUsageResponse": {
+        "required": [
+          "day",
+          "month"
+        ],
+        "type": "object",
+        "properties": {
+          "day": {
+            "description": "The current UTC day.",
+            "$ref": "#/components/schemas/UsageWindowResponse"
+          },
+          "month": {
+            "description": "The current UTC month.",
+            "$ref": "#/components/schemas/UsageWindowResponse"
           }
         }
       },
@@ -3643,6 +3701,53 @@
           }
         }
       },
+      "TokenAllowanceResponse": {
+        "required": [
+          "limit",
+          "used",
+          "outstanding",
+          "remaining"
+        ],
+        "type": "object",
+        "properties": {
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The shop's limit for the window.",
+            "format": "int64"
+          },
+          "used": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Charged for calls that have ended.",
+            "format": "int64"
+          },
+          "outstanding": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Reserved, in full, for calls whose usage is not known yet.",
+            "format": "int64"
+          },
+          "remaining": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "What a new call may still reserve. Never below zero.",
+            "format": "int64"
+          }
+        }
+      },
       "UpdateAssistantSettingsRequest": {
         "required": [
           "enabled"
@@ -3808,6 +3913,39 @@
           }
         },
         "description": "A complete replacement week. Version is the one the edit was based on; a stale one is refused."
+      },
+      "UsageWindowResponse": {
+        "required": [
+          "startsOn",
+          "input",
+          "output",
+          "outstandingCalls"
+        ],
+        "type": "object",
+        "properties": {
+          "startsOn": {
+            "type": "string",
+            "description": "The window's first UTC day.",
+            "format": "date"
+          },
+          "input": {
+            "description": "Tokens sent to the model.",
+            "$ref": "#/components/schemas/TokenAllowanceResponse"
+          },
+          "output": {
+            "description": "Tokens the model produced.",
+            "$ref": "#/components/schemas/TokenAllowanceResponse"
+          },
+          "outstandingCalls": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Calls reserved in this window whose usage is not known yet.",
+            "format": "int32"
+          }
+        }
       },
       "WeeklyHoursResponse": {
         "required": [
