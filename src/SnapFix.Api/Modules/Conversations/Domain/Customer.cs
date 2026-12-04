@@ -59,7 +59,7 @@ public sealed class Conversation : ITenantOwned
     /// <summary>Increases whenever staff hand it back to the assistant, so that older work can be told apart.</summary>
     public int HandlingPeriod { get; private set; }
 
-    /// <summary>The customer is waiting for staff. A staff reply or resuming clears it.</summary>
+    /// <summary>The customer is waiting for staff, or a hazard was reported. A staff reply or resuming clears it.</summary>
     public bool NeedsAttention { get; private set; }
 }
 

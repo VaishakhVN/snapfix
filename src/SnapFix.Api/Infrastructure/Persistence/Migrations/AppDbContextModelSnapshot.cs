@@ -575,7 +575,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.ToTable("conversations", null, t =>
                         {
-                            t.HasCheckConstraint("ck_conversations_handling", "(handled_by = 'Assistant' AND handling_reason IS NULL AND NOT needs_attention) OR (handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))");
+                            t.HasCheckConstraint("ck_conversations_handling", "(handled_by = 'Assistant' AND handling_reason IS NULL) OR (handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))");
                         });
                 });
 

@@ -73,14 +73,14 @@ internal sealed class TurnConversations(AppDbContext db, ITenantContext tenant, 
         await jobs.EnqueueAsync(DeliverReply.Kind, id, orderingKey: conversationId, TimeSpan.Zero, cancellationToken);
     }
 
-    public async Task CallStaffAsync(Guid conversationId, CancellationToken cancellationToken)
-    {
-        await db.Set<Conversation>().Where(c => c.Id == conversationId && c.HandledBy == ConversationHandler.Assistant)
-            .ExecuteUpdateAsync(
-                s => s.SetProperty(c => c.HandledBy, ConversationHandler.Staff)
-                    .SetProperty(c => c.HandlingReason, HandlingReason.Handoff),
-                cancellationToken);
-        await db.Set<Conversation>().Where(c => c.Id == conversationId)
+    public Task HandToStaffAsync(Guid conversationId, CancellationToken cancellationToken) =>
+        db.Set<Conversation>().Where(c => c.Id == conversationId).ExecuteUpdateAsync(
+            s => s.SetProperty(c => c.HandledBy, ConversationHandler.Staff)
+                .SetProperty(c => c.HandlingReason, HandlingReason.Handoff)
+                .SetProperty(c => c.NeedsAttention, true),
+            cancellationToken);
+
+    public Task AskForAttentionAsync(Guid conversationId, CancellationToken cancellationToken) =>
+        db.Set<Conversation>().Where(c => c.Id == conversationId)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.NeedsAttention, true), cancellationToken);
-    }
 }

@@ -6,7 +6,7 @@ public enum TurnOutcome
 {
     Replied,
 
-    /// <summary>Staff were called. The customer was told, unless that was not allowed.</summary>
+    /// <summary>Staff were called, or only asked for attention. The customer was told, unless that was not allowed.</summary>
     HandedOff,
 
     /// <summary>It no longer applied, so it wrote nothing.</summary>

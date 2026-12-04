@@ -241,7 +241,7 @@ public sealed class TurnTests(IntegrationFixture fixture)
     [InlineData("STOP", "Staff/Handoff/true")]
     [InlineData("STOP,START", "Staff/Handoff/true")]
     [InlineData("staff", "Staff/StaffReply/true")]
-    [InlineData("staff,resume", "Staff/Handoff/true")]
+    [InlineData("staff,resume", "Assistant//true")] // staff's decision stays, and the hazard is visible
     [InlineData("off", "Assistant//false")]
     public async Task A_hazard_that_may_not_be_answered_still_calls_staff_unless_the_shop_is_off(string before, string expected)
     {
@@ -257,6 +257,25 @@ public sealed class TurnTests(IntegrationFixture fixture)
         Assert.Empty(await turns.RepliesAsync());
         Assert.Equal(expected, await turns.HandlingAsync());
         Assert.Equal(0, turns.Model.Calls);
+    }
+
+    [Fact]
+    public async Task A_stale_hazard_is_recorded_once_and_stays_acknowledged_when_its_job_runs_again()
+    {
+        await using var turns = await StartAsync();
+        await turns.ReceiveAsync("it's smoking");
+        await turns.DoAsync("staff");
+        await turns.DoAsync("resume");
+        await turns.RunAllAsync();
+        Assert.Equal("Assistant//true", await turns.HandlingAsync());
+
+        await turns.DoAsync("resume"); // acknowledges it
+        await turns.Shop.SqlAsync($"UPDATE jobs SET status = 'Pending', finished_at = NULL WHERE kind = '{turns.Kind}'");
+        await turns.RunAllAsync();
+
+        Assert.Equal("Assistant//false", await turns.HandlingAsync());
+        Assert.Equal("1", await turns.ReadAsync("SELECT max(handling_period)::text FROM conversations"));
+        Assert.Empty(await turns.RepliesAsync());
     }
 
     [Fact]

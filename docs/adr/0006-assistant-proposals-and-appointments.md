@@ -156,7 +156,10 @@ currency change. Snapshots have no such key. Migrating down makes archived servi
   a contact or conversation waits for an existing turn or delivery job. Before any buffered effect it checks that there is no
   newer turn, the binding, and that nothing stopped the assistant. Reads are then at Read Committed, after the locks.
 - **Hazards** are classified before any of that can discard the turn. A newer message does not stop one. What stops a reply
-  (STOP, staff, an earlier state) stops only its text: staff are called all the same. The switch, if off, stops both.
+  (STOP, staff, an earlier state) stops its text, but staff see the hazard, once per message. Staff who handle the conversation,
+  or handed it back since, keep their decision: only the attention flag is set. Their reply or resume acknowledges it, and a
+  repeated job does not reopen it. The switch, if off, stops everything. Migrating down fails while the assistant handles a
+  conversation that needs attention.
 - **Times** that a turn sees are drafts in its memory. Only those that its committed reply presents are stored as offers, so no
   later turn can use a dropped turn's. A turn may request its own, if its reply tells the customer of that request.
 - **First reply.** The greeting, which says that the assistant is automated, goes before the assistant's first reply. Handoff

@@ -339,7 +339,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Lets the assistant handle the conversation again. Repeating it changes nothing. */
+        /** Lets the assistant handle the conversation again and acknowledges what needs attention. Repeating it begins no new period. */
         post: operations["ResumeAssistant"];
         delete?: never;
         options?: never;

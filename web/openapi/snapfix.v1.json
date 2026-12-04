@@ -1643,7 +1643,7 @@
         "tags": [
           "Conversations"
         ],
-        "summary": "Lets the assistant handle the conversation again. Repeating it changes nothing.",
+        "summary": "Lets the assistant handle the conversation again and acknowledges what needs attention. Repeating it begins no new period.",
         "operationId": "ResumeAssistant",
         "parameters": [
           {

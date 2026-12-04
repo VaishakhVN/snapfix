@@ -12,6 +12,15 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_conversations_handling",
+                table: "conversations");
+
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_conversations_handling",
+                table: "conversations",
+                sql: "(handled_by = 'Assistant' AND handling_reason IS NULL) OR (handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))");
+
             migrationBuilder.AddColumn<int>(
                 name: "handling_period",
                 table: "conversations",
@@ -87,6 +96,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_conversations_handling",
+                table: "conversations");
+
+            // Fails, and so undoes nothing, while the assistant handles a conversation that needs attention.
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_conversations_handling",
+                table: "conversations",
+                sql: "(handled_by = 'Assistant' AND handling_reason IS NULL AND NOT needs_attention) OR (handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))");
+
             migrationBuilder.DropTable(
                 name: "assistant_settings");
 
