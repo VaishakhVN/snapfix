@@ -1,5 +1,7 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using NodaTime;
 using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
@@ -7,12 +9,14 @@ using SnapFix.Api.Modules.Assistant.Domain;
 using SnapFix.Api.Modules.Assistant.Model;
 using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Scheduling.Contracts;
+using SnapFix.Api.Modules.Shops.Contracts;
 
 namespace SnapFix.Api.Modules.Assistant;
 
 /// <summary>
-/// Answers one customer message. The model runs with no transaction open and its effects are only gathered. The job's
-/// completion, which holds the job's lease, checks that the turn still applies and then writes everything or nothing.
+/// Answers one customer message, through one model session per attempt (ADR 0008). The model runs with no transaction open
+/// and its effects are only gathered. The job's completion, which holds the job's lease, checks that the turn still applies
+/// and then writes everything or nothing.
 /// Locks there: job, contact, conversation.
 /// </summary>
 internal sealed class TurnRunner(
@@ -28,23 +32,27 @@ internal sealed class TurnRunner(
     ReplyComposer composer,
     TurnEndings endings,
     IHazardCheck hazards,
+    IShopConfigurationReader shops,
+    JobLease lease,
+    TurnLimits limits,
+    IClock clock,
     TimeProvider time) : IJobHandler
 {
     public const string Kind = "assistant.turn";
-
-    private const int MaxMessages = 30;
-    private const int MaxCallsPerRound = 8;
 
     public async Task<JobCompletion> HandleAsync(JobContext job, CancellationToken cancellationToken)
     {
         var messageId = job.SubjectId;
         Guid conversationId;
+        DateTimeOffset storedAt;
+        DateOnly shopDate;
         IReadOnlyList<TurnMessage> messages;
         await using (var transaction = await unitOfWork.BeginAsync(cancellationToken))
         {
             var turn = await LockAsync(messageId, cancellationToken);
             conversationId = turn.ConversationId;
-            messages = await conversations.ReadMessagesAsync(messageId, MaxMessages, cancellationToken);
+            storedAt = turn.CreatedAt;
+            messages = await conversations.ReadMessagesAsync(messageId, limits.MaxMessages, cancellationToken);
 
             // Before anything can discard the turn, and before any model. Ingestion has normally recorded a hazard
             // already (ADR 0007); this remains for a message it could not classify in time, and is harmless otherwise.
@@ -58,12 +66,24 @@ internal sealed class TurnRunner(
                 return ct => DiscardAsync(messageId, ct);
             }
 
+            // Every attempt, a retry too, checks again before any model (ADR 0008). The handoff checks the binding first.
+            if (!ModelSession.IsFresh(storedAt, time.GetUtcNow(), limits))
+            {
+                return ct => EndWithHandoffAsync(messageId, HandoffReason.Expired, ct);
+            }
+
+            // One logical turn per message, whatever its rounds and attempts.
             if (turn.StartedAt is null && await db.Set<AssistantTurn>().CountAsync(
                 t => t.ConversationId == conversationId && t.HandlingPeriod == turn.HandlingPeriod && t.StartedAt != null,
                 cancellationToken) >= AssistantTurn.MaxPerPeriod)
             {
                 return ct => EndWithHandoffAsync(messageId, HandoffReason.Limit, ct);
             }
+
+            var zone = await shops.ReadTimeZoneAsync(cancellationToken)
+                ?? throw new InvalidOperationException("The shop has no profile.");
+            // The clock that the slot tools use, so that "today" means the same to the model and to the times it is shown.
+            shopDate = clock.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb[zone]).Date.ToDateOnly();
 
             turn.Start(time.GetUtcNow());
             await db.SaveChangesAsync(cancellationToken);
@@ -72,34 +92,49 @@ internal sealed class TurnRunner(
 
         db.ChangeTracker.Clear();
         var draft = new TurnDraft();
-        var results = new List<ToolResult>();
-        var context = messages
-            .Select(m => new AssistantMessage(m.IsFromCustomer ? AssistantRole.Customer : AssistantRole.Shop, m.Text, m.Photos))
-            .ToList();
-        for (var round = 0; round < AssistantTurn.MaxRounds; round++)
+        var session = new ModelSession(
+            model,
+            time,
+            limits,
+            storedAt,
+            [.. messages.Select(m => new AssistantMessage(m.IsFromCustomer ? AssistantRole.Customer : AssistantRole.Shop, m.Text, m.Photos))],
+            shopDate);
+        while (true)
         {
-            switch (await model.NextAsync(new AssistantModelRequest(context, [.. results]), cancellationToken))
+            switch (await session.NextAsync(lease.IsHeldAsync, cancellationToken))
             {
-                case AssistantModelOutput.Reply reply:
+                case SessionStep.Ended { Reason: var reason }:
+                    return ct => EndWithHandoffAsync(messageId, reason, ct);
+
+                case SessionStep.Answered { Output: AssistantModelOutput.Reply reply }:
                     return ct => EndWithReplyAsync(messageId, reply.Value, draft, ct);
 
-                case AssistantModelOutput.CallTools { Calls: { Count: > 0 and <= MaxCallsPerRound } calls }:
+                case SessionStep.Answered { Output: AssistantModelOutput.HandOff }:
+                    return ct => EndWithHandoffAsync(messageId, HandoffReason.Requested, ct, draft);
+
+                // The whole round is judged before any of it runs. A rejected round ends the turn, and everything the turn
+                // gathered is dropped with it: no later answer can build on it.
+                case SessionStep.Answered { Output: AssistantModelOutput.CallTools { Calls: var calls } }
+                    when session.Accepts(calls) && calls.All(TurnTools.IsValid):
+                    var results = new List<ToolResult>(calls.Count);
                     foreach (var call in calls)
                     {
-                        results.Add(new ToolResult(call, await tools.CallAsync(conversationId, draft, call, cancellationToken)));
+                        var json = await tools.CallAsync(conversationId, draft, call, cancellationToken);
+                        if (Encoding.UTF8.GetByteCount(json) > limits.ToolResultBytes)
+                        {
+                            return ct => EndWithHandoffAsync(messageId, HandoffReason.Limit, ct);
+                        }
+
+                        results.Add(new ToolResult(call, json));
                     }
 
+                    session.Record(new ModelRound(calls, results));
                     break;
-
-                case AssistantModelOutput.HandOff:
-                    return ct => EndWithHandoffAsync(messageId, HandoffReason.Requested, ct, draft);
 
                 default:
                     return ct => EndWithHandoffAsync(messageId, HandoffReason.Policy, ct);
             }
         }
-
-        return ct => EndWithHandoffAsync(messageId, HandoffReason.Limit, ct);
     }
 
     public async Task<JobCompletion> DeadLetterAsync(JobContext job, CancellationToken cancellationToken)

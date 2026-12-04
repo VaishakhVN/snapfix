@@ -130,3 +130,4 @@ Nothing enforces this order yet; automated deployments must (Milestone 7).
 - [ADR 0005: Conversations, photos and jobs](docs/adr/0005-conversations-jobs-and-photos.md)
 - [ADR 0006: Assistant, proposals and appointments](docs/adr/0006-assistant-proposals-and-appointments.md)
 - [ADR 0007: Job lanes and hazards at ingestion](docs/adr/0007-job-lanes-and-hazards-at-ingestion.md)
+- [ADR 0008: The model session](docs/adr/0008-model-session.md)

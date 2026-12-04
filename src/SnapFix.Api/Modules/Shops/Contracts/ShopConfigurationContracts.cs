@@ -22,6 +22,9 @@ public interface IShopConfigurationReader
     Task<IReadOnlyDictionary<Guid, ServiceTerms>> ReadServicesAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
+    /// <summary>The shop's IANA time zone. Null when the profile is missing, which is a data fault.</summary>
+    Task<string?> ReadTimeZoneAsync(CancellationToken cancellationToken);
+
     /// <summary>The terms of every service that is not archived.</summary>
     Task<IReadOnlyDictionary<Guid, ServiceTerms>> ListServicesAsync(CancellationToken cancellationToken);
 }

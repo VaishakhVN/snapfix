@@ -67,3 +67,5 @@ Requirements: docs/plan.md.
 - `users` has no RLS: name a person only through `IStaffDirectory`, which checks the shop.
 - Both review screens use `RequestReview`. Its acceptance is bound to exactly what is shown; keep it so.
 - AI model ids are configuration, verified against the provider. Never hard-code them.
+- The model is called only through `ModelSession` (ADR 0008): one per attempt, a whole round validated before any tool runs, a
+  rejected round ends the turn with the Policy handoff, and a retry resends the same request.

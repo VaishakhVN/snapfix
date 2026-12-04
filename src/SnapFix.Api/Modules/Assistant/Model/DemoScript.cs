@@ -37,7 +37,7 @@ internal static class DemoScript
     private static AssistantModelOutput Note(AssistantModelRequest request, string field, string value, Func<AssistantModelOutput> then) =>
         request.Results.Any(r => r.Call.Name == "record_intake")
             ? then()
-            : Call("record_intake", ("field", field), ("value", value));
+            : Call(request, "record_intake", ("field", field), ("value", value));
 
     private static AssistantModelOutput Troubleshoot(AssistantModelRequest request, string problem)
     {
@@ -49,7 +49,7 @@ internal static class DemoScript
         {
             return request.Results.Any(r => r.Call.Name == "list_services")
                 ? ListServices(request)
-                : Call("troubleshooting", ("category", category));
+                : Call(request, "troubleshooting", ("category", category));
         }
 
         var symptom = found.FirstOrDefault(s => s.GetProperty("id").GetString()!.Split('.')[1] switch
@@ -75,7 +75,7 @@ internal static class DemoScript
     private static AssistantModelOutput ListServices(AssistantModelRequest request) =>
         Find(request, "list_services") switch
         {
-            null => Call("list_services"),
+            null => Call(request, "list_services"),
             { Count: 0 } => new AssistantModelOutput.HandOff(),
             var services => Say("services",
                 [.. services.Take(8).Select(s => new AssistantReference(ReferenceKind.Service, s.GetProperty("id").GetString()!))]),
@@ -85,7 +85,7 @@ internal static class DemoScript
     {
         if (Find(request, "list_services") is not { } services)
         {
-            return Call("list_services");
+            return Call(request, "list_services");
         }
 
         var service = services.FirstOrDefault(s => Has(last, s.GetProperty("name").GetString()!));
@@ -97,7 +97,7 @@ internal static class DemoScript
         var id = service.GetProperty("id").GetString()!;
         return Find(request, "find_times") switch
         {
-            null => Call("find_times", ("serviceId", id)),
+            null => Call(request, "find_times", ("serviceId", id)),
             { Count: 0 } => new AssistantModelOutput.HandOff(),
             var times => Say("offer-times",
             [
@@ -114,12 +114,12 @@ internal static class DemoScript
     {
         if (Find(request, "offered_times") is not { } offered)
         {
-            return Call("offered_times");
+            return Call(request, "offered_times");
         }
 
         if (Find(request, "list_services") is not { } services)
         {
-            return Call("list_services");
+            return Call(request, "list_services");
         }
 
         var number = last.FirstOrDefault(char.IsAsciiDigit);
@@ -139,7 +139,7 @@ internal static class DemoScript
         var (serviceId, offerId) = (chosen.GetProperty("serviceId").GetString()!, chosen.GetProperty("offerId").GetString()!);
         return request.Results.Any(r => r.Call.Name == "request_time")
             ? Say("awaiting-staff", [new(ReferenceKind.Service, serviceId), new(ReferenceKind.PendingRequest, offerId)])
-            : Call("request_time", ("serviceId", serviceId), ("offerId", offerId));
+            : Call(request, "request_time", ("serviceId", serviceId), ("offerId", offerId));
     }
 
     /// <summary>What the tool answered, if it was called.</summary>
@@ -150,8 +150,10 @@ internal static class DemoScript
 
     private static bool Has(string text, string part) => text.Contains(part, StringComparison.OrdinalIgnoreCase);
 
-    private static AssistantModelOutput.CallTools Call(string name, params (string Name, string Value)[] arguments) =>
-        new([new ToolCall(name, arguments.ToDictionary(a => a.Name, a => a.Value))]);
+    /// <summary>One call per round, with an ID that is new in the attempt.</summary>
+    private static AssistantModelOutput.CallTools Call(
+        AssistantModelRequest request, string name, params (string Name, string Value)[] arguments) =>
+        new([new ToolCall($"demo-{request.Rounds.Count}", name, arguments.ToDictionary(a => a.Name, a => a.Value))]);
 
     private static AssistantModelOutput.Reply Say(string template, params AssistantReference[] references) =>
         new(new AssistantReply(template, references));

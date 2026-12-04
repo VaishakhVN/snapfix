@@ -34,6 +34,7 @@ public static class AssistantModule
 
         services.AddScoped<TurnTools>();
         services.AddSingleton<IHazardCheck, HazardCheck>();
+        services.AddSingleton<TurnLimits>();
         services.AddScoped<TurnEndings>();
         services.AddScoped<IInboundMessageListener, TurnTrigger>();
         services.AddJobHandler<TurnRunner>(TurnRunner.Kind, JobLane.Assistant);

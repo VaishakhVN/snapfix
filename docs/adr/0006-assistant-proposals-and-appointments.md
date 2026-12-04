@@ -167,6 +167,7 @@ currency change. Snapshots have no such key. Migrating down makes archived servi
 - **First reply.** The greeting, which says that the assistant is automated, goes before the assistant's first reply. Handoff
   texts say it themselves.
 - **Limits.** 20 turns that may call a model per handling period, and 8 model calls per attempt. Both end in a handoff.
+  *Since ADR 0008* the 8 include retries, and the input, time and freshness have limits of their own.
 - **After commit** a reply is delivered even if staff answer or the switch is turned off meanwhile. Only STOP blocks it.
 - **M5 entry item: runner isolation.** One runner per process performs every job, so a slow model would delay deliveries. That is
   accepted for the simulator's fake only and must be solved before a real provider is enabled. *Solved by ADR 0007:* turns

@@ -22,16 +22,38 @@ internal sealed class TurnDraft
 }
 
 /// <summary>
-/// The only things a model can do. The shop and the conversation are the turn's, never an argument. A call that is unknown or
-/// wrong is answered with an error, and the round still counts.
+/// The only things a model can do. The shop and the conversation are the turn's, never an argument. A round is checked whole
+/// with <see cref="IsValid"/> before any call runs: an unknown tool or malformed arguments end the turn (ADR 0008). A
+/// well-formed call about something that does not exist, or is another shop's, finds nothing.
 /// </summary>
 internal sealed class TurnTools(
     TenantUnitOfWork unitOfWork, IShopConfigurationReader shops, ISlotDrafts slots)
 {
     public const int MaxSlots = 10;
 
-    private const string Invalid = """{"error":"invalid call"}""";
+    private const int MaxCategoryLength = 64;
 
+    /// <summary>Whether the call names a tool and has exactly its arguments, each well-formed. Runs nothing.</summary>
+    public static bool IsValid(ToolCall call)
+    {
+        var arguments = call.Arguments;
+        return call.Name switch
+        {
+            "list_services" or "offered_times" => arguments.Count == 0,
+            "find_times" => Only(arguments, "serviceId", "from") && Id(call, "serviceId") is not null && TryDate(call, out _),
+            "troubleshooting" => Only(arguments, "category")
+                && arguments.TryGetValue("category", out var category)
+                && !string.IsNullOrWhiteSpace(category) && category.Length <= MaxCategoryLength,
+            "record_intake" => Only(arguments, "field", "value")
+                && arguments.TryGetValue("field", out var field) && Enum.GetNames<IntakeField>().Contains(field)
+                && arguments.TryGetValue("value", out var value) && IntakeRevision.IsValid(value),
+            "request_time" => Only(arguments, "serviceId", "offerId")
+                && Id(call, "serviceId") is not null && Id(call, "offerId") is not null,
+            _ => false,
+        };
+    }
+
+    /// <summary>Runs a call that <see cref="IsValid"/> accepted.</summary>
     public async Task<string> CallAsync(Guid conversationId, TurnDraft draft, ToolCall call, CancellationToken cancellationToken)
     {
         switch (call.Name)
@@ -82,9 +104,12 @@ internal sealed class TurnTools(
                 return """{"noted":true}""";
 
             default:
-                return Invalid;
+                throw new InvalidOperationException("Only a valid call may run.");
         }
     }
+
+    private static bool Only(IReadOnlyDictionary<string, string> arguments, params string[] allowed) =>
+        arguments.Keys.All(allowed.Contains);
 
     private static object Times(OfferFacts offer) =>
         new { offerId = offer.OfferId, serviceId = offer.ServiceId, time = CustomerText.Time(offer.Time) };
