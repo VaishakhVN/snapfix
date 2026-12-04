@@ -7,6 +7,12 @@
 .env
 .env.production
 
+# Backups and their private keys never belong in the repository (README "Backups")
+snapfix-backup-identity.txt
+*.age
+*.age.sha256
+*.age.partial
+
 # User-specific files
 *.rsuser
 *.suo
@@ -481,3 +487,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# The backup tool's own folder (the Visual Studio rule above ignores any Backup*/ folder)
+!scripts/backup/

@@ -85,3 +85,6 @@ Requirements: docs/plan.md.
   request. A model-reported hazard (`hand_off` with `hazard`) ends through `TurnEndings` with the approved text.
 - Counter (ADR 0013): a `Counter` account reaches `/api/counter` only; the default policy admits owners and staff only.
   A session is found by its ID and the signed-in device, never by its reference. No model runs on counter messages.
+- Backups (ADR 0015): encrypted with age to public keys only; plaintext only in the tool's tmpfs. A restore goes only into a
+  new project and checks the whole backup first. Retention runs only after a verified backup. No Data Protection keys or
+  `.env.production` in a backup. The host scripts always reopen the database and restart SnapFix.

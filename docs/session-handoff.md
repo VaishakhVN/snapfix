@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-04 (M6 Part A and Part B PR 1 merged). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-04 (M6 Part A and Part B PR 1 merged; the repository is public; Part B PR 2 open). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) ยง11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -10,7 +10,8 @@ history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) ย
 - **Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.** Migrate neither without approval. Never run a
   bare `docker compose down -v`. For E2E use `COMPOSE_PROJECT_NAME=snapfix-e2e`.
 - **Preserve the parked local commit `7d18b60` on `m5-pr7-live-smoke`.** It was never pushed. Do not merge it.
-- Focused PRs. Merge only with the owner's approval and all four checks green on the final head, then verify `main`.
+- Focused PRs. Merge only with the owner's approval and every check green on the final head, then verify `main`. The
+  `main` ruleset requires five checks, Backup and restore included (see [`github-settings.md`](github-settings.md)).
   Dependabot PRs stay separate.
 
 ## M5: real AI provider: offline work complete, live acceptance deferred (open)
@@ -19,13 +20,15 @@ test (PR 7) was cancelled before any provider request. It is parked unbuilt and 
 stays open until a live evaluation is separately approved.
 
 ## M6: in-store counter intake, shop-hosted
-Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-production-run-mode.md) (production mode).
+Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-production-run-mode.md) (production mode),
+[ADR 0015](adr/0015-backup-and-restore.md) (backups).
 
 | M6 PR | Content | Status |
 |---|---|---|
 | A1 | Counter backend, [#69](https://github.com/VaishakhVN/snapfix/pull/69) | **Merged** as `187c301` |
 | A2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70) | **Merged** as `38d5b5c`. Part A is complete |
 | B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Merged** as `31eb364` |
+| B2 | Backups and a tested restore, branch `m6b-pr2-backup-restore` | **Open for review**. Do not merge without the owner |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -61,25 +64,55 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 - **Owner-managed staff and device accounts** in the app (add, disable, reset). Today only the admin commands add them, and
   nothing removes them.
 - HTTPS on the shop's network for staff devices and the tablet. Until then, production listens on `127.0.0.1` only.
-- Backups of the database, photos, keys and `.env.production`, and a **tested restore** (CI and drilled).
-- The photo store on the shop's computer: Azurite is an emulator. Photo links need HTTPS.
-- Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only.
+- **Backups and a tested restore**: built in B2 (open, ADR 0015). What remains after it:
+  - the **restore drill on the shop's computer**, which the owner runs and records (README "Backups");
+  - restoring a backup made by an older **release**. The test restores a backup from the previous database version (one
+    migration back) and checks that the migrator upgrades it and keeps every row. B2 introduces the backup format, so no
+    earlier release can make a backup;
+  - an off-site copy (rotating disks) is the shop's routine; `.env.production` is kept apart from the backups by hand.
+- The photo store on the shop's computer: Azurite is an emulator. Photo links need HTTPS. Backups record the store's image
+  and refuse another (ADR 0015); they do not make Azurite the permanent store.
+- Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
+  deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
 - Minimum operations: job alerts, resolving a job by hand, enforcing `tenants.is_active`, the list limits.
 - The upgrade procedure: preflight before migrations, and mixed versions.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
-1. **Publication** (approved 2026-12-04). The pre-publication audit found no secret, credential or private key in the history,
-   tracked files, CI logs or PRs. The owner accepted that the Gmail address in older commits stays visible: the history,
-   PRs and CI history are kept, not rewritten. New commits use the GitHub no-reply address. License: MIT. After this PR
-   merges, the repository is made public and [`github-settings.md`](github-settings.md) is applied: a ruleset on `main` with
-   the four required checks, and the free security features. Until then `main` has no required checks, so "all four checks
-   green on the final head" is checked by hand before every merge: Frontend, Backend, End-to-end and Production smoke.
-2. **The next Part B PR, backups and a tested restore**, was approved on 2026-12-04 with the owner's decisions (age with a
-   recipient key, a configurable destination, 7 daily and 4 weekly, brief downtime, no Data Protection keys in backups,
-   Windows scheduling first).
+1. **Publication: done** on 2026-12-04. The repository is public with its full history (the owner accepted that the Gmail
+   address in older commits stays visible). New commits use the GitHub no-reply address. License: MIT. The settings in
+   [`github-settings.md`](github-settings.md) are applied and read back:
+   - squash-only merges;
+   - the `main` ruleset with the four required checks; a direct push to `main` was refused (GH013);
+   - Dependabot alerts and security updates, secret scanning with push protection, private vulnerability reporting, CodeQL
+     default setup;
+   - fork workflows need approval; Actions have a read-only token.
+2. **Part B PR 2** (backups and a tested restore, #74). The owner approved the merge once the remaining verification gaps
+   were closed and every check passed on the final head. **Backup and restore** is the ruleset's fifth required check
+   (owner's approval, 2026-12-04). The review rounds found and fixed:
+   - Linux: the tool now runs under `tini` (a minimal init that forwards signals), so Ctrl+C ends it;
+   - backups recorded an empty database version, because the tool read EF Core's default history table, not
+     `__ef_migrations_history`. The newer-version refusal was therefore off for real backups. A backup now refuses to start
+     without a known version, and a restore refuses a backup without one;
+   - Windows PowerShell 5.1 ended an interrupted restore with exit code 0;
+   - test passwords sometimes lacked a digit.
 
 ## Minor development issues
+- **Intermittent backend failure: a DDL statement waits on a lock (to investigate separately).** On PR #74, CI run
+  47439293507 (head `de94131`), the integration test
+  `ConfirmationTests.If_the_message_cannot_be_saved_nothing_is_booked` failed once with `Npgsql.NpgsqlException: Exception
+  while reading from stream` (inner `TimeoutException`) after 30 s. A rerun of the same head passed. The PR changes no .NET
+  code, and the test had not failed in the earlier CI history searched (the last 15 failed runs).
+  - **What the test does.** As the migrator it runs `CREATE FUNCTION` and `CREATE TRIGGER ... ON messages` in
+    `AsMigratorAsync` (`ConfirmationTests.cs:205`, the statement at `:512`). Its `finally` drops them again.
+  - **Likely cause, unconfirmed.** `CREATE TRIGGER` takes a SHARE ROW EXCLUSIVE lock on `messages`. The integration tests
+    share one database and run in parallel, so any open transaction that has touched `messages` (another test, or a job
+    runner holding a transaction) makes it wait. The wait outlasts Npgsql's 30-second command timeout. If the timeout hit
+    the `finally`'s `DROP`, a trigger could be left behind for that tenant. It is scoped to one tenant, so other tests stay
+    unaffected.
+  - **Investigate, without weakening the test or simply raising the timeout.** Log `pg_locks` and `pg_stat_activity` when
+    it times out. Look for a transaction held open longer than it should be. Consider a fault-injection point that needs
+    no DDL on a shared table during the run, for example a per-test table or a seam in the code.
 - **`KEEP_SMOKE_STACK=1` loses the smoke certificate.** With it, `scripts/production-smoke.mjs` keeps the stack running but
   still deletes its working directory, which holds the bind-mounted throwaway certificate. A kept stack then cannot restart
   its API with HTTPS. Only local debugging uses the option; CI never sets it. Fix: keep the working directory too when the

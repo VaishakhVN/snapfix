@@ -5,9 +5,35 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --wait
 #   docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api admin create-shop ...
 #
+# Backups: scripts/backup/backup.ps1 (Windows) or backup.sh (Linux), and restore.ps1 or restore.sh; see README "Backups".
+#
 # Not yet: HTTPS on the shop's network (a later M6 Part B PR). Until then the API listens on this computer only, where a
 # browser accepts the Secure sign-in cookie on http://localhost. The counter stays off until the hazard wording is reviewed.
-name: snapfix-prod
+name: ${SNAPFIX_PROJECT:-snapfix-prod}
+
+# The photo store's image, also recorded in every backup: a backup's photo section restores only into the same store.
+x-photo-store: &photo-store mcr.microsoft.com/azure-storage/azurite:3.38.0
+
+# The backup tool (Dockerfile target "backup", ADR 0015). Never started by `up`: the host scripts run it.
+x-backup-tool: &backup-tool
+  image: snapfix/backup:local
+  build:
+    context: .
+    target: backup
+  profiles: [tools]
+  environment:
+    PGHOST: postgres
+    PGUSER: postgres
+    PGPASSWORD: ${POSTGRES_PASSWORD:?set in the env file}
+    SNAPFIX_PHOTO_STORE: *photo-store
+    STORAGE_ACCOUNT_NAME: ${STORAGE_ACCOUNT_NAME:?set in the env file}
+    SNAPFIX_BACKUP_RECIPIENTS: ${SNAPFIX_BACKUP_RECIPIENTS:-}
+    SNAPFIX_BACKUP_KEEP_DAILY: ${SNAPFIX_BACKUP_KEEP_DAILY:-7}
+    SNAPFIX_BACKUP_KEEP_WEEKLY: ${SNAPFIX_BACKUP_KEEP_WEEKLY:-4}
+    SNAPFIX_TEST_FAULT: ${SNAPFIX_TEST_FAULT:-} # tests only
+  # Plaintext (the database dump) exists only here, in memory, and only while the tool runs.
+  tmpfs:
+    - /work:mode=0700
 
 services:
   postgres:
@@ -29,6 +55,7 @@ services:
     restart: unless-stopped
 
   migrate:
+    image: snapfix/migrator:local
     build:
       context: .
       target: migrator
@@ -41,7 +68,7 @@ services:
 
   # Photos, with an account and key of the shop's own. Which store a shop keeps photos in is still open (M6 Part B).
   azurite:
-    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    image: *photo-store
     command: azurite-blob --blobHost 0.0.0.0 --location /data --silent --disableTelemetry
     environment:
       AZURITE_ACCOUNTS: ${STORAGE_ACCOUNT_NAME:?set in the env file}:${STORAGE_ACCOUNT_KEY:?set in the env file}
@@ -56,6 +83,7 @@ services:
     restart: unless-stopped
 
   api:
+    image: snapfix/api:local
     build:
       context: .
       target: app
@@ -86,7 +114,32 @@ services:
       retries: 30
     restart: unless-stopped
 
+  # Takes a backup into SNAPFIX_BACKUP_DIR. Reads the photo store's data, which the host script has stopped.
+  backup:
+    <<: *backup-tool
+    volumes:
+      - blobdata:/photos:ro
+      # Unset, this is an empty volume without the destination marker, and every backup is refused.
+      - ${SNAPFIX_BACKUP_DIR:-backup-destination-unset}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Checks a backup without touching any installation. The host script mounts the backup and the identity.
+  restore-check:
+    <<: *backup-tool
+
+  # Restores into a fresh project: its empty photo store and its new, empty database.
+  restore:
+    <<: *backup-tool
+    volumes:
+      - blobdata:/photos
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
   blobdata:
   dpkeys:
+  backup-destination-unset:

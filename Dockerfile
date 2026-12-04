@@ -2,6 +2,7 @@
 # Multi-stage build producing two images from one source tree:
 #   --target app       ASP.NET Core API serving the built SPA (one origin, one container)
 #   --target migrator  EF Core migration bundle, run once per deploy before the app starts
+#   --target backup    the backup and restore tool (scripts/backup, ADR 0015), run by the host scripts
 
 # ---- SPA ---------------------------------------------------------------------------------
 FROM node:24-bookworm-slim AS web
@@ -37,3 +38,20 @@ RUN mkdir -p /var/lib/snapfix/keys && chown "$APP_UID" /var/lib/snapfix/keys
 USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "SnapFix.Api.dll"]
+
+# ---- Backup tool -------------------------------------------------------------------------
+# pg_dump and pg_restore of the same major version as the server, age from Debian's own packages, and the list of
+# migrations this version knows, so that a restore can refuse a backup from a newer version.
+FROM postgres:17-bookworm AS backup
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends age tini \
+ && rm -rf /var/lib/apt/lists/*
+COPY src/SnapFix.Api/Infrastructure/Persistence/Migrations/ /tmp/migrations/
+RUN mkdir -p /usr/local/share/snapfix /usr/local/lib/snapfix \
+ && ls /tmp/migrations | sed -nE 's/^([0-9]{14}_[A-Za-z0-9]+)\.cs$/\1/p' | sort > /usr/local/share/snapfix/migrations.txt \
+ && test -s /usr/local/share/snapfix/migrations.txt \
+ && rm -rf /tmp/migrations
+COPY --chmod=0755 scripts/backup/snapfix-backup.sh /usr/local/bin/snapfix-backup
+COPY --chmod=0755 scripts/backup/entry.sh /usr/local/lib/snapfix/entry.sh
+# tini, with -g, passes Ctrl+C and stop signals to the whole tool (pg_restore, age, tar), so that it ends promptly.
+ENTRYPOINT ["tini", "-g", "--", "snapfix-backup"]
