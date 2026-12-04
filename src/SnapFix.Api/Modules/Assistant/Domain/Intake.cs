@@ -18,6 +18,9 @@ public enum IntakeAuthor
 {
     Assistant,
     Staff,
+
+    /// <summary>Typed by the customer at the shop's counter (ADR 0013). As unverified as the assistant's.</summary>
+    Customer,
 }
 
 /// <summary>One recorded value of one field. Rows are only ever added, so every earlier value stays visible.</summary>
@@ -30,14 +33,15 @@ public sealed class IntakeRevision : ITenantOwned
     }
 
     private IntakeRevision(
-        Guid tenantId, Guid conversationId, IntakeField field, string? value, Guid? staffUserId, DateTimeOffset at)
+        Guid tenantId, Guid conversationId, IntakeField field, string? value, Guid? staffUserId, DateTimeOffset at,
+        IntakeAuthor? author = null)
     {
         Id = Guid.CreateVersion7();
         TenantId = tenantId;
         ConversationId = conversationId;
         Field = field;
         Value = value;
-        Author = staffUserId is null ? IntakeAuthor.Assistant : IntakeAuthor.Staff;
+        Author = author ?? (staffUserId is null ? IntakeAuthor.Assistant : IntakeAuthor.Staff);
         StaffUserId = staffUserId;
         RecordedAt = at;
     }
@@ -65,6 +69,13 @@ public sealed class IntakeRevision : ITenantOwned
     public static IntakeRevision ByAssistant(
         Guid tenantId, Guid conversationId, IntakeField field, string value, DateTimeOffset at) =>
         new(tenantId, conversationId, field, Valid(value), null, at);
+
+    /// <summary>What the customer typed at the counter: the device or the symptoms, never a photo observation.</summary>
+    public static IntakeRevision ByCustomer(
+        Guid tenantId, Guid conversationId, IntakeField field, string value, DateTimeOffset at) =>
+        field == IntakeField.PhotoObservation
+            ? throw new ArgumentException("A customer reports a device or symptoms.", nameof(field))
+            : new(tenantId, conversationId, field, Valid(value), null, at, IntakeAuthor.Customer);
 
     /// <param name="tenantId">The shop.</param>
     /// <param name="conversationId">The customer's conversation.</param>
@@ -95,7 +106,8 @@ public sealed record EffectiveIntakeValue(
     string? Value, IntakeAuthor Author, string? AssistantValue, bool IsUnverifiedObservation);
 
 /// <summary>
-/// What counts in an intake: for each field the latest staff correction, and only without one the latest assistant value.
+/// What counts in an intake: for each field the latest staff correction, and only without one the latest value from the
+/// assistant or the customer.
 /// So nothing an assistant records later, however often, replaces a correction.
 /// </summary>
 public static class EffectiveIntake

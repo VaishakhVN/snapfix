@@ -68,6 +68,22 @@ internal sealed class SlotDrafts(
 
     public async Task<bool> TryRequestAsync(
         Guid conversationId, Guid serviceId, Guid offerId, CancellationToken cancellationToken) =>
-        (await offers.RequestAsync(conversationId, serviceId, offerId, cancellationToken)).Outcome
-            is RequestOutcome.Proposed or RequestOutcome.Repeated;
+        (await RequestAsync(conversationId, serviceId, offerId, cancellationToken)).Outcome
+            is ProposalRequestOutcome.Proposed or ProposalRequestOutcome.Repeated;
+
+    public async Task<ProposalRequest> RequestAsync(
+        Guid conversationId, Guid serviceId, Guid offerId, CancellationToken cancellationToken)
+    {
+        var (outcome, proposalId) = await offers.RequestAsync(conversationId, serviceId, offerId, cancellationToken);
+        return new ProposalRequest(
+            outcome switch
+            {
+                RequestOutcome.Proposed => ProposalRequestOutcome.Proposed,
+                RequestOutcome.Repeated => ProposalRequestOutcome.Repeated,
+                RequestOutcome.UnknownOffer => ProposalRequestOutcome.UnknownOffer,
+                RequestOutcome.StaleOffer => ProposalRequestOutcome.StaleOffer,
+                _ => throw new InvalidOperationException("The request has an unknown outcome."),
+            },
+            proposalId);
+    }
 }

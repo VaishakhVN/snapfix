@@ -18,4 +18,28 @@ public interface ISlotDrafts
 
     /// <summary>Proposes an offer to staff. False if it cannot; the caller must then undo what it wrote.</summary>
     Task<bool> TryRequestAsync(Guid conversationId, Guid serviceId, Guid offerId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same, saying what happened and which proposal awaits staff. Unless it is Proposed or Repeated, the caller must
+    /// undo what it wrote.
+    /// </summary>
+    Task<ProposalRequest> RequestAsync(Guid conversationId, Guid serviceId, Guid offerId, CancellationToken cancellationToken);
 }
+
+public enum ProposalRequestOutcome
+{
+    Proposed,
+
+    /// <summary>The same offer already awaits staff.</summary>
+    Repeated,
+
+    /// <summary>Not offered in this conversation for this service.</summary>
+    UnknownOffer,
+
+    /// <summary>The service or its terms changed, or the time is gone. The customer must choose again.</summary>
+    StaleOffer,
+}
+
+/// <param name="Outcome">What happened.</param>
+/// <param name="ProposalId">The proposal that awaits staff, if Proposed or Repeated.</param>
+public sealed record ProposalRequest(ProposalRequestOutcome Outcome, Guid? ProposalId);

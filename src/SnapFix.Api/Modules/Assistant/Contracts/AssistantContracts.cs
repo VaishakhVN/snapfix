@@ -31,7 +31,7 @@ public sealed record IntakeResponse(IReadOnlyList<IntakeFieldResponse> Fields);
 
 /// <param name="Field">Device, Symptoms or PhotoObservation.</param>
 /// <param name="Value">What counts now. Null if nothing was recorded or staff cleared it.</param>
-/// <param name="Author">Who that is from: Assistant or Staff. Null if nothing was recorded.</param>
+/// <param name="Author">Who that is from: Assistant, Customer (at the counter) or Staff. Null if nothing was recorded.</param>
 /// <param name="AssistantValue">What the assistant recorded first. Null if it recorded nothing.</param>
 /// <param name="IsUnverified">Nobody checked what counts now.</param>
 /// <param name="History">Every recorded value, oldest first.</param>
@@ -40,7 +40,7 @@ public sealed record IntakeFieldResponse(
     IReadOnlyList<IntakeRevisionResponse> History);
 
 /// <param name="Value">Null if staff cleared the field.</param>
-/// <param name="Author">Assistant or Staff.</param>
+/// <param name="Author">Assistant, Customer or Staff.</param>
 /// <param name="StaffEmail">Who of the staff. Null for the assistant, or if the account is gone.</param>
 /// <param name="RecordedAt">When.</param>
 public sealed record IntakeRevisionResponse(string? Value, string Author, string? StaffEmail, DateTimeOffset RecordedAt);

@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Modules.Identity.Contracts;
@@ -12,10 +14,21 @@ public static class IdentityModule
     {
         services.AddScoped<IStaffDirectory, StaffDirectory>();
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+        // The default policy, which every plain RequireAuthorization() uses, admits owners and staff only. A counter device
+        // is signed in too, so "signed in" alone would let it read the inbox, photos and bookings (ADR 0013).
         services.AddAuthorizationBuilder()
+            .SetDefaultPolicy(new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .RequireAssertion(c => IsStaff(c.User))
+                .Build())
             .AddPolicy(AuthorizationPolicies.ManageShopConfiguration, policy => policy
                 .RequireAuthenticatedUser()
-                .RequireRole(Roles.Owner));
+                .RequireRole(Roles.Owner)
+                .RequireAssertion(c => IsStaff(c.User)))
+            .AddPolicy(AuthorizationPolicies.SignedIn, policy => policy.RequireAuthenticatedUser())
+            .AddPolicy(AuthorizationPolicies.CounterDevice, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireAssertion(c => c.User.IsInRole(Roles.Counter) && !c.User.IsInRole(Roles.Owner) && !c.User.IsInRole(Roles.Staff)));
 
         services.AddIdentityCore<ApplicationUser>(options =>
             {
@@ -55,4 +68,8 @@ public static class IdentityModule
 
         return services;
     }
+
+    /// <summary>An owner or staff member, and not a counter device.</summary>
+    private static bool IsStaff(ClaimsPrincipal user) =>
+        (user.IsInRole(Roles.Owner) || user.IsInRole(Roles.Staff)) && !user.IsInRole(Roles.Counter);
 }

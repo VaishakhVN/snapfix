@@ -15,6 +15,11 @@ internal sealed class IntakeLog(AppDbContext db, ITenantContext tenant, IConvers
     public Task<bool> RecordAsync(Guid conversationId, IntakeField field, string value, CancellationToken cancellationToken) =>
         AddAsync(conversationId, at => IntakeRevision.ByAssistant(tenant.TenantId, conversationId, field, value, at), cancellationToken);
 
+    /// <summary>What the customer typed at the counter (ADR 0013).</summary>
+    public Task<bool> RecordFromCustomerAsync(
+        Guid conversationId, IntakeField field, string value, CancellationToken cancellationToken) =>
+        AddAsync(conversationId, at => IntakeRevision.ByCustomer(tenant.TenantId, conversationId, field, value, at), cancellationToken);
+
     /// <param name="conversationId">The customer's conversation.</param>
     /// <param name="field">What is corrected.</param>
     /// <param name="value">Null to clear it.</param>

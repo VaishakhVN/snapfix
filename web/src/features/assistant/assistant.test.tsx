@@ -177,6 +177,22 @@ describe("intake", () => {
     ]);
   });
 
+  it("names what a customer typed at the counter as theirs, unverified", async () => {
+    backend(handling(), [
+      device({
+        author: "Customer",
+        assistantValue: null,
+        history: [{ value: "Pixel 7", author: "Customer", staffEmail: null, recordedAt: "2026-12-03T18:30:00Z" }],
+      }),
+    ]);
+    renderApp(`/inbox/${ID}`);
+    expect(await deviceGroup()).toHaveTextContent("Typed by the customer at the counter, unverified");
+    const history = screen.getByRole("list", { name: "History of Device", hidden: true });
+    expect(within(history).getByRole("listitem", { hidden: true })).toHaveTextContent(
+      "Pixel 7 Customer at the counter, Dec 3, 2026, 12:30 PM",
+    );
+  });
+
   it("clears a field, and keeps the text when saving fails or another correction arrives", async () => {
     const state = backend();
     state.fails = true;

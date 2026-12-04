@@ -1,4 +1,4 @@
-# SnapFix: session handoff (Milestone 5 in progress)
+# SnapFix: session handoff (Milestone 6 in progress)
 
 Written 2026-12-04. **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git history.
 Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11.
@@ -9,9 +9,22 @@ Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11.
 [ADR 0006](adr/0006-assistant-proposals-and-appointments.md). **The owner's manual M3 demo is deferred**, and no M4 demo by
 the owner has taken place.
 
-**Milestone 5** is in progress. The Anthropic adapter exists but is offline: live access is off by default, and no
-inference is defensible yet (ADR 0011, section 4). **Provider credentials, external data sharing, live calls and spending are
-separate decisions** by the owner, and none has been made.
+**The roadmap was revised on 2026-12-04** ([plan, section 7](plan.md), deviation D12). The owner's constraint is **$0
+recurring provider or hosting cost**. The first production target is an in-store counter workflow on a shop-owned computer;
+Azure left the numbered roadmap. Every obligation of the old M6 to M8 is mapped by subject in section 7.
+
+**Milestone 5: offline work complete; live acceptance deferred.** The Anthropic adapter exists but is offline: live access is
+off by default, and no inference is defensible yet (ADR 0011, section 4). **Provider credentials, external data sharing, live
+calls and spending are separate decisions** by the owner, and none has been made. The cancelled live smoke test is parked,
+unbuilt and unrun, on the local branch `m5-pr7-live-smoke` (commit `7d18b60`, never pushed): keep it, do not merge it.
+
+**Milestone 6** (in-store counter intake, shop-hosted) is in progress. Design: [ADR 0013](adr/0013-counter-channel.md).
+
+| M6 PR | Content | Status |
+|---|---|---|
+| 1 | Counter channel, backend: device role, one open session per device, server-enforced intake and safety, retry-safe request, outcomes, counter outbox ([ADR 0013](adr/0013-counter-channel.md)) | See the pull requests |
+| 2 | Counter tablet UI and its one E2E story | Plan to be brought back |
+| Part B | What a real shop needs before relying on it: production account setup, a tested restore, the items mapped in plan section 7 | Not started |
 
 | M5 PR | Content | Status |
 |---|---|---|
@@ -20,8 +33,8 @@ separate decisions** by the owner, and none has been made.
 | 3 | Usage ledger: reservations, settlement, recovery, metadata audit, owner usage endpoint ([ADR 0009](adr/0009-model-usage-ledger.md)) | Merged (#65, `154ec86`) |
 | 4 | Photos for the model: exchange selection, RLS-checked reads, bounded preparation, observation gate ([ADR 0010](adr/0010-photos-for-the-model.md)) | Merged (#66, `25c58fe`) |
 | 5 | Anthropic adapter, offline: live-access switch, background readiness, zero SDK retries, sanitized failures, bound analysis ([ADR 0011](adr/0011-anthropic-provider-adapter.md)) | Merged (#67, `2d46bd1`) |
-| 6 | Evaluation harness, offline replay: versioned fixtures, two grades, thresholds, controls, model-reported hazards ([ADR 0012](adr/0012-evaluation-harness.md)) | See the pull requests |
-| 7 | First live smoke test | Decision to be brought back: bound, reservation, budget, what is sent |
+| 6 | Evaluation harness, offline replay: versioned fixtures, two grades, thresholds, controls, model-reported hazards ([ADR 0012](adr/0012-evaluation-harness.md)) | Merged (#68, `b86ea02`) |
+| 7 | First live smoke test | Cancelled by the owner; no provider request was sent. Parked locally (`7d18b60`) |
 
 | M4 PR | Content | Status |
 |---|---|---|
@@ -48,12 +61,16 @@ Migrations of M4: archived services through `ConversationHazard`. All ran on tes
 
 ## Carried forward
 
+Mapped by subject in [plan section 7](plan.md); in short:
+
 | When | What |
 |---|---|
-| M6 | Who may change closures (ADR 0004, obligation 10), with the audit trail |
-| M7 | Retention of the model audit (ADR 0009). Job cleanup, alerts, resolving a job by hand, health of a stuck runner. Managed identity, a provisioned container and https links for storage; a vulnerability check of the Azurite image; dead-lettered photo cleanups |
-| Before production | Enforce `tenants.is_active` everywhere together. Lift the inbox's 5 pages and the limits of the request and appointment lists. Tax presentation of estimates |
-| M8 | **Delivery:** an explicit idempotency and reconciliation strategy for every real provider (accepted for the simulator). Provider authentication. Erasure, including job rows, intake, offers and model invocations, with an audited way around the append-only triggers |
+| M7 (check-in) | Who may change closures (ADR 0004, obligation 10), with the audit trail |
+| M6 Part B (before a shop relies on it) | Production account setup and a tested restore. Job cleanup, alerts, resolving a job by hand, health of a stuck runner; dead-lettered photo cleanups. Provisioned storage and its links on the shop computer; a vulnerability check of the storage image. Enforce `tenants.is_active` everywhere together. Lift the inbox's 5 pages and the limits of the request and appointment lists. Tax presentation of estimates. Retention, export and erasure decided for the pilot's country. Qualified review of the counter's hazard wording |
+| Before the counter accepts photos | HEIC support |
+| With live AI (deferred) | Retention of the model audit (ADR 0009); the M5 live acceptance |
+| Hosted deployment (optional, unnumbered) | Managed identity, Key Vault, OIDC deployment, Azure Monitor |
+| M8+ | **Delivery:** an explicit idempotency and reconciliation strategy for every real provider (accepted for the simulator). Provider authentication. Erasure, including job rows, intake, offers and model invocations, with an audited way around the append-only triggers |
 
 The audit's "Known limits" lists what nobody has verified.
 
@@ -80,7 +97,8 @@ The audit's "Known limits" lists what nobody has verified.
 
 ## To resume
 
-> SnapFix Milestone 5 is in progress; check which of its PRs are merged. Read `CLAUDE.md`, `docs/session-handoff.md` and
-> ADRs 0006 to 0012, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
+> SnapFix Milestone 6 is in progress; check which of its PRs are merged. Read `CLAUDE.md`, `docs/session-handoff.md`, plan
+> section 7 and ADRs 0006 to 0013, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
 > another PR, merge one, or make a provider, credential, data-sharing, live-call or spending decision until I approve it.
-> Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.
+> The constraint is $0 recurring cost. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`, and the parked
+> local commit `7d18b60` on `m5-pr7-live-smoke`.

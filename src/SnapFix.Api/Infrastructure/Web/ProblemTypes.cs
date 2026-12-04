@@ -35,4 +35,7 @@ public static class ProblemTypes
 
     /// <summary>The shop's stored configuration is faulty. A server-side data problem, never "closed".</summary>
     public const string ShopConfiguration = "urn:snapfix:problem:shop-configuration";
+
+    /// <summary>The counter session is not at a stage that allows this, or its request was already submitted (ADR 0013).</summary>
+    public const string CounterStage = "urn:snapfix:problem:counter-stage";
 }

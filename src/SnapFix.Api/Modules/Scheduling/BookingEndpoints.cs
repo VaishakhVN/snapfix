@@ -267,16 +267,7 @@ public static class BookingEndpoints
     private static bool TryReadAmount(string? text, out decimal amount) =>
         decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out amount);
 
-    private static BookingTerms ToTerms(ServiceTerms terms) => new(
-        terms.Name,
-        terms.DurationMinutes,
-        terms.Estimate.Kind.ToString(),
-        Format(terms.Estimate.Min, terms.Estimate.Currency),
-        Format(terms.Estimate.Max, terms.Estimate.Currency),
-        terms.Estimate.Currency);
-
-    private static string? Format(decimal? amount, string? currency) =>
-        amount is { } value && currency is not null ? ServiceEstimate.Format(value, currency) : null;
+    private static BookingTerms ToTerms(ServiceTerms terms) => BookingTerms.From(terms);
 
     private static ConfirmProposalResponse ToResponse(ConfirmResult result) => new(result.AppointmentId!.Value, result.MessageQueued);
 

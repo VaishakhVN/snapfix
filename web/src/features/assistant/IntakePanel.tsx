@@ -53,7 +53,11 @@ function Field({ conversationId, field, shop }: IntakePanelProps & { field: Inta
         <strong>{label}</strong>{" "}
         {field.isUnverified && (
           <span className="tag">
-            {field.field === "PhotoObservation" ? "AI observation, unverified" : "Noted by the assistant, unverified"}
+            {field.field === "PhotoObservation"
+              ? "AI observation, unverified"
+              : field.author === "Customer"
+                ? "Typed by the customer at the counter, unverified"
+                : "Noted by the assistant, unverified"}
           </span>
         )}
         {field.author === "Staff" && <span className="tag">From staff</span>}
@@ -121,7 +125,11 @@ function Field({ conversationId, field, shop }: IntakePanelProps & { field: Inta
                 {entry.value ?? "Cleared"}
                 <span className="hint">
                   {" "}
-                  {entry.author === "Staff" ? (entry.staffEmail ?? "Staff (account removed)") : "Assistant"}
+                  {entry.author === "Staff"
+                    ? (entry.staffEmail ?? "Staff (account removed)")
+                    : entry.author === "Customer"
+                      ? "Customer at the counter"
+                      : "Assistant"}
                   {shop && `, ${formatInstant(entry.recordedAt, shop.timeZone, shop.locale)}`}
                 </span>
               </li>

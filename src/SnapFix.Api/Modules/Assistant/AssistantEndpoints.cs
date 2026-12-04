@@ -115,7 +115,7 @@ public static class AssistantEndpoints
                 active?.Value,
                 active?.Author.ToString(),
                 active?.AssistantValue,
-                active is { Author: IntakeAuthor.Assistant },
+                active is { Author: IntakeAuthor.Assistant or IntakeAuthor.Customer },
                 [.. revisions.Where(r => r.Field == field).Select(r => new IntakeRevisionResponse(
                     r.Value,
                     r.Author.ToString(),

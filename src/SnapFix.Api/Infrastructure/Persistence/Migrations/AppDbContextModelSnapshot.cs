@@ -416,7 +416,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.ToTable("intake_revisions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_intake_revisions_author", "(author = 'Assistant' AND staff_user_id IS NULL AND value IS NOT NULL) OR (author = 'Staff' AND staff_user_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_intake_revisions_author", "(author = 'Assistant' AND staff_user_id IS NULL AND value IS NOT NULL) OR (author = 'Staff' AND staff_user_id IS NOT NULL) OR (author = 'Customer' AND staff_user_id IS NULL AND value IS NOT NULL AND field IN ('Device', 'Symptoms'))");
 
                             t.HasCheckConstraint("ck_intake_revisions_field", "field IN ('Device', 'Symptoms', 'PhotoObservation')");
 
@@ -796,6 +796,121 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.CounterDelivery", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<DateTimeOffset>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.HasKey("TenantId", "MessageId")
+                        .HasName("pk_counter_deliveries");
+
+                    b.ToTable("counter_deliveries", (string)null);
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.CounterSession", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CloseReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("close_reason");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<Guid>("DeviceUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_user_id");
+
+                    b.Property<string>("HandoffReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("handoff_reason");
+
+                    b.Property<DateTimeOffset?>("IntakeCompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("intake_completed_at");
+
+                    b.Property<DateTimeOffset>("LastActivityAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_activity_at");
+
+                    b.Property<DateTimeOffset>("OpenedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("opened_at");
+
+                    b.Property<Guid?>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submission_id");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_counter_sessions");
+
+                    b.HasIndex("DeviceUserId")
+                        .HasDatabaseName("ix_counter_sessions_device_user_id");
+
+                    b.HasIndex("TenantId", "ConversationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_counter_sessions_tenant_id_conversation_id");
+
+                    b.HasIndex("TenantId", "DeviceUserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_counter_sessions_tenant_id_device_user_id")
+                        .HasFilter("closed_at IS NULL");
+
+                    b.HasIndex("TenantId", "Reference")
+                        .IsUnique()
+                        .HasDatabaseName("ix_counter_sessions_tenant_id_reference");
+
+                    b.ToTable("counter_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_counter_sessions_closed", "(closed_at IS NULL AND close_reason IS NULL) OR (closed_at IS NOT NULL AND close_reason IN ('Closed', 'Replaced'))");
+
+                            t.HasCheckConstraint("ck_counter_sessions_handoff", "handoff_reason IS NULL OR handoff_reason IN ('UrgentHazard', 'BatteryHazard', 'LiquidHazard', 'UncheckedHazard')");
+
+                            t.HasCheckConstraint("ck_counter_sessions_intake", "(intake_completed_at IS NULL AND conversation_id IS NULL AND handoff_reason IS NULL) OR (intake_completed_at IS NOT NULL AND conversation_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_counter_sessions_reference", "reference ~ '^K-[0-9A-Z]{8}$'");
+
+                            t.HasCheckConstraint("ck_counter_sessions_submission", "(submission_id IS NULL AND proposal_id IS NULL AND submitted_at IS NULL) OR (submission_id IS NOT NULL AND proposal_id IS NOT NULL AND submitted_at IS NOT NULL AND intake_completed_at IS NOT NULL AND handoff_reason IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.Customer", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -854,9 +969,9 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.ToTable("customer_contacts", null, t =>
                         {
-                            t.HasCheckConstraint("ck_customer_contacts_address", "address ~ '^\\+[1-9][0-9]{1,14}$'");
+                            t.HasCheckConstraint("ck_customer_contacts_address", "(channel = 'Simulated' AND address ~ '^\\+[1-9][0-9]{1,14}$') OR (channel = 'Counter' AND address ~ '^K-[0-9A-Z]{8}$')");
 
-                            t.HasCheckConstraint("ck_customer_contacts_channel", "channel = 'Simulated'");
+                            t.HasCheckConstraint("ck_customer_contacts_channel", "channel IN ('Simulated', 'Counter')");
                         });
                 });
 
@@ -961,7 +1076,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.ToTable("messages", null, t =>
                         {
-                            t.HasCheckConstraint("ck_messages_channel", "channel = 'Simulated'");
+                            t.HasCheckConstraint("ck_messages_channel", "channel IN ('Simulated', 'Counter')");
 
                             t.HasCheckConstraint("ck_messages_direction", "(direction = 'Inbound' AND provider_message_id IS NOT NULL\n  AND client_message_id IS NULL AND sender_user_id IS NULL AND status IS NULL\n  AND origin IS NULL AND appointment_id IS NULL AND delivery_attempted_at IS NULL AND withdrawn_at IS NULL)\nOR (direction = 'Outbound' AND provider_message_id IS NULL AND origin IS NOT NULL\n  AND ((origin = 'Staff' AND client_message_id IS NOT NULL AND sender_user_id IS NOT NULL AND appointment_id IS NULL)\n    OR (origin = 'Assistant' AND client_message_id IS NULL AND sender_user_id IS NULL AND appointment_id IS NULL)\n    OR (origin = 'Confirmation' AND client_message_id IS NULL AND sender_user_id IS NOT NULL AND appointment_id IS NOT NULL))\n  AND status IS NOT NULL AND status IN ('Queued', 'Sent', 'Failed', 'Blocked', 'Cancelled')\n  AND (status <> 'Cancelled' OR withdrawn_at IS NOT NULL)\n  AND text IS NOT NULL AND length(text) <= 2000)");
 
@@ -1906,6 +2021,39 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_conversations_customer_contacts_tenant_id_contact_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.CounterDelivery", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Message", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_counter_deliveries_messages_tenant_id_message_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.CounterSession", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_counter_sessions_asp_net_users_device_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Shops.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_counter_sessions_tenants_tenant_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ConversationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_counter_sessions_conversations_tenant_id_conversation_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.Customer", b =>

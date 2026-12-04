@@ -5,7 +5,8 @@
 > it was restored on 2026-11-25 from the approval record in the planning conversation.
 > Sections 1–4 are reproduced **verbatim**, except that a local Windows user directory in the
 > Context section was replaced with a generic example path. Section 5 (Deviations) and section 6 (Status) were added
-> afterwards and are the only new material; they record what actually differs, not new requirements.
+> afterwards and record what actually differs. Section 7 (Roadmap revision, approved 2026-12-04) is the only change to
+> the milestones; where it differs from section 2, section 7 applies.
 
 ---
 
@@ -297,6 +298,7 @@ accepted the deviation; "Recorded" means it is a factual difference, noted for t
 | D9 | Per-shop data-retention settings (§1.4) | Deferred until deletion exists; a setting that deletes nothing would mislead (ADR 0005) | **Approved** 2026-12-03 |
 | D10 | Simulator available in Development, or to staff with a flag (§2, M3) | Always requires sign-in and the flag, and offers only the signed-in shop's endpoints (ADR 0005) | **Approved** 2026-12-03 |
 | D11 | A reply's amounts must fall within a configured range and its times must be offered slots (§1.5) | Stricter: replies are approved templates with validated, typed references, and the server renders the facts (ADR 0006) | **Approved** 2026-12-03 |
+| D12 | Milestones M6–M8 (§2) and the slice acceptance (§4) | Revised: an in-store counter workflow on a shop-owned computer comes first; Azure leaves the numbered roadmap (section 7) | **Approved** 2026-12-04 |
 
 ### Additions made during implementation (not in the plan)
 These were added because tests or security review showed they were needed. None changes a planned requirement.
@@ -316,3 +318,77 @@ These were added because tests or security review showed they were needed. None 
 As of 2026-12-02, Milestone 1 meets its criteria except for one approved deferral (D3) and one platform
 limitation: required checks cannot be enforced on a free private repository. The evidence for each
 criterion is in [`milestone-1-handoff.md`](milestone-1-handoff.md) §7.
+
+---
+
+## 7. Roadmap revision (approved 2026-12-04)
+
+**Why.** The owner's constraint is **no recurring provider or hosting cost to the owner**. The first production target is
+therefore the shop's own computer, with customers served **in the shop** on a counter tablet. Live AI stays off. The
+scripted assistant remains, for tests only.
+
+### Milestones
+
+| Before | After | What changes |
+|---|---|---|
+| M1–M4 | M1–M4 | Unchanged and closed |
+| M5 — Real AI provider | **M5 — Real AI provider: offline work complete; live acceptance deferred** | PRs 1–6 merged. The live smoke test (PR 7) was cancelled; its work is parked unmerged on the branch `m5-pr7-live-smoke`. M5 is not closed |
+| — | **M6 — In-store counter intake, shop-hosted** (new) | Part A proves the workflow; Part B is the gate before a real shop relies on it |
+| M6 — Check-in → Work Order (slice complete) | **M7 — Check-in → Work Order** | Unchanged in content. The slice now starts at counter intake instead of a simulated message |
+| M7 — Azure deployment | Optional, not numbered: **hosted deployment** | It has a recurring cost. Every obligation it held is mapped below; none is dropped |
+| M8+ — Real channel, then the operations features | **M8+** (unchanged) | A real channel's cost is the shop's, not the owner's |
+
+**M5: what the offline work shows, and what it does not.** The replay of `eval-fixtures-v1` passes: pre-model hard cases
+4/4, model-evaluated hard cases 7/7 for both behaviour and enforcement, quality 8/8, enforcement 19/19 (ADR 0012). That
+proves the harness and the application, **not any model**. No provider request has ever been sent. These criteria are
+**deferred, not dropped**, and must be met before any live AI serves a customer:
+- the M5 exit criteria: 100% on hard-policy evals and at least 90% on quality evals, against the configured real model;
+- the startup check, and a smoke test with real credentials, that the configured model exists and takes images (§1.5);
+- images sent to a real model (ADR 0010 is fake-only);
+- real tokens, latency and cost in the audit, and a spend ceiling above zero (ADR 0009, ADR 0011);
+- a defensible input bound (ADR 0011, section 4);
+- in §4, "M5's eval suite must also pass its 100% hard-policy threshold against the configured real model".
+
+### M6 — In-store counter intake, shop-hosted
+
+**Part A: prove the workflow.** A counter device signs in for its shop. Each customer gets a fresh, server-enforced session
+with no account: guided device and problem intake with safety questions, then a service and a time from the shop's real
+offers. The request becomes a proposal through the existing path, and staff confirm it from the existing inbox. The
+tablet shows pending, confirmed or rejected for its own session only. PR 1 is the backend; PR 2 is the tablet UI and one
+end-to-end browser story.
+
+**Part B: before a real shop relies on it.**
+- Production account setup without the development seeder: the shop, its owner, staff and counter devices.
+- A production run mode: no seeder, no simulator, no assistant provider; persisted Data Protection keys; `AllowedHosts`;
+  storage provisioned outside development; the production configuration tested.
+- Backups of the database and photos, and a **tested restore**: automated in CI, and drilled on the shop's computer.
+- HTTPS on the shop's network for staff devices and the tablet, with forwarded headers if a proxy terminates TLS.
+- The **qualified review of the hazard wording** before any customer outside the test environment sees it (ADR 0006).
+- **Tax presentation of estimates**, which the tablet shows to customers.
+- The upgrade procedure: the preflight before migrations, and mixed versions (ADR 0004).
+- Whether retention, export and erasure are required before go-live in the pilot shop's country (the owner's decision).
+
+### Where older milestone references now belong, by subject
+
+ADRs and earlier documents keep their wording. Read their milestone numbers through this table.
+
+| Subject | Written as | Now |
+|---|---|---|
+| Who may change closures, with an audit trail (ADR 0004 obligation 10, ADR 0006) | M6 | M7 |
+| Forwarded headers, so TLS ended by a proxy is seen as HTTPS (ADR 0003) | M7 | M6 Part B if the shop uses a proxy; hosted deployment otherwise |
+| Persisted Data Protection keys, `AllowedHosts`, E2E of the production configuration (M1 handoff) | M7 | M6 Part B |
+| Login rate limits behind a reverse proxy (`RateLimitPolicies`) | M7 | M6 Part B if a proxy is used; hosted deployment otherwise |
+| Preflight before migrations in automated deployments; mixed versions (ADR 0004, README) | M7 | M6 Part B (upgrade procedure) |
+| Provisioned storage containers (`BlobStore`) | M7 | M6 Part B |
+| Managed identity, user-delegation links, Key Vault, OIDC deployment, Azure Monitor (plan §2, ADR 0005) | M7 | Hosted deployment (optional) |
+| HTTPS-only photo links | M7 | M6 Part B (on the shop's network) |
+| Production photo storage: Azurite is an emulator, and its image needs a vulnerability check | M7 | M6 Part B: decide the shop-hosted store |
+| HEIC decision | M7 | Before the counter accepts photos |
+| Monitoring of dead-lettered jobs, failed cleanups and the oldest unfinished job; resolving a job by hand; a stuck runner in health checks; deleting old jobs (ADR 0005) | M7 | M6 Part B (minimum operations) |
+| Retention of the model audit (ADR 0009) | M7 | With live AI (M5, deferred) |
+| Enforcing `tenants.is_active` everywhere (ADR 0005) | Decide by M7 | M6 Part B |
+| Inbox page limit and list limits; tax presentation of estimates (handoff) | Before production | M6 Part B |
+| Retention, export and erasure, including job rows, intake, offers, model invocations and an audited way around the append-only triggers (ADR 0005, ADR 0009) | M8 | Decided in M6 Part B for the pilot's country; built there if required, otherwise M8+ |
+| Provider authentication before routing; idempotency and reconciliation of every real provider; opt-out languages and legal review; media fetched in a job (ADR 0005) | M8 | M8+, with the first real channel. The counter is not a provider channel: its shop comes from the device's sign-in |
+| No real customer before a real channel (ADR 0011) | M8 | Customers are served at the counter from M6. A model still answers no customer until the deferred M5 criteria are met |
+

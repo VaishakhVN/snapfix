@@ -1,5 +1,6 @@
 using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Modules.Conversations.Contracts;
+using SnapFix.Api.Modules.Conversations.Counter;
 using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Photos;
 
@@ -17,6 +18,8 @@ public static class ConversationsModule
         services.AddScoped<ITurnConversations, TurnConversations>();
         services.AddScoped<SaveReply>();
         services.AddScoped<IOutboundChannel, SimulatedChannel>();
+        services.AddScoped<IOutboundChannel, CounterChannel>();
+        services.AddScoped<CounterSessions>();
         services.AddJobHandler<DeliverReply>(DeliverReply.Kind);
         services.AddSingleton<PhotoDecodeGate>();
         services.AddSingleton<PhotoProcessor>();
