@@ -38,4 +38,9 @@ export const server = setupServer(
 export const signedIn = [
   http.get("*/api/auth/me", () => HttpResponse.json(session)),
   http.get("*/api/shop", () => HttpResponse.json(shop)),
+  http.get("*/api/shop/assistant", () => HttpResponse.json({ enabled: false, isAvailable: true })),
+  http.get("*/api/shop/services", () => HttpResponse.json([])),
+  http.get("*/api/proposals", () => HttpResponse.json({ items: [], hasMore: false })),
+  http.get("*/api/appointments", () => HttpResponse.json({ items: [], hasMore: false })),
+  http.get("*/api/conversations/:id/intake", () => HttpResponse.json({ fields: [] })),
 ];

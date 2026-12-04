@@ -21,11 +21,13 @@ export function PageLayout({ children }: { children: ReactNode }) {
             Home
           </NavLink>
           <NavLink to="/inbox">Inbox</NavLink>
+          <NavLink to="/bookings">Requests</NavLink>
           <NavLink to="/availability">Availability</NavLink>
           <NavLink to="/settings/profile">Shop profile</NavLink>
           <NavLink to="/settings/hours">Weekly hours</NavLink>
           <NavLink to="/settings/closures">Closures</NavLink>
           <NavLink to="/settings/services">Services</NavLink>
+          <NavLink to="/settings/assistant">Assistant</NavLink>
           {session.data?.simulatorEnabled && <NavLink to="/simulator">Simulator</NavLink>}
         </nav>
         <span className="user">{session.data?.email}</span>

@@ -3,9 +3,9 @@
 SaaS for independent electronics repair shops, built around an AI front desk that collects
 problems and photos from customers and proposes appointments for staff to confirm.
 
-**Status:** Milestone 3. Owners configure the shop; owners and staff see the times a service could be performed,
-read customers' messages and photos in an inbox, and reply. Customers are played in a simulator: no real channel is
-connected, and neither the AI assistant nor bookings exist yet. Use invented data only.
+**Status:** Milestone 4. Owners configure the shop; owners and staff read customers' messages and photos in an inbox, reply,
+and confirm, change, reject or cancel appointments. A scripted assistant collects the problem and passes on requests; only
+staff book. Customers are played in a simulator: no real channel and no real AI model is connected. Use invented data only.
 Multi-tenant isolation is enforced by PostgreSQL row-level security, and CI covers unit,
 integration and end-to-end tests.
 
@@ -39,6 +39,14 @@ Open http://localhost:8080 and sign in with a seeded owner. The password for bot
 
 Reset everything (including the database) with `docker compose down -v`.
 
+### Try the assistant
+
+The local stack has a scripted assistant (`Assistant__Provider: Fake`), which refuses to start without the simulator. It is off
+in every shop. As the owner: add weekly hours and a service, then **Assistant** → **Turn the assistant on**. In the
+**Simulator**, write as a customer, waiting for each answer: `Hello`, the device (`A Pixel 7 phone`), the problem (`It is
+slow`), `No`, the service's name, and the number of a time. Then decide the request under **Requests** or in the conversation.
+Any other answer, or `person`, hands over to staff. After staff let the assistant answer again, `Hello` starts over.
+
 ### Inner-loop development
 
 Use the compose database and photo storage (Azurite) with a hot-reloading API and SPA (requires .NET SDK 10 and Node ≥ 22.22):
@@ -69,10 +77,10 @@ project in `down -v`, as above: a bare one can delete the everyday database.
 
 | Suite | What it proves |
 |---|---|
-| `tests/SnapFix.UnitTests` | Tenant context rules, domain validation, EF tenant guards, slot generation, photo cleaning, module boundaries (architecture tests) |
-| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and Azurite: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, messages, photos, opt-out, jobs and delivery (including killed processes), health, OpenAPI contract |
+| `tests/SnapFix.UnitTests` | Tenant context rules, domain validation, EF tenant guards, slot generation, photo cleaning, hazard and reply rules, module boundaries (architecture tests) |
+| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and Azurite: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, messages, photos, opt-out, jobs and delivery (including killed processes), bookings and their races, assistant turns, health, OpenAPI contract |
 | `web/src/**/*.test.tsx` | Every screen, including polling, lost answers and conflicts; route guard; API client (antiforgery header, retry, problem details) |
-| `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags, configuring a shop and seeing its availability, the customer-to-staff round trip with photos, opt-out |
+| `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags, configuring a shop and seeing its availability, the customer-to-staff round trip with photos, opt-out, the assistant from first message to confirmed appointment |
 
 ## Changing the API contract
 

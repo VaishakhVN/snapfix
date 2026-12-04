@@ -49,8 +49,9 @@ public static class BookingEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    /// <summary>Returns the proposals that staff have not decided, oldest first.</summary>
+    /// <summary>Returns the proposals that staff have not decided, oldest first: the shop's, or one conversation's.</summary>
     internal static async Task<Ok<ProposalList>> GetProposals(
+        Guid? conversationId,
         AppDbContext db,
         IBookingConversations conversations,
         IShopConfigurationReader shops,
@@ -58,7 +59,8 @@ public static class BookingEndpoints
         CancellationToken cancellationToken)
     {
         var rows = await db.Set<AppointmentProposal>().AsNoTracking()
-            .Where(p => p.Status == ProposalStatus.PendingStaffReview)
+            .Where(p => p.Status == ProposalStatus.PendingStaffReview
+                && (conversationId == null || p.ConversationId == conversationId))
             .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
             .Take(MaxProposals + 1)
             .ToListAsync(cancellationToken);
@@ -144,8 +146,12 @@ public static class BookingEndpoints
             _ => Decided(),
         };
 
-    /// <summary>Returns the confirmed appointments that have not ended, earliest first, with what changed since.</summary>
+    /// <summary>
+    /// Returns the confirmed appointments that have not ended, earliest first, with what changed since: the shop's, or one
+    /// conversation's.
+    /// </summary>
     internal static async Task<Results<Ok<AppointmentList>, ProblemHttpResult>> GetAppointments(
+        Guid? conversationId,
         AppDbContext db,
         ShopCalendar calendar,
         IBookingConversations conversations,
@@ -167,7 +173,8 @@ public static class BookingEndpoints
 
         var now = shop.Now.ToDateTimeOffset();
         var rows = await db.Set<Appointment>().AsNoTracking()
-            .Where(a => a.Status == AppointmentStatus.Confirmed && a.Time.EndsAt > now)
+            .Where(a => a.Status == AppointmentStatus.Confirmed && a.Time.EndsAt > now
+                && (conversationId == null || a.ConversationId == conversationId))
             .OrderBy(a => a.Time.StartsAt).ThenBy(a => a.Id)
             .Take(MaxAppointments + 1)
             .ToListAsync(cancellationToken);

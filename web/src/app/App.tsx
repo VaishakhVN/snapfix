@@ -1,7 +1,9 @@
 import { Navigate, Route, Routes } from "react-router";
 import { LoginPage } from "../features/auth/LoginPage";
 import { RequireAuth } from "../features/auth/RequireAuth";
+import { AssistantPage } from "../features/assistant/AssistantPage";
 import { AvailabilityPage } from "../features/availability/AvailabilityPage";
+import { BookingsPage } from "../features/bookings/BookingsPage";
 import { ClosuresPage } from "../features/closures/ClosuresPage";
 import { ConversationRoute } from "../features/inbox/ConversationPage";
 import { InboxPage } from "../features/inbox/InboxPage";
@@ -20,11 +22,13 @@ export function App() {
         <Route path="/inbox" element={<InboxPage />} />
         <Route path="/inbox/:id" element={<ConversationRoute />} />
         <Route path="/simulator" element={<SimulatorRoute />} />
+        <Route path="/bookings" element={<BookingsPage />} />
         <Route path="/availability" element={<AvailabilityPage />} />
         <Route path="/settings/profile" element={<ProfilePage />} />
         <Route path="/settings/hours" element={<HoursPage />} />
         <Route path="/settings/closures" element={<ClosuresPage />} />
         <Route path="/settings/services" element={<ServicesPage />} />
+        <Route path="/settings/assistant" element={<AssistantPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

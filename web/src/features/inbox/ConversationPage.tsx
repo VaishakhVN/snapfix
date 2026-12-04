@@ -3,6 +3,10 @@ import { Link, useParams } from "react-router";
 import { PageLayout } from "../../app/PageLayout";
 import type { Message, Shop } from "../../api/client";
 import { formatInstant } from "../../format";
+import { HandlingPanel } from "../assistant/HandlingPanel";
+import { IntakePanel } from "../assistant/IntakePanel";
+import { Appointments } from "../bookings/Appointments";
+import { Requests } from "../bookings/RequestReview";
 import { useShop } from "../shop/shop";
 import { resolveSaved, useDraft } from "./drafts";
 import { describeStatus, itemsOf, MAX_PAGES, pollErrorOf, statusOf, useMessages } from "./inbox";
@@ -55,6 +59,7 @@ function ConversationPage({ id }: { id: string }) {
         {pollError && <PollNotice error={pollError} hasData={newest !== undefined} retry={() => void query.refetch()} />}
         {newest && (
           <>
+            <HandlingPanel conversationId={id} handling={newest.handling} shop={shop} />
             {query.isFetchNextPageError && !pollError && <p role="alert">Could not load older messages.</p>}
             <MessageList
               conversationId={id}
@@ -68,9 +73,18 @@ function ConversationPage({ id }: { id: string }) {
           </>
         )}
       </section>
+      {newest && (
+        <>
+          <Requests conversationId={id} />
+          <Appointments conversationId={id} />
+          <IntakePanel conversationId={id} shop={shop} />
+        </>
+      )}
     </PageLayout>
   );
 }
+
+const SENDERS: Readonly<Record<string, string>> = { Assistant: "Assistant", Confirmation: "Shop, confirmation" };
 
 interface MessageListProps {
   conversationId: string;
@@ -138,7 +152,7 @@ function MessageList({ conversationId, messages, shop, older, isLoadingOlder, on
           {messages.map((message) => (
             <li key={message.id} className={message.direction === "Outbound" ? "message outbound" : "message"}>
               <p className="hint">
-                {message.direction === "Outbound" ? "Shop" : "Customer"}
+                {message.direction === "Outbound" ? (SENDERS[message.origin ?? ""] ?? "Shop") : "Customer"}
                 {shop && `, ${formatInstant(message.at, shop.timeZone, shop.locale)}`}
               </p>
               {message.text !== null && <p className="message-text">{message.text}</p>}

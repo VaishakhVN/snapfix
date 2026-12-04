@@ -67,6 +67,8 @@ public static class ConversationEndpoints
                 conversation.HandledBy,
                 conversation.HandlingReason,
                 conversation.NeedsAttention,
+                conversation.HazardReportedAt,
+                conversation.HazardNeedsAttention,
                 contact.Address,
                 Consent = db.Set<ConsentEvent>().Where(e => e.ContactId == contact.Id)
                     .OrderByDescending(e => e.Sequence).Select(e => (ConsentChange?)e.Change).FirstOrDefault(),
@@ -92,7 +94,8 @@ public static class ConversationEndpoints
             r.Latest is null
                 ? null
                 : new MessagePreview(r.Latest.Direction.ToString(), r.Latest.Text, r.Latest.Photos, r.Latest.Status?.ToString()),
-            ToHandling(r.HandledBy, r.HandlingReason, r.NeedsAttention)))
+            new ConversationHandling(
+                r.HandledBy.ToString(), r.HandlingReason?.ToString(), r.NeedsAttention, r.HazardReportedAt, r.HazardNeedsAttention)))
             .ToList();
         response.Headers.CacheControl = "no-store";
         return TypedResults.Ok(new ConversationPage(
@@ -118,7 +121,16 @@ public static class ConversationEndpoints
             from conversation in db.Set<Conversation>()
             join c in db.Set<CustomerContact>() on conversation.ContactId equals c.Id
             where conversation.Id == id
-            select new { c.Id, c.Address, conversation.HandledBy, conversation.HandlingReason, conversation.NeedsAttention }).SingleOrDefaultAsync(cancellationToken);
+            select new
+            {
+                c.Id,
+                c.Address,
+                conversation.HandledBy,
+                conversation.HandlingReason,
+                conversation.NeedsAttention,
+                conversation.HazardReportedAt,
+                conversation.HazardNeedsAttention,
+            }).SingleOrDefaultAsync(cancellationToken);
         if (contact is null)
         {
             return NotFound();
@@ -140,7 +152,9 @@ public static class ConversationEndpoints
         return TypedResults.Ok(new MessagePage(
             contact.Address,
             await consent.IsOptedOutAsync(contact.Id, cancellationToken),
-            ToHandling(contact.HandledBy, contact.HandlingReason, contact.NeedsAttention),
+            new ConversationHandling(
+                contact.HandledBy.ToString(), contact.HandlingReason?.ToString(), contact.NeedsAttention,
+                contact.HazardReportedAt, contact.HazardNeedsAttention),
             [.. page.Select(m => new MessageResponse(
                 m.Id, m.Direction.ToString(), m.Text, m.ReceivedAt, m.Status?.ToString(), m.ClientMessageId, m.Origin?.ToString(),
                 [.. photos[m.Id].Select(p => new PhotoResponse(p.Id, p.Width, p.Height))]))],
@@ -199,12 +213,10 @@ public static class ConversationEndpoints
                 .SetProperty(c => c.HandlingReason, (HandlingReason?)null),
             cancellationToken);
         await db.Set<Conversation>().Where(c => c.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.NeedsAttention, false), cancellationToken);
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(c => c.NeedsAttention, false).SetProperty(c => c.HazardNeedsAttention, false), cancellationToken);
         return TypedResults.NoContent();
     }
-
-    private static ConversationHandling ToHandling(ConversationHandler by, HandlingReason? reason, bool needsAttention) =>
-        new(by.ToString(), reason?.ToString(), needsAttention);
 
     private static ProblemHttpResult NotFound() =>
         TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Conversation not found.");

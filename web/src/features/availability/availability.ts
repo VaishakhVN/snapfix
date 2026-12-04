@@ -70,13 +70,13 @@ export function previousPage(request: AvailabilityRequest, answer: Availability)
 
 // --- Times. Read from the server's text and never converted. ---
 
-interface LocalTime {
+export interface LocalTime {
   readonly date: string;
   readonly minute: number;
   readonly offset: string;
 }
 
-function parseLocalTime(text: string): LocalTime {
+export function parseLocalTime(text: string): LocalTime {
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):00(?:\.0+)?(Z|[+-]\d{2}:\d{2})$/.exec(text);
   const [, date, hour, minute, offset] = match ?? [];
   if (!date || !hour || !minute || !offset) throw new Error(`Not a local time with an offset: ${text}`);

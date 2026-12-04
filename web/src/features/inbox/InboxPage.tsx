@@ -1,7 +1,8 @@
 import { Link } from "react-router";
 import { PageLayout } from "../../app/PageLayout";
-import type { MessagePreview } from "../../api/client";
+import type { Handling, MessagePreview } from "../../api/client";
 import { formatInstant } from "../../format";
+import { useAssistantSettings } from "../assistant/assistant";
 import { useShop } from "../shop/shop";
 import { describeStatus, itemsOf, MAX_PAGES, pollErrorOf, useConversations } from "./inbox";
 import { PollNotice } from "./PollNotice";
@@ -26,7 +27,8 @@ export function InboxPage() {
             {conversations.map((conversation) => (
               <li key={conversation.id}>
                 <Link to={`/inbox/${conversation.id}`}>{conversation.contactAddress}</Link>{" "}
-                {conversation.isOptedOut && <span className="tag">Opted out</span>}
+                {conversation.isOptedOut && <span className="tag">Opted out</span>}{" "}
+                <HandlingTags handling={conversation.handling} />
                 <p className="preview">{conversation.latestMessage && describePreview(conversation.latestMessage)}</p>
                 <p className="hint">
                   {shop && formatInstant(conversation.lastActivityAt, shop.timeZone, shop.locale)}{" "}
@@ -54,6 +56,19 @@ export function InboxPage() {
           ))}
       </section>
     </PageLayout>
+  );
+}
+
+/** A hazard that staff dealt with stays visible, and looks different from one that waits. */
+function HandlingTags({ handling }: { handling: Handling }) {
+  const isOn = useAssistantSettings().data?.enabled ?? false;
+  return (
+    <>
+      {handling.hazardNeedsAttention && <strong className="tag">Possible hazard: needs attention now</strong>}
+      {!handling.hazardNeedsAttention && handling.needsAttention && <strong className="tag">Needs attention</strong>}
+      {!handling.hazardNeedsAttention && handling.hazardReportedAt && <span className="tag">Possible hazard earlier</span>}
+      {isOn && <span className="tag">{handling.handledBy === "Staff" ? "Staff answer" : "Assistant answers"}</span>}
+    </>
   );
 }
 

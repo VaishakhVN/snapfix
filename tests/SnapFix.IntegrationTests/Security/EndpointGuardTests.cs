@@ -14,7 +14,7 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
     private static readonly HashSet<string> ExemptWrites =
     [
         "Login", "Logout", "ApiNotFound", "CreateReply", "SendSimulatorMessage",
-        "ResumeAssistant", "ConfirmProposal", "RejectProposal", "CancelAppointment",
+        "ResumeAssistant", "CorrectIntake", "ConfirmProposal", "RejectProposal", "CancelAppointment",
     ];
 
     /// <summary>Endpoints that work without a tenant: sign-in, session and the 404 catch-all.</summary>

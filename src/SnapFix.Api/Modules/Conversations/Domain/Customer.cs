@@ -61,6 +61,12 @@ public sealed class Conversation : ITenantOwned
 
     /// <summary>The customer is waiting for staff, or a hazard was reported. A staff reply or resuming clears it.</summary>
     public bool NeedsAttention { get; private set; }
+
+    /// <summary>When a hazard was last reported. It stays, so that staff still see it after they dealt with it.</summary>
+    public DateTimeOffset? HazardReportedAt { get; private set; }
+
+    /// <summary>A hazard is among what needs attention. Cleared with it.</summary>
+    public bool HazardNeedsAttention { get; private set; }
 }
 
 /// <summary>Who answers. The assistant answers nothing while its shop's switch is off (ADR 0006).</summary>

@@ -11,13 +11,21 @@ import { inboxQueryKey, MAX_PAGES, messagesQueryKey, POLL_MS } from "./inbox";
 const A = "0198a1b2-0000-7000-8000-00000000000a";
 const B = "0198a1b2-0000-7000-8000-00000000000b";
 
+const handling = {
+  handledBy: "Assistant",
+  reason: null,
+  needsAttention: false,
+  hazardReportedAt: null,
+  hazardNeedsAttention: false,
+};
+
 const conversation = (id: string, values: Partial<ConversationSummary> = {}): ConversationSummary => ({
   id,
   contactAddress: `+1555${id.slice(-4)}`,
   isOptedOut: false,
   lastActivityAt: "2026-12-03T18:30:00Z",
   latestMessage: { direction: "Inbound", text: `preview ${id}`, photoCount: 0, status: null },
-  handling: { handledBy: "Assistant", reason: null, needsAttention: false },
+  handling,
   ...values,
 });
 
@@ -60,7 +68,7 @@ function backend() {
       if (answer) return answer;
       const items = state.messages[id];
       if (!items) return problem(404, "Conversation not found.");
-      return HttpResponse.json({ contactAddress: `+1${id.slice(-4)}`, isOptedOut: state.isOptedOut, items, nextCursor: null });
+      return HttpResponse.json({ contactAddress: `+1${id.slice(-4)}`, isOptedOut: state.isOptedOut, handling, items, nextCursor: null });
     }),
     http.post("*/api/conversations/:id/replies", async ({ params, request }) => {
       if (request.headers.get(TOKEN.headerName) !== TOKEN.token) return problem(400, "No antiforgery token.");
@@ -193,7 +201,7 @@ describe("inbox", () => {
 
 it.each([
   ["/inbox", "Load more", { items: [conversation(A)], nextCursor: "x" }],
-  [`/inbox/${A}`, "Load older messages", { contactAddress: "+1", isOptedOut: false, items: [message("1")], nextCursor: "x" }],
+  [`/inbox/${A}`, "Load older messages", { contactAddress: "+1", isOptedOut: false, handling, items: [message("1")], nextCursor: "x" }],
 ])("says that the session ended when it does so while loading more (%s)", async (path, name, page) => {
   backend();
   const answer = ({ request }: { request: Request }) =>
@@ -339,6 +347,7 @@ describe("conversation", () => {
         return HttpResponse.json({
           contactAddress: "+1",
           isOptedOut: false,
+          handling,
           items: [message(`p${page}`)],
           nextCursor: String(page + 1),
         });

@@ -35,9 +35,7 @@ public static class AssistantModule
         services.AddScoped<TurnTools>();
         services.AddScoped<IInboundMessageListener, TurnTrigger>();
         services.AddJobHandler<TurnRunner>(TurnRunner.Kind);
-
-        // Until PR 5's demonstration script, it only gives up.
-        services.AddSingleton<IAssistantModel>(new FakeAssistantModel(_ => new AssistantModelOutput.HandOff()));
+        services.AddSingleton<IAssistantModel>(new FakeAssistantModel(DemoScript.Next));
         return services;
     }
 }

@@ -80,7 +80,13 @@ internal sealed class TurnConversations(AppDbContext db, ITenantContext tenant, 
                 .SetProperty(c => c.NeedsAttention, true),
             cancellationToken);
 
-    public Task AskForAttentionAsync(Guid conversationId, CancellationToken cancellationToken) =>
-        db.Set<Conversation>().Where(c => c.Id == conversationId)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.NeedsAttention, true), cancellationToken);
+    public Task ReportHazardAsync(Guid conversationId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        return db.Set<Conversation>().Where(c => c.Id == conversationId).ExecuteUpdateAsync(
+            s => s.SetProperty(c => c.NeedsAttention, true)
+                .SetProperty(c => c.HazardNeedsAttention, true)
+                .SetProperty(c => c.HazardReportedAt, now),
+            cancellationToken);
+    }
 }
