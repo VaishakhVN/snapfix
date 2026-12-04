@@ -74,7 +74,7 @@ public static class BookingEndpoints
                 contacts[p.ConversationId].Address,
                 contacts[p.ConversationId].IsOptedOut,
                 p.ServiceId,
-                ToInterval(p.Time),
+                p.Time.ToInterval(),
                 ToTerms(p.Terms),
                 services.TryGetValue(p.ServiceId, out var current) ? ToTerms(current) : null,
                 p.CreatedAt))],
@@ -183,7 +183,7 @@ public static class BookingEndpoints
                 a.ConversationId,
                 contacts[a.ConversationId].Address,
                 a.ServiceId,
-                ToInterval(a.Time),
+                a.Time.ToInterval(),
                 ToTerms(a.Terms),
                 confirmations.GetValueOrDefault(a.Id, ConfirmationDelivery.None).ToString(),
                 Warnings(a, shop, services.GetValueOrDefault(a.ServiceId))))],
@@ -270,11 +270,6 @@ public static class BookingEndpoints
 
     private static string? Format(decimal? amount, string? currency) =>
         amount is { } value && currency is not null ? ServiceEstimate.Format(value, currency) : null;
-
-    private static BookingInterval ToInterval(BookingTime time) => new(
-        time.StartsAt.ToOffset(TimeSpan.FromSeconds(time.StartOffsetSeconds)),
-        time.EndsAt.ToOffset(TimeSpan.FromSeconds(time.EndOffsetSeconds)),
-        time.TimeZone);
 
     private static ConfirmProposalResponse ToResponse(ConfirmResult result) => new(result.AppointmentId!.Value, result.MessageQueued);
 

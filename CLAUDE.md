@@ -57,4 +57,7 @@ Requirements: docs/plan.md.
 ## Product guardrails (from the approved plan)
 - The AI must never invent availability, diagnoses, inventory or prices. Staff confirm bookings
   and every consequential action.
+- A model's reply is a template and references. `ReplyComposer` resolves, checks and renders it; never send a model's own text.
+  `Handoffs.BeforeModel` runs before any model, and its copy is approved wording: do not edit it without the owner.
+- `intake_revisions` is append-only. Read values through `EffectiveIntake`, so that staff corrections win.
 - AI model ids are configuration, verified against the provider. Never hard-code them.

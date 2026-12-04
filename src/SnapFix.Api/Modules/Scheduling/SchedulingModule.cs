@@ -1,3 +1,5 @@
+using SnapFix.Api.Modules.Scheduling.Contracts;
+
 namespace SnapFix.Api.Modules.Scheduling;
 
 public static class SchedulingModule
@@ -6,6 +8,7 @@ public static class SchedulingModule
     {
         services.AddScoped<ShopCalendar>();
         services.AddScoped<SlotOffers>();
+        services.AddScoped<ISlotFacts, SlotFacts>();
         services.AddScoped<ProposalLock>();
         services.AddScoped<ConfirmProposal>();
         services.AddScoped<RejectProposal>();

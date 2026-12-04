@@ -128,12 +128,26 @@ currency change. Snapshots have no such key. Migrating down makes archived servi
 - **Handling.** A conversation is handled by the assistant or by staff, with a reason and whether the customer is waiting. A
   staff reply sets staff; a rejection sets staff, waiting. Resuming sets the assistant. Existing conversations start with the
   assistant, which does nothing while its shop's switch is off.
+- **Migrating down** works only while every outbound message is a staff reply. Once a confirmation or an assistant message
+  exists, the old constraints refuse it and the down-migration fails, changing nothing. Recover by restoring a backup or
+  fixing forward. Do not delete messages to make it pass.
 
 ## 5. Assistant (PRs 3 and 4)
 - **D11.** The model chooses approved customer-facing templates and gives typed references to services, prices, slots and
   troubleshooting steps. The server validates each and renders the facts. An unknown or mismatched reference causes a
-  handoff. Hazards (battery, liquid, smoke) use fixed handoff text, reviewed in PR 3. The assistant may say that a proposal
+  handoff. Hazards (battery, liquid, smoke) use fixed handoff text (below). The assistant may say that a proposal
   awaits staff confirmation. Booking-success wording belongs to the staff confirmation path only.
+- **One copy of the facts.** Services, offers, the pending request and library entries are resolved once, in the shop and
+  conversation, then checked and rendered from that copy. An offer counts only if it still holds exactly; a price read
+  separately must match its terms.
+- **Hazards** are found in the customer's English text before the model, without a model. Explicit danger signs (smoke, fire,
+  swelling, hissing, extreme heat, a burning smell) come first, then battery, then liquid. The check knows no negation and
+  hands off conservatively: every battery complaint, in M4. The turn sends only the approved text. It is for the simulator:
+  **a qualified review of the copy and the terms is required before a real customer.** Other languages are not detected.
+- **Intake.** Append-only revisions by the assistant or staff. Per field, the latest staff correction is active, or, without
+  one, the latest assistant value. Clearing is a correction. Limitation: a conversation has no separate cases yet, so a
+  correction also holds for the customer's next device, until staff correct it again.
+- **Provider.** None, or `Fake`, which startup refuses without the simulator. No real provider exists.
 - **Commit.** Before any buffered effect, the transaction checks the job lease, the source message (no newer one), the handling
   state, the shop's switch and the opt-out.
 - **Counting.** A logical turn counts once, whatever its retries.

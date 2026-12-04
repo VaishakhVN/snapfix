@@ -24,6 +24,13 @@ internal enum RequestOutcome
 internal sealed class SlotOffers(
     AppDbContext db, ITenantContext tenant, ShopCalendar calendar, IConversationLock conversations, TimeProvider time)
 {
+    /// <summary>Whether the offer still holds exactly as it was made. The view is its service's, or null if that is gone.</summary>
+    public static bool IsCurrent(OfferedSlot offer, CalendarView? view) =>
+        view is not null
+        && view.Service == offer.Terms
+        && view.Find(offer.Time.StartsAt, offer.Time.EndsAt) is { } slot
+        && new BookingTime(slot, view.Zone.Id) == offer.Time;
+
     /// <summary>Stores slots of the view as offers, in the caller's transaction.</summary>
     public async Task<IReadOnlyList<OfferedSlot>> StoreAsync(
         Guid conversationId, Guid serviceId, CalendarView view, IEnumerable<Slot> slots, CancellationToken cancellationToken)
@@ -64,10 +71,7 @@ internal sealed class SlotOffers(
 
         // No booking lock: a proposal holds no bench, and confirming judges everything again.
         var view = await calendar.ReadAsync(serviceId, cancellationToken);
-        if (view is null
-            || view.Service != offer.Terms
-            || view.Find(offer.Time.StartsAt, offer.Time.EndsAt) is not { } slot
-            || new BookingTime(slot, view.Zone.Id) != offer.Time)
+        if (!IsCurrent(offer, view))
         {
             return (RequestOutcome.StaleOffer, null);
         }

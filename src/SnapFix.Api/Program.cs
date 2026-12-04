@@ -5,6 +5,7 @@ using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
+using SnapFix.Api.Modules.Assistant;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Photos;
@@ -94,6 +95,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", t
 builder.Services.AddIdentityModule();
 builder.Services.AddConversationsModule();
 builder.Services.AddSchedulingModule();
+builder.Services.AddAssistantModule(builder.Configuration);
 builder.Services.Configure<SimulatorOptions>(builder.Configuration.GetSection(SimulatorOptions.SectionName));
 builder.Services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
 builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();
