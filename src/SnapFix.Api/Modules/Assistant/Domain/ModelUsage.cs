@@ -107,6 +107,12 @@ public sealed class ModelInvocation : ITenantOwned
 
     /// <summary>Known tool names and how often each was called, with unknown ones counted as <c>other</c>.</summary>
     public string? ToolCounts { get; private set; }
+
+    /// <summary>Images the call included (ADR 0010). Never their content, names or IDs.</summary>
+    public int ImageCount { get; private set; }
+
+    /// <summary>The prepared bytes of those images together.</summary>
+    public long ImageBytes { get; private set; }
 }
 
 /// <summary>A shop's tokens and spend in one UTC day or month: the sum of its invocations' charges.</summary>

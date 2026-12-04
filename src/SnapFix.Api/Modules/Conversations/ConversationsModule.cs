@@ -20,6 +20,8 @@ public static class ConversationsModule
         services.AddJobHandler<DeliverReply>(DeliverReply.Kind);
         services.AddSingleton<PhotoDecodeGate>();
         services.AddSingleton<PhotoProcessor>();
+        services.AddSingleton<ModelImagePreparer>();
+        services.AddScoped<ITurnPhotos, TurnPhotos>();
         services.AddJobHandler<DeleteUnreferencedPhoto>(DeleteUnreferencedPhoto.Kind);
         return services;
     }

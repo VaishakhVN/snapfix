@@ -23,7 +23,7 @@ internal sealed class TurnDraft
 
 /// <summary>
 /// The only things a model can do. The shop and the conversation are the turn's, never an argument. A round is checked whole
-/// with <see cref="IsValid"/> before any call runs: an unknown tool or malformed arguments end the turn (ADR 0008). A
+/// with <see cref="IsValid(ToolCall, bool)"/> before any call runs: an unknown tool or malformed arguments end the turn (ADR 0008). A
 /// well-formed call about something that does not exist, or is another shop's, finds nothing.
 /// </summary>
 internal sealed class TurnTools(
@@ -33,8 +33,11 @@ internal sealed class TurnTools(
 
     private const int MaxCategoryLength = 64;
 
-    /// <summary>Whether the call names a tool and has exactly its arguments, each well-formed. Runs nothing.</summary>
-    public static bool IsValid(ToolCall call)
+    /// <summary>
+    /// Whether the call names a tool and has exactly its arguments, each well-formed. Runs nothing. A photo observation is
+    /// allowed only if the model received the turn's images (<paramref name="hasImages"/>, ADR 0010).
+    /// </summary>
+    public static bool IsValid(ToolCall call, bool hasImages)
     {
         var arguments = call.Arguments;
         return call.Name switch
@@ -46,6 +49,7 @@ internal sealed class TurnTools(
                 && !string.IsNullOrWhiteSpace(category) && category.Length <= MaxCategoryLength,
             "record_intake" => Only(arguments, "field", "value")
                 && arguments.TryGetValue("field", out var field) && Enum.GetNames<IntakeField>().Contains(field)
+                && (hasImages || field != nameof(IntakeField.PhotoObservation))
                 && arguments.TryGetValue("value", out var value) && IntakeRevision.IsValid(value),
             "request_time" => Only(arguments, "serviceId", "offerId")
                 && Id(call, "serviceId") is not null && Id(call, "offerId") is not null,
@@ -53,7 +57,7 @@ internal sealed class TurnTools(
         };
     }
 
-    /// <summary>Runs a call that <see cref="IsValid"/> accepted.</summary>
+    /// <summary>Runs a call that <see cref="IsValid(ToolCall, bool)"/> accepted.</summary>
     public async Task<string> CallAsync(Guid conversationId, TurnDraft draft, ToolCall call, CancellationToken cancellationToken)
     {
         switch (call.Name)

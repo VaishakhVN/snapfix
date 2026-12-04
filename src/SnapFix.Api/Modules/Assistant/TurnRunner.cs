@@ -25,6 +25,7 @@ internal sealed class TurnRunner(
     ITenantContext tenant,
     IConversationLock conversationLock,
     ITurnConversations conversations,
+    ITurnPhotos photos,
     IAssistantModel model,
     ModelLedger ledger,
     TurnTools tools,
@@ -44,10 +45,12 @@ internal sealed class TurnRunner(
     public async Task<JobCompletion> HandleAsync(JobContext job, CancellationToken cancellationToken)
     {
         var messageId = job.SubjectId;
+        var started = time.GetUtcNow();
         Guid conversationId;
         DateTimeOffset storedAt;
         DateOnly shopDate;
         IReadOnlyList<TurnMessage> messages;
+        IReadOnlyList<TurnPhoto> selected;
         await using (var transaction = await unitOfWork.BeginAsync(cancellationToken))
         {
             var turn = await LockAsync(messageId, cancellationToken);
@@ -85,6 +88,8 @@ internal sealed class TurnRunner(
                 ?? throw new InvalidOperationException("The shop has no profile.");
             // The clock that the slot tools use, so that "today" means the same to the model and to the times it is shown.
             shopDate = clock.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb[zone]).Date.ToDateOnly();
+            selected = await photos.SelectAsync(
+                conversationId, await ExchangeAsync(turn, cancellationToken), limits.MaxImages, cancellationToken);
 
             turn.Start(time.GetUtcNow());
             await db.SaveChangesAsync(cancellationToken);
@@ -92,7 +97,18 @@ internal sealed class TurnRunner(
         }
 
         db.ChangeTracker.Clear();
+
+        // With nothing open (ADR 0010). Every selected photo, or no model call at all: a turn never sees part of them.
+        var prepared = await photos.PrepareAsync(conversationId, selected, limits.Images, cancellationToken);
+        if (prepared.Failure != PreparationFailure.None)
+        {
+            return ct => EndWithHandoffAsync(messageId, HandoffReason.PhotoUnavailable, ct);
+        }
+
         var draft = new TurnDraft();
+
+        // The session alone holds the images, and nothing that the completion keeps refers to it: they are released when
+        // the attempt ends.
         var session = new ModelSession(
             model,
             ledger.For(new InvocationContext(messageId, job.JobId, job.Attempt, lease.Token, model.Identity)),
@@ -100,7 +116,10 @@ internal sealed class TurnRunner(
             limits,
             storedAt,
             [.. messages.Select(m => new AssistantMessage(m.IsFromCustomer ? AssistantRole.Customer : AssistantRole.Shop, m.Text, m.Photos))],
-            shopDate);
+            shopDate,
+            [.. prepared.Images.Select(i => new ModelImage(i.Content, i.MediaType))],
+            attemptStarted: started); // preparing the photos, and waiting for the decode slot, count against the deadline
+        prepared = null;
         while (true)
         {
             switch (await session.NextAsync(lease.IsHeldAsync, cancellationToken))
@@ -117,7 +136,7 @@ internal sealed class TurnRunner(
                 // The whole round is judged before any of it runs. A rejected round ends the turn, and everything the turn
                 // gathered is dropped with it: no later answer can build on it.
                 case SessionStep.Answered { Output: AssistantModelOutput.CallTools { Calls: var calls } }
-                    when session.Accepts(calls) && calls.All(TurnTools.IsValid):
+                    when session.Accepts(calls) && calls.All(c => TurnTools.IsValid(c, session.HasImages)):
                     var results = new List<ToolResult>(calls.Count);
                     foreach (var call in calls)
                     {
@@ -272,6 +291,24 @@ internal sealed class TurnRunner(
         {
             await intake.RecordAsync(conversationId, field, value, cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// The customer messages whose photos the turn may see (ADR 0010): those of the turn's own handling and consent period,
+    /// up to and including its own message, after the last turn that replied. A replied turn presented the photos before it,
+    /// so they are not sent again; a discarded or waiting turn did not, so its photos carry over to the turn that survives.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid>> ExchangeAsync(AssistantTurn turn, CancellationToken cancellationToken)
+    {
+        var turns = db.Set<AssistantTurn>().AsNoTracking().Where(t => t.ConversationId == turn.ConversationId);
+        var replied = await turns
+            .Where(t => t.Sequence < turn.Sequence && t.Outcome == TurnOutcome.Replied)
+            .MaxAsync(t => (long?)t.Sequence, cancellationToken) ?? 0;
+        return await turns
+            .Where(t => t.HandlingPeriod == turn.HandlingPeriod && t.ConsentSequence == turn.ConsentSequence
+                && t.Sequence > replied && t.Sequence <= turn.Sequence)
+            .Select(t => t.MessageId)
+            .ToListAsync(cancellationToken);
     }
 
     // --- Whether it still applies ---

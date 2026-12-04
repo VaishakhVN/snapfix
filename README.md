@@ -132,3 +132,4 @@ Nothing enforces this order yet; automated deployments must (Milestone 7).
 - [ADR 0007: Job lanes and hazards at ingestion](docs/adr/0007-job-lanes-and-hazards-at-ingestion.md)
 - [ADR 0008: The model session](docs/adr/0008-model-session.md)
 - [ADR 0009: The model usage ledger](docs/adr/0009-model-usage-ledger.md)
+- [ADR 0010: Photos for the model](docs/adr/0010-photos-for-the-model.md)

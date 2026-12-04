@@ -65,6 +65,7 @@ internal sealed class ModelInvocationConfiguration : IEntityTypeConfiguration<Mo
                 "ck_model_invocations_charge",
                 "charged_input_tokens >= 0 AND charged_output_tokens >= 0 AND charged_micros >= 0 "
                 + "AND reserved_input_tokens >= 0 AND reserved_output_tokens >= 0 AND reserved_micros >= 0");
+            table.HasCheckConstraint("ck_model_invocations_images", "image_count >= 0 AND image_bytes >= 0");
             table.HasCheckConstraint(
                 "ck_model_invocations_settled",
                 "(settled_at IS NULL) = (outcome IS NULL) AND (usage_source IS NULL OR settled_at IS NOT NULL)");

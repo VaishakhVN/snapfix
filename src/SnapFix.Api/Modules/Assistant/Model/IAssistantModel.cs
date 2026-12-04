@@ -49,13 +49,27 @@ public sealed record ModelRound(IReadOnlyList<ToolCall> Calls, IReadOnlyList<Too
 /// <param name="Messages">Oldest first. The last is the customer's message that the turn answers, always whole.</param>
 /// <param name="ShopDate">Today in the shop's time zone.</param>
 /// <param name="Rounds">This attempt's rounds so far, oldest first.</param>
+/// <param name="Images">
+/// The photos of the customer's current exchange, oldest first, at most three (ADR 0010). The same in every call of the
+/// attempt. They belong with the last customer message.
+/// </param>
 public sealed record AssistantModelRequest(
-    IReadOnlyList<AssistantMessage> Messages, DateOnly ShopDate, IReadOnlyList<ModelRound> Rounds)
+    IReadOnlyList<AssistantMessage> Messages, DateOnly ShopDate, IReadOnlyList<ModelRound> Rounds, IReadOnlyList<ModelImage> Images)
 {
     /// <summary>Every result of this attempt, oldest first.</summary>
     public IReadOnlyList<ToolResult> Results => [.. Rounds.SelectMany(r => r.Results)];
 
-    public override string ToString() => $"{nameof(AssistantModelRequest)} of {Messages.Count} messages, {Rounds.Count} rounds";
+    public override string ToString() =>
+        $"{nameof(AssistantModelRequest)} of {Messages.Count} messages, {Images.Count} images, {Rounds.Count} rounds";
+}
+
+/// <summary>
+/// A prepared photo: its bytes and media type, nothing else. No ID, file name or link of the photo is ever part of a request.
+/// </summary>
+public sealed record ModelImage(ReadOnlyMemory<byte> Content, string MediaType)
+{
+    /// <summary>Leaves out the content.</summary>
+    public override string ToString() => $"{nameof(ModelImage)} {MediaType}, {Content.Length} bytes";
 }
 
 /// <summary>One answer of the model: tools to call, a reply, or giving up. It has no other way to act.</summary>

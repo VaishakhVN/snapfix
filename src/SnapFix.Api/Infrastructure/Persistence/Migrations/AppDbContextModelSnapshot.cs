@@ -450,6 +450,14 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("day");
 
+                    b.Property<long>("ImageBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("image_bytes");
+
+                    b.Property<int>("ImageCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("image_count");
+
                     b.Property<long?>("InputTokens")
                         .HasColumnType("bigint")
                         .HasColumnName("input_tokens");
@@ -559,6 +567,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("model_invocations", null, t =>
                         {
                             t.HasCheckConstraint("ck_model_invocations_charge", "charged_input_tokens >= 0 AND charged_output_tokens >= 0 AND charged_micros >= 0 AND reserved_input_tokens >= 0 AND reserved_output_tokens >= 0 AND reserved_micros >= 0");
+
+                            t.HasCheckConstraint("ck_model_invocations_images", "image_count >= 0 AND image_bytes >= 0");
 
                             t.HasCheckConstraint("ck_model_invocations_settled", "(settled_at IS NULL) = (outcome IS NULL) AND (usage_source IS NULL OR settled_at IS NOT NULL)");
                         });
