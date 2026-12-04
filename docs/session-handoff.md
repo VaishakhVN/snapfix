@@ -69,12 +69,15 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
-1. **Publication.** The owner decided to make the repository public. A pre-publication audit was reported on 2026-12-04;
-   nothing changes (history, visibility) until the owner approves its results. After publication, apply
-   [`github-settings.md`](github-settings.md): the ruleset on `main` with the four required checks, and the free security
-   features. Until then `main` has no required checks (a private repository on the free plan cannot have them), so "all four
-   checks green on the final head" is checked by hand before every merge: Frontend, Backend, End-to-end and Production smoke.
-2. **The next Part B PR** was proposed on 2026-12-04 (backups and a tested restore) and awaits the owner's approval.
+1. **Publication** (approved 2026-12-04). The pre-publication audit found no secret, credential or private key in the history,
+   tracked files, CI logs or PRs. The owner accepted that the Gmail address in older commits stays visible: the history,
+   PRs and CI history are kept, not rewritten. New commits use the GitHub no-reply address. License: MIT. After this PR
+   merges, the repository is made public and [`github-settings.md`](github-settings.md) is applied: a ruleset on `main` with
+   the four required checks, and the free security features. Until then `main` has no required checks, so "all four checks
+   green on the final head" is checked by hand before every merge: Frontend, Backend, End-to-end and Production smoke.
+2. **The next Part B PR, backups and a tested restore**, was approved on 2026-12-04 with the owner's decisions (age with a
+   recipient key, a configurable destination, 7 daily and 4 weekly, brief downtime, no Data Protection keys in backups,
+   Windows scheduling first).
 
 ## Minor development issues
 - **`KEEP_SMOKE_STACK=1` loses the smoke certificate.** With it, `scripts/production-smoke.mjs` keeps the stack running but
