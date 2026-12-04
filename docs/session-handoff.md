@@ -25,7 +25,7 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 |---|---|---|
 | A1 | Counter backend, [#69](https://github.com/VaishakhVN/snapfix/pull/69) | **Merged** as `187c301` |
 | A2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70) | **Merged** as `38d5b5c`. Part A is complete |
-| B1 | Production run mode, account setup, pre-pilot review record, branch `m6b-pr1-production-mode` | **Open for review**. Do not merge without the owner |
+| B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Open for review**. Do not merge without the owner |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -71,6 +71,8 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 ## Next action
 1. The owner reviews Part B PR 1. Merge only with the owner's approval and all checks green on the final head, including the
    new Production smoke. Then verify `main`.
+   - Add "Production smoke (compose, HTTPS, accounts)" to `main`'s required status checks. Only the repository's owner can
+     change that setting.
 2. Then propose the next Part B PR.
 
 ## Carried forward
