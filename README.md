@@ -3,8 +3,9 @@
 SaaS for independent electronics repair shops, built around an AI front desk that collects
 problems and photos from customers and proposes appointments for staff to confirm.
 
-**Status:** Milestone 2. Owners configure the shop's profile, hours, closures and services; owners and
-staff see the times a service could be performed. Bookings do not exist yet.
+**Status:** Milestone 3. Owners configure the shop; owners and staff see the times a service could be performed,
+read customers' messages and photos in an inbox, and reply. Customers are played in a simulator: no real channel is
+connected, and neither the AI assistant nor bookings exist yet. Use invented data only.
 Multi-tenant isolation is enforced by PostgreSQL row-level security, and CI covers unit,
 integration and end-to-end tests.
 
@@ -68,10 +69,10 @@ project in `down -v`, as above: a bare one can delete the everyday database.
 
 | Suite | What it proves |
 |---|---|
-| `tests/SnapFix.UnitTests` | Tenant context rules, domain validation, EF tenant guards, module boundaries (architecture tests) |
-| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and Azurite: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, health, OpenAPI contract |
-| `web/src/**/*.test.tsx` | Login form behaviour, route guard, API client (antiforgery header, retry, problem details) |
-| `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags, configuring a shop and seeing its availability |
+| `tests/SnapFix.UnitTests` | Tenant context rules, domain validation, EF tenant guards, slot generation, photo cleaning, module boundaries (architecture tests) |
+| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and Azurite: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, messages, photos, opt-out, jobs and delivery (including killed processes), health, OpenAPI contract |
+| `web/src/**/*.test.tsx` | Every screen, including polling, lost answers and conflicts; route guard; API client (antiforgery header, retry, problem details) |
+| `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags, configuring a shop and seeing its availability, the customer-to-staff round trip with photos, opt-out |
 
 ## Changing the API contract
 
