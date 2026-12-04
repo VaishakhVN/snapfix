@@ -111,3 +111,18 @@ jobs:
       # docker-compose.prod.yml in a throwaway project (snapfix-prod-smoke) whose volumes the script removes.
       # Random passwords and a throwaway certificate, made on the runner: no secret, no provider, no cost.
       - run: node scripts/production-smoke.mjs
+
+  backup-restore:
+    name: Backup and restore (encrypted, tested restore)
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The production stack in throwaway projects (snapfix-backup-test*), backed up and restored through the host scripts,
+      # with bash and with PowerShell 7 (preinstalled on the runner). Keys, passwords and the certificate are made on the
+      # runner and removed with the projects: no secret, no provider, no cost.
+      - run: node scripts/backup-restore-test.mjs

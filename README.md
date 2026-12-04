@@ -75,7 +75,7 @@ to start in Production if any development setting is on, and names each one (`Pr
 the hazard wording has been reviewed ([pre-pilot review](docs/pre-pilot-review.md)).
 
 ```bash
-cp .env.production.example .env.production   # replace every CHANGE_ME; keep the file private and backed up
+cp .env.production.example .env.production   # replace every CHANGE_ME; keep the file private, and a copy apart from the backups
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --wait
 ```
 
@@ -102,6 +102,125 @@ Exit codes:
 
 Each command creates everything or nothing. Resetting a forgotten password, and managing staff and devices from the app, are
 not built yet (see the session handoff).
+
+### Backups
+
+Each backup is one encrypted file on a disk the shop already has, such as a USB disk ([ADR 0015](docs/adr/0015-backup-and-restore.md)). A backup holds:
+- the database;
+- the photo store's data;
+- a manifest and checksums.
+
+Backups are encrypted with [age](https://age-encryption.org) to **public keys**. The shop's computer never needs the private
+key to take a backup, only to restore one. Data Protection keys and `.env.production` are **not** in a backup. Keep
+`.env.production` safe separately. After a restore, everyone signs in again with their password.
+
+**1. Make the backup keys (once).** Do it straight onto removable media, not the shop's computer. Make two, kept in different
+places: either one can restore every backup.
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm --no-deps -v E:/SnapFixKey1:/out restore-check keygen /out
+# prints the public key, age1...; the private key is E:/SnapFixKey1/snapfix-backup-identity.txt
+```
+
+> **Losing every private key loses every backup: no one can decrypt them.** Keep each key on its own USB stick (or printed)
+> in a different place, away from the backup disk. Anyone with a private key and a backup can read the shop's customer data.
+> To replace a key: make a new one, change `SNAPFIX_BACKUP_RECIPIENTS`, take a backup, then delete the old backups only when
+> the old key is retired.
+
+**2. Set up the destination (once per disk).** In `.env.production`, set:
+- `SNAPFIX_BACKUP_DIR`, the folder on the backup disk;
+- `SNAPFIX_BACKUP_RECIPIENTS`, both public keys separated by a space.
+
+Then mark the folder. A backup refuses any folder without this mark, so an unconnected disk is never mistaken for an empty
+one:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile tools build backup
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm backup init-destination
+```
+
+**3. Take a backup.** SnapFix stops for a moment, and always starts again.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup\backup.ps1     # Windows
+```
+```bash
+scripts/backup/backup.sh                                                          # Linux
+```
+
+Exit codes:
+- 0: done.
+- 1: the backup failed. Earlier backups are untouched and SnapFix is running.
+- 2: not configured.
+- 3: SnapFix did not come back up. Act now: the message says how.
+
+Retention keeps:
+- the newest backup of each of the last 7 days that have one;
+- the newest of each of the last 4 weeks that have one;
+- always the newest of all.
+
+`SNAPFIX_BACKUP_KEEP_DAILY` and `SNAPFIX_BACKUP_KEEP_WEEKLY` change the 7 and the 4. Old backups are deleted only after a new
+one has been written and read back.
+
+**4. Schedule it.**
+
+On **Windows**, use Task Scheduler. Run it as the user who runs Docker Desktop, after closing time. In the task's settings, tick
+"Run task as soon as possible after a scheduled start is missed".
+
+```powershell
+schtasks /Create /TN "SnapFix\Backup" /SC DAILY /ST 21:30 /TR "cmd /c powershell -NoProfile -ExecutionPolicy Bypass -File C:\SnapFix\scripts\backup\backup.ps1 >> C:\SnapFix\backup.log 2>&1"
+```
+
+Also add a task **at log on**. If the computer lost power during a backup, it reopens the database and starts SnapFix:
+
+```powershell
+schtasks /Create /TN "SnapFix\Start" /SC ONLOGON /TR "cmd /c cd /d C:\SnapFix && docker compose -f docker-compose.prod.yml --env-file .env.production run --rm backup unlock && docker compose -f docker-compose.prod.yml --env-file .env.production up -d"
+```
+
+On **Linux**, use cron, as a user that may run Docker:
+
+```bash
+30 21 * * * cd /opt/snapfix && scripts/backup/backup.sh >> /var/log/snapfix-backup.log 2>&1
+@reboot     cd /opt/snapfix && sleep 60 && docker compose -f docker-compose.prod.yml --env-file .env.production run --rm backup unlock && docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+```
+
+A systemd timer works as well. Check the log, and that new files appear on the disk.
+
+**5. Restore.** A restore always goes into a **new** Compose project; it never writes into an existing installation. The whole
+backup is decrypted and checked first, and nothing is created if any check fails. A restore that fails or is interrupted
+removes what it created.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup\restore.ps1 -Backup E:\SnapFixBackups\snapfix-20261204T213000Z.age -Identity F:\snapfix-backup-identity.txt -Project snapfix-restored-1 -HttpPort 8081
+```
+```bash
+scripts/backup/restore.sh --backup /media/usb/snapfix-backups/snapfix-20261204T213000Z.age --identity /media/key/snapfix-backup-identity.txt --project snapfix-restored-1 --http-port 8081
+```
+
+Check the restored installation on its port. Then put it into use:
+1. stop the old installation: `docker compose -f docker-compose.prod.yml --env-file .env.production stop`;
+2. set `SNAPFIX_PROJECT=snapfix-restored-1` in `.env.production`, and remove `SNAPFIX_HTTP_PORT` if you set it for the check;
+3. start it: `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --wait`.
+
+The old installation's volumes stay until you remove them on purpose. On a new computer, restore straight into
+`snapfix-prod`.
+
+A restore refuses:
+- a wrong key;
+- a damaged, truncated or altered backup;
+- a backup from a newer SnapFix (restore with that version or a later one);
+- a backup with another photo store or another `STORAGE_ACCOUNT_NAME`;
+- an existing project.
+
+**6. Drill it.** Before the shop relies on SnapFix, and then every few months:
+1. restore the latest backup into a new project, beside the running one;
+2. sign in on its port, and compare a few bookings and services;
+3. remove it with `docker compose -p snapfix-restored-1 -f docker-compose.prod.yml --env-file .env.production --profile tools down -v`.
+
+Write down the date and the result.
+
+**Tested.** `node scripts/backup-restore-test.mjs` (needs Docker and openssl) runs all of this in throwaway projects, with
+every refusal, failure and interruption. CI runs it as **Backup and restore**.
 
 ### Production smoke test
 
@@ -193,6 +312,7 @@ Nothing enforces this order yet; automated deployments must (Milestone 7).
 - [ADR 0012: The evaluation harness, offline](docs/adr/0012-evaluation-harness.md)
 - [ADR 0013: The counter channel](docs/adr/0013-counter-channel.md)
 - [ADR 0014: Production run mode and account setup](docs/adr/0014-production-run-mode.md)
+- [ADR 0015: Backups and a tested restore](docs/adr/0015-backup-and-restore.md)
 
 ## Security and license
 

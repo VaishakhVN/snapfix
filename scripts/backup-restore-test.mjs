@@ -1,0 +1,559 @@
+#!/usr/bin/env node
+// Backup and restore test (M6 Part B, ADR 0015): the production stack in throwaway Compose projects, backed up and restored
+// through the same host scripts a shop runs. Every project it uses is named snapfix-backup-test*, and all of them, with their
+// volumes, are removed at the end. It never touches another project.
+//
+//   node scripts/backup-restore-test.mjs      (needs Docker and openssl; on Linux also bash and pwsh, on Windows PowerShell)
+//   BACKUP_TEST_ONLY=<regex>                  runs only the checks whose names match; KEEP_BACKUP_TEST=1 keeps everything
+//
+// It checks that:
+// - a backup is refused, before any downtime, without a destination or with a bad key;
+// - during a backup the API and the photo store are stopped and the database refuses the app's roles; afterwards, and after
+//   a failed or killed backup, everything runs again and the database is open;
+// - a failed or interrupted backup deletes nothing; retention keeps 7 daily and 4 weekly backups and the newest of all;
+// - a backup holds only ciphertext;
+// - a restore is refused, with nothing created and the running installation untouched, for a wrong key, a corrupted, truncated
+//   or tampered backup, a backup from a newer version or another format or storage account, and an existing project;
+// - a restore that fails or is interrupted after it began removes what it created;
+// - a restore into a fresh project brings back the same data, roles, grants, row-level security, append-only triggers and
+//   photos; staff sign in with their passwords, and sign-ins from before the restore do not carry over.
+import { spawn } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Browser, checks, expect, makeCertificate, run, strongPassword } from "./lib/production-test.mjs";
+
+const LIVE = "snapfix-backup-test";
+const restored = (n) => `${LIVE}-restored-${n}`;
+const PROJECTS = [LIVE, restored(1), restored(2), restored(3), restored(4)];
+const TOOL_IMAGE = "snapfix/backup:local";
+const NAME_RE = /^snapfix-\d{8}T\d{6}Z\.age$/;
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const windows = process.platform === "win32";
+const work = mkdtempSync(join(tmpdir(), "snapfix-backup-test-"));
+const slash = (path) => path.replaceAll("\\", "/");
+const ports = {
+  live: { http: 18180, https: 18543, azurite: 18100 },
+  restored: { http: 18181, https: 18544, azurite: 18101 },
+};
+const account = "backuptestphotos";
+const accountKey = randomBytes(64).toString("base64");
+const composeFile = ["docker-compose.prod.yml", "docker-compose.prod-smoke.yml", "docker-compose.backup-test.yml"]
+  .map((file) => join(root, file)).join(delimiter);
+
+// ---- Setup: the shop's secrets, a destination, and keys ----------------------------------------------------------------
+
+const { dir: certs, ca } = makeCertificate(work);
+const backups = join(work, "backups");
+const elsewhere = join(work, "not-a-destination");
+const bad = join(work, "bad");
+for (const dir of [backups, elsewhere, bad, join(work, "key-a"), join(work, "key-b"), join(work, "key-c")]) mkdirSync(dir);
+const identity = (name) => join(work, `key-${name}`, "snapfix-backup-identity.txt");
+const envFile = join(work, "test.env");
+const writeEnv = (recipients) => writeFileSync(envFile, [
+  `SNAPFIX_PROJECT=${LIVE}`,
+  `POSTGRES_PASSWORD=${strongPassword()}`,
+  `SNAPFIX_MIGRATOR_PASSWORD=${appPasswords.migrator}`,
+  `SNAPFIX_APP_PASSWORD=${appPasswords.app}`,
+  "SNAPFIX_ALLOWED_HOSTS=localhost",
+  `STORAGE_ACCOUNT_NAME=${account}`,
+  `STORAGE_ACCOUNT_KEY=${accountKey}`,
+  `STORAGE_PUBLIC_ENDPOINT=https://localhost:10443/${account}`,
+  `SNAPFIX_HTTP_PORT=${ports.live.http}`,
+  `SMOKE_HTTPS_PORT=${ports.live.https}`,
+  `BACKUP_TEST_AZURITE_PORT=${ports.live.azurite}`,
+  `SMOKE_CERT_DIR=${slash(certs)}`,
+  `SNAPFIX_BACKUP_DIR=${slash(backups)}`,
+  `SNAPFIX_BACKUP_RECIPIENTS=${recipients}`,
+  "",
+].join("\n"));
+const appPasswords = { migrator: strongPassword(), app: strongPassword() };
+
+const composeEnv = (extra = {}) => ({ COMPOSE_FILE: composeFile, ...extra });
+const compose = (project, args, { input, env } = {}) =>
+  run("docker", ["compose", "--env-file", envFile, "-p", project, ...args], { cwd: root, input, env: composeEnv(env) });
+function mustCompose(project, args, options) {
+  const result = compose(project, args, options);
+  if (result.status !== 0) {
+    throw new Error(`docker compose -p ${project} ${args.join(" ")} failed (${result.status}):\n${result.stdout}\n${result.stderr}`);
+  }
+  return result.stdout;
+}
+const sql = (project, query) =>
+  mustCompose(project, ["exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "snapfix", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+    { input: query }).trim();
+const sqlResult = (project, query) =>
+  compose(project, ["exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "snapfix", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+    { input: query });
+
+/** Runs a shell command in the backup image, with the test's work directory at /w. For files that root owns. */
+function tool(script) {
+  const result = run("docker", ["run", "--rm", "-v", `${slash(work)}:/w`, "--entrypoint", "bash", TOOL_IMAGE, "-c", script]);
+  if (result.status !== 0) throw new Error(`tool failed (${result.status}): ${result.stderr}`);
+  return result.stdout;
+}
+
+// ---- The host scripts, as the shop runs them --------------------------------------------------------------------------
+
+const shells = windows
+  ? [{ name: "Windows PowerShell", command: "powershell", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"], ps: true }]
+  : [
+    { name: "bash", command: "bash", args: [], ps: false },
+    { name: "PowerShell 7", command: "pwsh", args: ["-NoProfile", "-File"], ps: true },
+  ];
+
+function scriptCall(shell, script, options) {
+  const file = join(root, "scripts", "backup", `${script}.${shell.ps ? "ps1" : "sh"}`);
+  const args = [];
+  for (const [name, value] of Object.entries(options ?? {})) {
+    if (shell.ps) args.push(`-${name[0].toUpperCase()}${name.slice(1).replace(/-(.)/g, (_, c) => c.toUpperCase())}`, String(value));
+    else args.push(`--${name}`, String(value));
+  }
+  return { command: shell.command, args: [...shell.args, file, ...args] };
+}
+
+const scriptEnv = (env) => ({ ...process.env, ...composeEnv({ SNAPFIX_ENV_FILE: envFile, ...env }) });
+function runScript(shell, script, { options, env } = {}) {
+  const { command, args } = scriptCall(shell, script, options);
+  return run(command, args, { cwd: root, env: composeEnv({ SNAPFIX_ENV_FILE: envFile, ...env }) });
+}
+
+/** Starts a host script in the background, in its own process group, so that it can be interrupted like Ctrl+C. */
+function startScript(shell, script, { options, env } = {}) {
+  const { command, args } = scriptCall(shell, script, options);
+  const child = spawn(command, args, { cwd: root, env: scriptEnv(env), detached: !windows, stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  child.stdout.on("data", (chunk) => (output += chunk));
+  child.stderr.on("data", (chunk) => (output += chunk));
+  const done = new Promise((resolve) => child.on("close", (status) => resolve({ status, output })));
+  return { child, done };
+}
+
+const restoreOptions = (backup, key, project, port) => ({ backup, identity: key, project, "http-port": port });
+const restoreEnv = { SMOKE_HTTPS_PORT: String(ports.restored.https), BACKUP_TEST_AZURITE_PORT: String(ports.restored.azurite) };
+
+// ---- Observations -----------------------------------------------------------------------------------------------------
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(condition, what, timeoutMs = 180_000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (await condition()) return;
+    await sleep(500);
+  }
+  throw new Error(`Timed out waiting for ${what}.`);
+}
+
+const running = (project, service) =>
+  compose(project, ["ps", "-q", "--status", "running", service]).stdout.trim() !== "";
+const startedAt = (project) => {
+  const id = compose(project, ["ps", "-q", "api"]).stdout.trim();
+  return id ? run("docker", ["inspect", "-f", "{{.State.StartedAt}}", id]).stdout.trim() : "";
+};
+const toolContainers = (project, service) =>
+  run("docker", ["ps", "-q", "--filter", `label=com.docker.compose.project=${project}`, "--filter", `label=com.docker.compose.service=${service}`])
+    .stdout.trim().split(/\s+/).filter(Boolean);
+const leftovers = (project) =>
+  [
+    ...run("docker", ["volume", "ls", "-q", "--filter", `label=com.docker.compose.project=${project}`]).stdout.trim().split(/\s+/),
+    ...run("docker", ["ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`]).stdout.trim().split(/\s+/),
+  ].filter(Boolean);
+const connectionLimit = () => sql(LIVE, "SELECT datconnlimit FROM pg_database WHERE datname = 'snapfix'");
+const listing = () => tool("ls -1A /w/backups | sort").trim().split("\n").filter(Boolean);
+
+/** The database as a restore must bring it back: every table's rows, and the catalog that protects them. */
+const FINGERPRINT = String.raw`
+SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''')) FROM public.%I x', tablename, tablename)
+  FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename \gexec
+SELECT relname, relkind, relrowsecurity, relforcerowsecurity, pg_get_userbyid(relowner), relacl::text FROM pg_class
+  WHERE relnamespace = 'public'::regnamespace ORDER BY 1;
+SELECT tablename, policyname, permissive, roles::text, cmd, qual, with_check FROM pg_policies ORDER BY 1, 2;
+SELECT tgrelid::regclass::text, tgname, tgenabled, tgtype, tgfoid::regproc::text FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1, 2;
+SELECT pg_get_userbyid(defaclrole), defaclobjtype, defaclacl::text FROM pg_default_acl ORDER BY 1, 2;
+SELECT nspname, pg_get_userbyid(nspowner), nspacl::text FROM pg_namespace WHERE nspname = 'public';
+SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolbypassrls FROM pg_roles
+  WHERE rolname LIKE 'snapfix%' ORDER BY 1;
+SELECT schemaname, sequencename, last_value FROM pg_sequences ORDER BY 1, 2;
+SELECT proname, md5(prosrc) FROM pg_proc WHERE pronamespace = 'public'::regnamespace ORDER BY 1;
+SELECT datconnlimit FROM pg_database WHERE datname = 'snapfix';
+`;
+const fingerprint = (project) => sql(project, FINGERPRINT);
+
+// ---- Photos, through the photo store's own API -------------------------------------------------------------------------
+
+function blob(port, method, path, body) {
+  const headers = { "x-ms-date": new Date().toUTCString(), "x-ms-version": "2021-08-06" };
+  if (method === "PUT") headers["x-ms-blob-type"] = "BlockBlob";
+  const length = body ? String(body.length) : "";
+  const type = body ? "application/octet-stream" : "";
+  const canonical = Object.keys(headers).sort().map((name) => `${name}:${headers[name]}\n`).join("");
+  const toSign = `${method}\n\n\n${length}\n\n${type}\n\n\n\n\n\n\n${canonical}/${account}/${account}/${path}`;
+  const signature = createHmac("sha256", Buffer.from(accountKey, "base64")).update(toSign, "utf8").digest("base64");
+  return new Promise((resolve, reject) => {
+    const request = http.request({
+      host: "127.0.0.1", port, method, path: `/${account}/${path}`,
+      headers: {
+        ...headers,
+        Authorization: `SharedKey ${account}:${signature}`,
+        ...(body ? { "Content-Type": type, "Content-Length": length } : {}),
+      },
+    }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
+    });
+    request.on("error", reject);
+    if (body) request.write(body);
+    request.end();
+  });
+}
+
+// ---- Retention, written again here so that the tool's own is checked against it -----------------------------------------
+
+function isoWeek(day) {
+  const date = new Date(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8)));
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7) + 3);
+  const year = date.getUTCFullYear();
+  const week = 1 + Math.floor((date - Date.UTC(year, 0, 1)) / 86_400_000 / 7);
+  return `${year}-W${String(week).padStart(2, "0")}`;
+}
+
+function retentionDeletes(names, daily = 7, weekly = 4) {
+  const sorted = [...new Set(names.filter((name) => NAME_RE.test(name)))].sort().reverse();
+  if (sorted.length === 0) return [];
+  const kept = new Set([sorted[0]]);
+  const days = new Set();
+  const weeks = new Set();
+  for (const name of sorted) {
+    const day = name.slice(8, 16);
+    if (!days.has(day) && days.size < daily) { days.add(day); kept.add(name); }
+    const week = isoWeek(day);
+    if (!weeks.has(week) && weeks.size < weekly) { weeks.add(week); kept.add(name); }
+  }
+  return sorted.filter((name) => !kept.has(name)).sort();
+}
+
+const stamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+const backupName = (date) => `snapfix-${stamp(date)}.age`;
+const completeBackups = (files) => files.filter((f) => NAME_RE.test(f) && files.includes(`${f}.sha256`));
+
+// ---- The checks -------------------------------------------------------------------------------------------------------
+
+const report = checks();
+// BACKUP_TEST_ONLY=<regex> runs only the matching checks (for mutation runs). Setup always runs.
+const only = process.env.BACKUP_TEST_ONLY ? new RegExp(process.env.BACKUP_TEST_ONLY) : null;
+const check = (name, body) => (only && !only.test(name) ? Promise.resolve() : report.check(name, body));
+
+async function main() {
+  for (const project of PROJECTS) compose(project, ["--profile", "tools", "down", "-v", "--remove-orphans"]);
+  writeEnv("");
+  console.log("Building the images…");
+  mustCompose(LIVE, ["--profile", "tools", "build"]);
+
+  const recipient = (name) => {
+    const result = run("docker", ["run", "--rm", "-v", `${slash(join(work, `key-${name}`))}:/out`, TOOL_IMAGE, "keygen", "/out"]);
+    expect(result.status === 0 && /^age1[0-9a-z]{58}$/.test(result.stdout.trim()), `keygen failed: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  const [a, b] = [recipient("a"), recipient("b")];
+  recipient("c");
+  await check("keygen never overwrites an identity, and prints only the public key", async () => {
+    const again = run("docker", ["run", "--rm", "-v", `${slash(join(work, "key-a"))}:/out`, TOOL_IMAGE, "keygen", "/out"]);
+    expect(again.status !== 0 && /never overwritten/.test(again.stderr), "A second keygen did not refuse.");
+    expect(!/AGE-SECRET-KEY/.test(again.stdout + again.stderr), "keygen printed a private key.");
+  });
+  writeEnv(`${a} ${b}`);
+
+  console.log("Starting the production stack…");
+  mustCompose(LIVE, ["run", "--rm", "-T", "backup", "init-destination"]);
+  mustCompose(LIVE, ["up", "-d", "--wait"]);
+
+  // A shop: owner, staff, two services and two photos.
+  const owner = { email: "owner@backup.test", password: strongPassword() };
+  const staff = { email: "staff@backup.test", password: strongPassword() };
+  const admin = (args, password) =>
+    compose(LIVE, ["run", "--rm", "--no-deps", "-T", "api", "admin", ...args], { input: `${password}\n` });
+  const created = admin(["create-shop", "--name", "Backup Repair", "--time-zone", "Europe/London", "--currency", "GBP",
+    "--locale", "en-GB", "--owner-email", owner.email], owner.password);
+  const shopId = /Created shop ([0-9a-f-]{36})/.exec(created.stdout)?.[1];
+  expect(shopId, `create-shop failed: ${created.stderr}`);
+  expect(admin(["add-staff", "--shop", shopId, "--email", staff.email], staff.password).status === 0, "add-staff failed.");
+  const liveBrowser = new Browser({ port: ports.live.https, ca });
+  expect((await liveBrowser.signIn(owner.email, owner.password)) === 200, "The owner could not sign in.");
+  for (const [name, minutes] of [["Screen replacement", 60], ["Battery replacement", 45]]) {
+    const response = await liveBrowser.write("POST", "/api/shop/services",
+      { name, durationMinutes: minutes, priceMin: "49.90", priceMax: "89.90", currency: "GBP" });
+    expect(response.status === 201, `Creating a service returned ${response.status}.`);
+  }
+  const photos = {
+    [`photos/${shopId}/backup-test/large.jpg`]: randomBytes(1_500_000),
+    [`photos/${shopId}/backup-test/small.jpg`]: randomBytes(2_000),
+  };
+  for (const [path, bytes] of Object.entries(photos)) {
+    const response = await blob(ports.live.azurite, "PUT", path, bytes);
+    expect(response.status === 201, `Storing a photo returned ${response.status}.`);
+  }
+  const before = fingerprint(LIVE);
+  const liveStart = startedAt(LIVE);
+
+  await check("a backup is refused before any downtime: no destination, or a private key given as recipient", async () => {
+    let result = runScript(shells[0], "backup", { env: { SNAPFIX_BACKUP_DIR: slash(elsewhere) } });
+    expect(result.status === 1 && /not set up, or not connected/.test(result.stderr), `Exit ${result.status}: ${result.stderr}`);
+    const secret = `AGE-SECRET-KEY-1${"Q".repeat(58)}`;
+    result = runScript(shells[0], "backup", { env: { SNAPFIX_BACKUP_RECIPIENTS: secret } });
+    expect(result.status === 1 && /Never put a private key there/.test(result.stderr), `Exit ${result.status}: ${result.stderr}`);
+    expect(!`${result.stdout}${result.stderr}`.includes(secret), "The refusal printed the key.");
+    expect(startedAt(LIVE) === liveStart && running(LIVE, "api"), "The API was stopped or restarted.");
+  });
+
+  await check("retention keeps the newest of each of 7 days and 4 ISO weeks, and the newest of all", async () => {
+    const cases = [
+      [],
+      ["snapfix-20261204T010000Z.age"],
+      ["snapfix-20261204T010000Z.age", "snapfix-20261204T020000Z.age", "snapfix-20261203T010000Z.age", "junk.age"],
+      // 2026-12-31 is in 2026-W53; 2027-01-04 starts 2027-W01.
+      Array.from({ length: 30 }, (_, i) => backupName(new Date(Date.UTC(2027, 0, 20 - i, 2)))),
+    ];
+    for (const names of cases) {
+      for (const [daily, weekly] of [[7, 4], [1, 0], [2, 3]]) {
+        const result = run("docker", ["run", "--rm", "-e", `SNAPFIX_BACKUP_KEEP_DAILY=${daily}`,
+          "-e", `SNAPFIX_BACKUP_KEEP_WEEKLY=${weekly}`, TOOL_IMAGE, "plan-retention", ...names]);
+        const got = result.stdout.trim().split("\n").filter(Boolean).sort();
+        const want = retentionDeletes(names, daily, weekly);
+        expect(result.status === 0 && JSON.stringify(got) === JSON.stringify(want),
+          `daily ${daily} weekly ${weekly}: deletes ${JSON.stringify(got)}, expected ${JSON.stringify(want)}.`);
+      }
+    }
+    const invalid = run("docker", ["run", "--rm", "-e", "SNAPFIX_BACKUP_KEEP_DAILY=0", TOOL_IMAGE, "plan-retention", "x"]);
+    expect(invalid.status !== 0, "A daily retention of 0 was accepted.");
+  });
+
+  // Forty days of earlier backups (two on one day), one without its checksum file (incomplete) and an unrelated file.
+  const now = Date.now();
+  const seeded = [];
+  for (let day = 1; day <= 40; day += 1) seeded.push(backupName(new Date(now - day * 86_400_000)));
+  seeded.push(backupName(new Date(now - 3 * 86_400_000 - 3_600_000)));
+  tool([
+    ...seeded.map((name) => `head -c 1024 /dev/urandom > /w/backups/${name} && echo x > /w/backups/${name}.sha256`),
+    "head -c 1024 /dev/urandom > /w/backups/snapfix-20200101T000000Z.age",
+    "echo keep > /w/backups/notes.txt",
+  ].join(" && "));
+  const seededListing = listing();
+
+  /** Waits until the backup is at its test fault, then kills its container as a crash would. */
+  async function killBackupAt(shell, fault, whileWaiting) {
+    const script = startScript(shell, "backup", { env: { SNAPFIX_TEST_FAULT: `${fault}:hang` } });
+    await until(() => toolContainers(LIVE, "backup").length > 0 && (fault !== "after-lock" || connectionLimit() === "0")
+      && (fault !== "after-write" || listing().some((f) => f.endsWith(".partial"))), `the backup to reach ${fault}`);
+    await whileWaiting?.();
+    for (const id of toolContainers(LIVE, "backup")) run("docker", ["kill", id]);
+    return script.done;
+  }
+  const afterwardsRunning = async () => {
+    expect(running(LIVE, "api") && running(LIVE, "azurite"), "SnapFix is not running again.");
+    expect(connectionLimit() === "-1", `The database is still closed (connection limit ${connectionLimit()}).`);
+    expect((await new Browser({ port: ports.live.https, ca }).signIn(owner.email, owner.password)) === 200,
+      "The owner cannot sign in after the backup.");
+  };
+
+  await check("during a backup, the API and the photo store are stopped and the database refuses the app's roles", async () => {
+    const result = await killBackupAt(shells[0], "after-lock", async () => {
+      expect(!running(LIVE, "api") && !running(LIVE, "azurite"), "The API or the photo store kept running.");
+      for (const [role, password] of [["snapfix_app", appPasswords.app], ["snapfix_migrator", appPasswords.migrator]]) {
+        const attempt = compose(LIVE, ["exec", "-T", "-e", `PGPASSWORD=${password}`, "postgres", "psql", "-h", "127.0.0.1",
+          "-U", role, "-d", "snapfix", "-c", "SELECT 1"]);
+        expect(attempt.status !== 0 && /too many connections/.test(attempt.stderr), `${role} could connect during the backup.`);
+      }
+    });
+    expect(result.status === 1, `A killed backup exited with ${result.status}.`);
+    await afterwardsRunning();
+    expect(JSON.stringify(listing()) === JSON.stringify(seededListing), "A killed backup changed the destination.");
+  });
+
+  await check("a failed backup deletes nothing and leaves SnapFix running", async () => {
+    const result = runScript(shells[0], "backup", { env: { SNAPFIX_TEST_FAULT: "after-lock:fail" } });
+    expect(result.status === 1, `Exit ${result.status}.`);
+    await afterwardsRunning();
+    expect(JSON.stringify(listing()) === JSON.stringify(seededListing), "A failed backup changed the destination.");
+  });
+
+  await check("a backup killed while writing leaves only its partial file, which the next backup removes", async () => {
+    const result = await killBackupAt(shells[0], "after-write");
+    expect(result.status === 1, `Exit ${result.status}.`);
+    await afterwardsRunning();
+    const files = listing();
+    expect(files.filter((f) => f.endsWith(".partial")).length === 1, "No partial file was left.");
+    expect(JSON.stringify(files.filter((f) => !f.endsWith(".partial"))) === JSON.stringify(seededListing),
+      "A killed backup changed the earlier backups.");
+  });
+
+  let newest = "";
+  for (const shell of shells) {
+    await check(`a backup through ${shell.name} writes only ciphertext, keeps SnapFix's data, and applies retention`, async () => {
+      const previous = listing();
+      const result = runScript(shell, "backup");
+      expect(result.status === 0, `Exit ${result.status}:\n${result.stderr}`);
+      await afterwardsRunning();
+      const files = listing();
+      const added = files.filter((f) => NAME_RE.test(f) && !previous.includes(f));
+      expect(added.length === 1 && files.includes(`${added[0]}.sha256`), `New backups: ${JSON.stringify(added)}.`);
+      newest = added[0];
+      expect(!files.some((f) => f.endsWith(".partial")), "A partial file is left.");
+      const scan = tool(`head -c 21 /w/backups/${newest}; echo; grep -c -a -e PGDMP -e manifest.txt -e checksums.sha256 /w/backups/${newest} || true`);
+      expect(scan.startsWith("age-encryption.org/v1\n") && scan.trim().endsWith("0"), "The backup holds plaintext.");
+      const complete = completeBackups(previous).concat(newest);
+      const want = complete.filter((f) => !retentionDeletes(complete).includes(f)).sort();
+      const got = completeBackups(files).sort();
+      expect(JSON.stringify(got) === JSON.stringify(want), `Kept ${JSON.stringify(got)}, expected ${JSON.stringify(want)}.`);
+      expect(files.includes("snapfix-20200101T000000Z.age") && files.includes("notes.txt"),
+        "Retention removed a file that is not a complete backup.");
+      expect(fingerprint(LIVE) === before, "The backup changed the database.");
+    });
+  }
+  if (only && !newest) return;
+  expect(newest, "No backup was made; the restore checks cannot run.");
+  const good = join(backups, newest);
+
+  // Damaged and altered copies of the newest backup, made in the backup image (root owns the backups).
+  const alter = (name, edit) => tool(`set -e; t=$(mktemp -d); age -d -i /w/key-a/snapfix-backup-identity.txt /w/backups/${newest} | tar -xf - -C "$t";
+    cd "$t"; ${edit}; tar -cf - manifest.txt checksums.sha256 database.dump photos | age -r ${a} > /w/bad/${name}`);
+  tool(`set -e; cp /w/backups/${newest} /w/bad/corrupted.age
+    byte=$(dd if=/w/bad/corrupted.age bs=1 skip=4000 count=1 status=none | od -An -tu1 | tr -d ' ')
+    printf "\\\\$(printf %o $(( (byte + 1) % 256 )))" | dd of=/w/bad/corrupted.age bs=1 seek=4000 conv=notrunc status=none
+    head -c $(( $(stat -c %s /w/backups/${newest}) / 2 )) /w/backups/${newest} > /w/bad/truncated.age`);
+  alter("newer.age", "sed -i 's/^latest_migration=.*/latest_migration=99991231235959_FromTheFuture/' manifest.txt");
+  alter("format2.age", "sed -i 's/^format=.*/format=2/' manifest.txt");
+  alter("account.age", "sed -i 's/^storage_account=.*/storage_account=someoneelse/' manifest.txt");
+  alter("tampered.age", "f=$(find photos -type f -name '*' | sort | tail -n1); printf 'X' >> \"$f\"");
+  tool("chmod 0644 /w/bad/*");
+
+  const refusals = [
+    ["a wrong key", good, identity("c"), /made for another key/],
+    ["a corrupted backup", join(bad, "corrupted.age"), identity("a"), /damaged or incomplete/],
+    ["a truncated backup", join(bad, "truncated.age"), identity("a"), /damaged or incomplete/],
+    ["a backup from a newer version", join(bad, "newer.age"), identity("a"), /made by a newer SnapFix/],
+    ["another backup format", join(bad, "format2.age"), identity("a"), /format '2' is not supported/],
+    ["another storage account", join(bad, "account.age"), identity("a"), /storage account name differs/],
+    ["a tampered photo", join(bad, "tampered.age"), identity("a"), /do not match its checksums/],
+  ];
+  for (const [label, file, key, message] of refusals) {
+    await check(`a restore refuses ${label}, and creates nothing`, async () => {
+      const result = runScript(shells[0], "restore", { options: restoreOptions(file, key, restored(1), ports.restored.http), env: restoreEnv });
+      expect(result.status === 1 && message.test(result.stderr), `Exit ${result.status}:\n${result.stderr.slice(-600)}`);
+      expect(leftovers(restored(1)).length === 0, `The refused restore left ${leftovers(restored(1)).join(", ")}.`);
+    });
+  }
+
+  await check("a restore never writes into an existing installation", async () => {
+    const result = runScript(shells[0], "restore", { options: restoreOptions(good, identity("a"), LIVE, ports.restored.http), env: restoreEnv });
+    expect(result.status === 1 && /exists already/.test(result.stderr), `Exit ${result.status}: ${result.stderr}`);
+    expect(running(LIVE, "api") && fingerprint(LIVE) === before, "The running installation changed.");
+  });
+
+  await check("the second recipient's key opens the backup too", async () => {
+    const result = compose(restored(1), ["run", "--rm", "-T", "--no-deps", "-v", `${slash(good)}:/restore/backup.age:ro`,
+      "-v", `${slash(identity("b"))}:/restore/identity:ro`, "restore-check", "verify"]);
+    compose(restored(1), ["down", "--remove-orphans"]);
+    expect(result.status === 0 && /^sha256=[0-9a-f]{64}$/m.test(result.stdout), `Exit ${result.status}: ${result.stderr}`);
+    expect(leftovers(restored(1)).length === 0, "Checking a backup left something behind.");
+  });
+
+  for (const fault of ["after-photos", "after-database"]) {
+    await check(`a restore that fails ${fault.replace("-", " ")} removes what it created`, async () => {
+      const result = runScript(shells[0], "restore", { options: restoreOptions(good, identity("a"), restored(2), ports.restored.http),
+        env: { ...restoreEnv, SNAPFIX_TEST_FAULT: `${fault}:fail` } });
+      expect(result.status === 1, `Exit ${result.status}.`);
+      expect(leftovers(restored(2)).length === 0, `The failed restore left ${leftovers(restored(2)).join(", ")}.`);
+    });
+  }
+
+  if (!windows) {
+    await check("a restore interrupted with Ctrl+C removes what it created", async () => {
+      const script = startScript(shells[0], "restore", { options: restoreOptions(good, identity("a"), restored(3), ports.restored.http),
+        env: { ...restoreEnv, SNAPFIX_TEST_FAULT: "after-photos:hang" } });
+      await until(() => toolContainers(restored(3), "restore").length > 0, "the restore to start");
+      await sleep(3000);
+      process.kill(-script.child.pid, "SIGINT");
+      const result = await script.done;
+      expect(result.status !== 0, "The interrupted restore reported success.");
+      await until(() => leftovers(restored(3)).length === 0, "the interrupted restore to be removed", 60_000);
+    });
+  }
+
+  for (const [n, shell] of shells.entries()) {
+    const target = restored(4 - n);
+    await check(`a restore through ${shell.name} brings back the data, its protection, the photos and the accounts`, async () => {
+      try {
+        await restoreAndCompare(shell, target);
+      } finally {
+        compose(target, ["--profile", "tools", "down", "-v", "--remove-orphans"]);
+      }
+    });
+  }
+
+  async function restoreAndCompare(shell, target) {
+      const result = runScript(shell, "restore", { options: restoreOptions(good, identity("a"), target, ports.restored.http), env: restoreEnv });
+      expect(result.status === 0, `Exit ${result.status}:\n${result.stderr.slice(-1500)}`);
+      const after = fingerprint(target);
+      if (after !== before) {
+        const a1 = before.split("\n");
+        const b1 = after.split("\n");
+        const diff = a1.filter((line) => !b1.includes(line)).slice(0, 5).concat(["--- restored:"], b1.filter((line) => !a1.includes(line)).slice(0, 5));
+        throw new Error(`The restored database differs:\n${diff.join("\n")}`);
+      }
+      for (const [path, bytes] of Object.entries(photos)) {
+        const response = await blob(ports.restored.azurite, "GET", path);
+        expect(response.status === 200 && response.body.equals(bytes), `The photo ${path} did not come back intact.`);
+      }
+      const browser = new Browser({ port: ports.restored.https, ca });
+      expect((await browser.signIn(owner.email, owner.password)) === 200, "The owner cannot sign in.");
+      expect((await new Browser({ port: ports.restored.https, ca }).signIn(staff.email, staff.password)) === 200, "Staff cannot sign in.");
+      const services = await browser.request("GET", "/api/shop/services");
+      expect(services.status === 200 && services.json?.length === 2, `The services did not come back (${services.status}).`);
+      const oldCookie = new Browser({ port: ports.restored.https, ca });
+      oldCookie.jar = new Map(liveBrowser.jar);
+      expect((await oldCookie.request("GET", "/api/shop")).status === 401, "A sign-in from before the restore still works.");
+
+      const asApp = (tenant) => sql(target, `SELECT set_config('app.tenant_id', '${tenant}', false) \\g /dev/null
+        SET ROLE snapfix_app; SELECT count(*) FROM shop_profiles;`);
+      expect(asApp(shopId) === "1" && asApp("00000000-0000-0000-0000-000000000001") === "0",
+        "Row-level security does not hold for the app role.");
+      for (const statement of ["DELETE FROM consent_events WHERE false", "DELETE FROM intake_revisions WHERE false",
+        "TRUNCATE model_invocations"]) {
+        const attempt = sqlResult(target, `${statement};`);
+        expect(attempt.status !== 0 && /append-only/.test(attempt.stderr), `"${statement}" was allowed after the restore.`);
+      }
+  }
+
+  await check("the running installation is unchanged by every backup and restore", async () => {
+    expect(fingerprint(LIVE) === before, "The installation's database changed.");
+    for (const [path, bytes] of Object.entries(photos)) {
+      const response = await blob(ports.live.azurite, "GET", path);
+      expect(response.status === 200 && response.body.equals(bytes), `The photo ${path} changed.`);
+    }
+  });
+}
+
+try {
+  await main();
+} catch (error) {
+  report.fail();
+  console.log(`FAIL setup\n     ${error.message ?? error}`);
+} finally {
+  if (report.failures > 0) {
+    console.log("\n--- API log ---");
+    console.log(compose(LIVE, ["logs", "--no-color", "--tail", "100", "api"]).stdout);
+  }
+  if (process.env.KEEP_BACKUP_TEST !== "1") {
+    for (const project of PROJECTS) compose(project, ["--profile", "tools", "down", "-v", "--remove-orphans"]);
+    try { tool("rm -rf /w/backups/* /w/bad/* /w/key-a/* /w/key-b/* /w/key-c/*"); } catch { /* the image may not exist */ }
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+console.log(report.failures === 0 ? "\nBackup and restore test passed." : `\n${report.failures} check(s) failed.`);
+process.exit(report.failures === 0 ? 0 : 1);

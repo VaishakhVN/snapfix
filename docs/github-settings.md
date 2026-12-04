@@ -1,8 +1,8 @@
 # GitHub settings for the public repository
 
-Prepared on 2026-12-04, before publication. Everything here is free for a public repository. Nothing is applied until the
-owner approves the pre-publication audit and the repository is public: a private repository on the free plan rejects
-rulesets and branch protection (HTTP 403).
+Prepared on 2026-12-04, before publication, and **applied on 2026-12-04** once the repository was public. Every setting was read
+back, and a direct push to `main` was refused (GH013). Everything here is free for a public repository; a private repository
+on the free plan rejects rulesets and branch protection (HTTP 403).
 
 The commands use the GitHub CLI (`gh`) in a POSIX shell (Git Bash), signed in as the repository's owner. Each one can be
 done in the web UI instead; the path is given.
@@ -65,8 +65,17 @@ gh api -X POST repos/VaishakhVN/snapfix/rulesets --input - <<'JSON'
 }
 JSON
 ```
-Check: `gh api repos/VaishakhVN/snapfix/rules/branches/main` lists the five rules. A test pull request shows the four checks
-as **Required**.
+Check: `gh api repos/VaishakhVN/snapfix/rules/branches/main` lists the five rules. A pull request shows the four checks as
+**Required**.
+
+### Adding the Backup and restore check
+Once **Backup and restore (encrypted, tested restore)** has been stable and green on `main`, and the owner approves, add it as
+a fifth required check. Replace the ruleset's `required_status_checks` with the four above plus:
+```json
+{ "context": "Backup and restore (encrypted, tested restore)", "integration_id": 15368 }
+```
+The ruleset's ID is in `gh api repos/VaishakhVN/snapfix/rulesets`. Send the whole ruleset, edited, with
+`gh api -X PUT repos/VaishakhVN/snapfix/rulesets/<ID> --input ruleset.json`.
 
 ## 3. Security features
 Settings → Advanced Security (or Code security).
