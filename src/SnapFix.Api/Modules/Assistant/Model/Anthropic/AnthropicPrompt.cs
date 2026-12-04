@@ -24,6 +24,9 @@ internal static class AnthropicPrompt
         "reply" or "hand_off" and no other tool in the same answer. You never write text for the customer:
         "reply" names an approved template and the references it needs.
         Call "hand_off" when the customer asks for a person, when you are unsure, or when nothing fits.
+        If the customer describes, or a photo shows, a danger the shop must know about, call "hand_off" with "hazard":
+        Urgent for smoke, fire, sparks, swelling or extreme heat; Battery for any other battery problem; Liquid for water or
+        any other liquid. Customers may write in any language.
         """;
 
     private const string PhotoRules =
@@ -87,7 +90,11 @@ internal static class AnthropicPrompt
                 },
             })),
             required: ["template", "references"]),
-        Define(HandOff, "Ends the turn and passes the conversation to the shop's staff."),
+        Define(
+            HandOff,
+            "Ends the turn and passes the conversation to the shop's staff, with the kind of hazard if there is one.",
+            [("hazard", Choice("Only for a hazard.", Enum.GetNames<Hazard>()))],
+            required: []),
     ];
 
     private static Tool Define(

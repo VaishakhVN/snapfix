@@ -87,7 +87,11 @@ public abstract record AssistantModelOutput
 
     public sealed record Reply(AssistantReply Value) : AssistantModelOutput;
 
-    public sealed record HandOff : AssistantModelOutput;
+    /// <param name="Hazard">
+    /// A hazard the model saw that the check before it could not, in a photo or in words it does not know (ADR 0012). The turn
+    /// then ends as for that hazard, with its approved text. Null for an ordinary handoff.
+    /// </param>
+    public sealed record HandOff(Hazard? Hazard = null) : AssistantModelOutput;
 
     /// <summary>
     /// An answer that is none of the above, or more than one of them, such as a reply beside another tool. The turn ends with
