@@ -40,6 +40,9 @@ public sealed record ToolResult(ToolCall Call, string Json)
 /// <summary>One round of the turn: the calls the model asked for, and exactly one result for each, in the same order.</summary>
 public sealed record ModelRound(IReadOnlyList<ToolCall> Calls, IReadOnlyList<ToolResult> Results)
 {
+    /// <summary>What the adapter needs to send this round back as it came (ADR 0011). Opaque to everything else.</summary>
+    public object? ProviderState { get; init; }
+
     public override string ToString() => $"{nameof(ModelRound)} of {Calls.Count}";
 }
 
@@ -75,11 +78,23 @@ public sealed record ModelImage(ReadOnlyMemory<byte> Content, string MediaType)
 /// <summary>One answer of the model: tools to call, a reply, or giving up. It has no other way to act.</summary>
 public abstract record AssistantModelOutput
 {
-    public sealed record CallTools(IReadOnlyList<ToolCall> Calls) : AssistantModelOutput;
+    /// <param name="Calls">The calls, each with the provider's own ID.</param>
+    public sealed record CallTools(IReadOnlyList<ToolCall> Calls) : AssistantModelOutput
+    {
+        /// <summary>The adapter's own record of the answer, returned to it with the round. Never shown or stored.</summary>
+        public object? ProviderState { get; init; }
+    }
 
     public sealed record Reply(AssistantReply Value) : AssistantModelOutput;
 
     public sealed record HandOff : AssistantModelOutput;
+
+    /// <summary>
+    /// An answer that is none of the above, or more than one of them, such as a reply beside another tool. The turn ends with
+    /// the Policy handoff, and nothing it gathered is written (ADR 0011).
+    /// </summary>
+    /// <param name="Reason">A fixed code, never the model's text.</param>
+    public sealed record Rejected(string Reason) : AssistantModelOutput;
 }
 
 /// <summary>How a model call failed, as its adapter classifies it.</summary>
@@ -139,6 +154,12 @@ public sealed record ModelAnswer(AssistantModelOutput Output, ModelUsageReport U
 public interface IAssistantModel
 {
     ModelIdentity Identity { get; }
+
+    /// <summary>Whether a turn may call it at all. Otherwise the turn goes to staff without a call (ADR 0011).</summary>
+    bool IsAvailable => true;
+
+    /// <summary>Whether a request may include images. Otherwise none are selected, and no observation is possible.</summary>
+    bool AcceptsImages => true;
 
     /// <summary>The reservation for this exact request.</summary>
     ModelBound Bound(AssistantModelRequest request);

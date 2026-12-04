@@ -34,6 +34,12 @@ public enum HandoffReason
     /// A photo the turn selected was gone, or could not be prepared within the limits, before any model call (ADR 0010).
     /// </summary>
     PhotoUnavailable,
+
+    /// <summary>The model is not available: live access is off, or the provider could not be verified (ADR 0011).</summary>
+    ProviderUnavailable,
+
+    /// <summary>The message is only photos, and images may not be sent to the model (ADR 0011).</summary>
+    PhotosWithheld,
 }
 
 /// <summary>What a customer is told when staff take over. It ends the turn: nothing else is sent or written with it.</summary>

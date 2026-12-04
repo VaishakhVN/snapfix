@@ -84,12 +84,26 @@ internal sealed class TurnRunner(
                 return ct => EndWithHandoffAsync(messageId, HandoffReason.Limit, ct);
             }
 
+            // No call to a model that cannot take one: staff answer instead (ADR 0011). Hazards were dealt with above.
+            if (!model.IsAvailable)
+            {
+                return ct => EndWithHandoffAsync(messageId, HandoffReason.ProviderUnavailable, ct);
+            }
+
+            // A message of only photos cannot be answered without them, and nothing may claim they were seen.
+            if (!model.AcceptsImages && messages[^1].Photos > 0 && string.IsNullOrWhiteSpace(messages[^1].Text))
+            {
+                return ct => EndWithHandoffAsync(messageId, HandoffReason.PhotosWithheld, ct);
+            }
+
             var zone = await shops.ReadTimeZoneAsync(cancellationToken)
                 ?? throw new InvalidOperationException("The shop has no profile.");
             // The clock that the slot tools use, so that "today" means the same to the model and to the times it is shown.
             shopDate = clock.GetCurrentInstant().InZone(DateTimeZoneProviders.Tzdb[zone]).Date.ToDateOnly();
-            selected = await photos.SelectAsync(
-                conversationId, await ExchangeAsync(turn, cancellationToken), limits.MaxImages, cancellationToken);
+            selected = model.AcceptsImages
+                ? await photos.SelectAsync(
+                    conversationId, await ExchangeAsync(turn, cancellationToken), limits.MaxImages, cancellationToken)
+                : [];
 
             turn.Start(time.GetUtcNow());
             await db.SaveChangesAsync(cancellationToken);
@@ -135,7 +149,7 @@ internal sealed class TurnRunner(
 
                 // The whole round is judged before any of it runs. A rejected round ends the turn, and everything the turn
                 // gathered is dropped with it: no later answer can build on it.
-                case SessionStep.Answered { Output: AssistantModelOutput.CallTools { Calls: var calls } }
+                case SessionStep.Answered { Output: AssistantModelOutput.CallTools { Calls: var calls } asked }
                     when session.Accepts(calls) && calls.All(c => TurnTools.IsValid(c, session.HasImages)):
                     var results = new List<ToolResult>(calls.Count);
                     foreach (var call in calls)
@@ -149,7 +163,7 @@ internal sealed class TurnRunner(
                         results.Add(new ToolResult(call, json));
                     }
 
-                    session.Record(new ModelRound(calls, results));
+                    session.Record(new ModelRound(calls, results) { ProviderState = asked.ProviderState });
                     break;
 
                 default:

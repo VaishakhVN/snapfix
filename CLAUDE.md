@@ -77,3 +77,6 @@ Requirements: docs/plan.md.
   transaction open during reads or decoding. The model gets only prepared bytes and a media type: never an ID, blob name or
   link. All selected photos or no model call. `PhotoObservation` only when the model received them. Decoding shares
   `PhotoDecodeGate` with ingestion.
+- Anthropic (ADR 0011): nothing leaves the process unless `Assistant:Anthropic:LiveAccess` is set, whatever else is configured;
+  `LiveAccessGate` stays directly above the network. SDK retries stay zero. Keep the explicit key, base URL and telemetry off.
+  Failures reach the session only through `AnthropicErrors.Sanitize`. No inference without a defensible bound (section 4).

@@ -12,6 +12,7 @@ using SnapFix.Api.Modules.Assistant;
 using SnapFix.Api.Modules.Assistant.Contracts;
 using SnapFix.Api.Modules.Assistant.Domain;
 using SnapFix.Api.Modules.Assistant.Model;
+using SnapFix.Api.Modules.Assistant.Model.Anthropic;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Delivery;
@@ -1042,26 +1043,47 @@ public sealed partial class TurnTests(IntegrationFixture fixture)
     /// <param name="limits">Replaces the turn's limits.</param>
     /// <param name="time">Replaces the host's clock (not the scheduling clock).</param>
     /// <param name="usage">Replaces the limits on model use.</param>
+    /// <param name="provider">The Anthropic adapter over a stub handler, instead of the scripted model.</param>
     private async Task<Turns> StartAsync(
         bool on = true,
         string? deliverKind = null,
         IHazardCheck? hazards = null,
         TurnLimits? limits = null,
         TimeProvider? time = null,
-        UsageOptions? usage = null)
+        UsageOptions? usage = null,
+        ProviderStub? provider = null)
     {
         var kind = $"turn-{Guid.NewGuid():N}";
         var model = new ScriptedModel();
         var shop = await BookingTests.StartAsync(fixture, configure: builder =>
         {
-            builder.UseSetting(AssistantModule.ProviderKey, AssistantModule.FakeProvider);
+            if (provider is null)
+            {
+                builder.UseSetting(AssistantModule.ProviderKey, AssistantModule.FakeProvider);
+            }
+            else
+            {
+                builder.UseSetting(AssistantModule.ProviderKey, AssistantModule.AnthropicProvider);
+                foreach (var (key, value) in provider.Settings)
+                {
+                    builder.UseSetting($"{AnthropicOptions.SectionName}:{key}", value);
+                }
+            }
+
             builder.ConfigureTestServices(services =>
             {
-                services.AddScoped<IAssistantModel>(sp =>
+                if (provider is null)
                 {
-                    model.OpenTransaction = () => sp.GetRequiredService<AppDbContext>().Database.CurrentTransaction;
-                    return model;
-                });
+                    services.AddScoped<IAssistantModel>(sp =>
+                    {
+                        model.OpenTransaction = () => sp.GetRequiredService<AppDbContext>().Database.CurrentTransaction;
+                        return model;
+                    });
+                }
+                else
+                {
+                    services.Replace(ServiceDescriptor.Singleton(new AnthropicHandler(provider)));
+                }
 
                 // Only this test runs its turns, and nothing else.
                 services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobRunnerService)));
