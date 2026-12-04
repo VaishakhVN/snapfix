@@ -326,8 +326,8 @@ public sealed class DeliveryTests(IntegrationFixture fixture)
             {
                 await connection.ExecuteAsync(
                     $"""
-                    INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, client_message_id, sender_user_id, status, text, received_at)
-                    VALUES ('{id}', '{jobs.TenantId}', '{conversation}', 'Simulated', 'Outbound', gen_random_uuid(), gen_random_uuid(), 'Queued', '{text}', now())
+                    INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, origin, client_message_id, sender_user_id, status, text, received_at)
+                    VALUES ('{id}', '{jobs.TenantId}', '{conversation}', 'Simulated', 'Outbound', 'Staff', gen_random_uuid(), gen_random_uuid(), 'Queued', '{text}', now())
                     """,
                     Ct);
                 await connection.ExecuteAsync("COMMIT", Ct);

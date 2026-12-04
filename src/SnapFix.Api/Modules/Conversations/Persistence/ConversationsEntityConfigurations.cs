@@ -62,7 +62,13 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
 {
     public void Configure(EntityTypeBuilder<Conversation> builder)
     {
-        builder.ToTable("conversations");
+        builder.ToTable("conversations", table => table.HasCheckConstraint(
+            "ck_conversations_handling",
+            "(handled_by = 'Assistant' AND handling_reason IS NULL AND NOT needs_attention) OR "
+            + "(handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))"));
+        builder.Property(c => c.HandledBy).HasConversion<string>().HasMaxLength(20).HasDefaultValue(ConversationHandler.Assistant);
+        builder.Property(c => c.HandlingReason).HasConversion<string>().HasMaxLength(20);
+        builder.Property(c => c.NeedsAttention).HasDefaultValue(false);
         builder.HasKey(c => new { c.TenantId, c.Id });
         builder.Property(c => c.Id).ValueGeneratedNever();
         builder.HasIndex(c => new { c.TenantId, c.ContactId }).IsUnique();
@@ -84,10 +90,14 @@ internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
                 "ck_messages_direction",
                 $"""
                 (direction = 'Inbound' AND provider_message_id IS NOT NULL
-                  AND client_message_id IS NULL AND sender_user_id IS NULL AND status IS NULL)
-                OR (direction = 'Outbound' AND provider_message_id IS NULL
-                  AND client_message_id IS NOT NULL AND sender_user_id IS NOT NULL
-                  AND status IS NOT NULL AND status IN ('Queued', 'Sent', 'Failed', 'Blocked')
+                  AND client_message_id IS NULL AND sender_user_id IS NULL AND status IS NULL
+                  AND origin IS NULL AND appointment_id IS NULL AND delivery_attempted_at IS NULL AND withdrawn_at IS NULL)
+                OR (direction = 'Outbound' AND provider_message_id IS NULL AND origin IS NOT NULL
+                  AND ((origin = 'Staff' AND client_message_id IS NOT NULL AND sender_user_id IS NOT NULL AND appointment_id IS NULL)
+                    OR (origin = 'Assistant' AND client_message_id IS NULL AND sender_user_id IS NULL AND appointment_id IS NULL)
+                    OR (origin = 'Confirmation' AND client_message_id IS NULL AND sender_user_id IS NOT NULL AND appointment_id IS NOT NULL))
+                  AND status IS NOT NULL AND status IN ('Queued', 'Sent', 'Failed', 'Blocked', 'Cancelled')
+                  AND (status <> 'Cancelled' OR withdrawn_at IS NOT NULL)
                   AND text IS NOT NULL AND length(text) <= {ReplyRules.TextMaxLength})
                 """.ReplaceLineEndings("\n"));
         });
@@ -97,7 +107,9 @@ internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
         builder.Property(m => m.Channel).HasConversion<string>().HasMaxLength(20);
         builder.Property(m => m.Direction).HasConversion<string>().HasMaxLength(20);
         builder.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(m => m.Origin).HasConversion<string>().HasMaxLength(20);
         builder.HasIndex(m => new { m.TenantId, m.ClientMessageId }).IsUnique();
+        builder.HasIndex(m => new { m.TenantId, m.AppointmentId }).IsUnique();
         builder.Property(m => m.ProviderMessageId).HasMaxLength(InboundMessageRules.ProviderMessageIdMaxLength);
         builder.Property(m => m.Text).HasMaxLength(InboundMessageRules.TextMaxLength);
         builder.HasIndex(m => new { m.TenantId, m.Channel, m.ProviderMessageId }).IsUnique();

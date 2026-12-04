@@ -21,7 +21,7 @@ public sealed class Appointment : ITenantOwned
 
     public Appointment(
         Guid id, AppointmentProposal proposal, Guid serviceId, BookingTime time, ServiceTerms terms,
-        Guid confirmedByUserId, DateTimeOffset confirmedAt)
+        Guid confirmedByUserId, DateTimeOffset confirmedAt, bool noMessage)
     {
         if (confirmedByUserId == Guid.Empty)
         {
@@ -37,6 +37,7 @@ public sealed class Appointment : ITenantOwned
         Terms = terms;
         ConfirmedByUserId = confirmedByUserId;
         ConfirmedAt = confirmedAt;
+        NoMessage = noMessage;
     }
 
     public Guid Id { get; private set; }
@@ -59,6 +60,9 @@ public sealed class Appointment : ITenantOwned
     public Guid ConfirmedByUserId { get; private set; }
 
     public DateTimeOffset ConfirmedAt { get; private set; }
+
+    /// <summary>Staff acknowledged that the customer gets no confirmation. It stays so whatever the customer does later.</summary>
+    public bool NoMessage { get; private set; }
 
     public Guid? CancelledByUserId { get; private set; }
 

@@ -13,6 +13,7 @@ public static class ConversationsModule
         services.AddScoped<IngestInboundMessage>();
         services.AddScoped<ContactConsent>();
         services.AddScoped<IConversationLock, ConversationLock>();
+        services.AddScoped<IBookingConversations, BookingConversations>();
         services.AddScoped<SaveReply>();
         services.AddScoped<IOutboundChannel, SimulatedChannel>();
         services.AddJobHandler<DeliverReply>(DeliverReply.Kind);

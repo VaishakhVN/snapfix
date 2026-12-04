@@ -11,7 +11,11 @@ namespace SnapFix.IntegrationTests.Security;
 public sealed class EndpointGuardTests(IntegrationFixture fixture)
 {
     /// <summary>State-changing endpoints that are not configuration writes. Adding one is a security decision.</summary>
-    private static readonly HashSet<string> ExemptWrites = ["Login", "Logout", "ApiNotFound", "CreateReply", "SendSimulatorMessage"];
+    private static readonly HashSet<string> ExemptWrites =
+    [
+        "Login", "Logout", "ApiNotFound", "CreateReply", "SendSimulatorMessage",
+        "ResumeAssistant", "ConfirmProposal", "RejectProposal", "CancelAppointment",
+    ];
 
     /// <summary>Endpoints that work without a tenant: sign-in, session and the 404 catch-all.</summary>
     private static readonly HashSet<string> PlatformEndpoints =

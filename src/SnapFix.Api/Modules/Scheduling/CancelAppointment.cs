@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Scheduling.Domain;
 
 namespace SnapFix.Api.Modules.Scheduling;
@@ -14,10 +15,17 @@ internal enum CancelOutcome
     UnknownAppointment,
 }
 
-/// <summary>The staff command that releases an appointment's bench. No message is sent.</summary>
-internal sealed class CancelAppointment(AppDbContext db, TimeProvider time)
+/// <param name="Outcome">What happened.</param>
+/// <param name="Confirmation">What became of the confirmation message.</param>
+internal sealed record CancelResult(CancelOutcome Outcome, ConfirmationDelivery Confirmation = ConfirmationDelivery.None);
+
+/// <summary>
+/// The staff command that releases an appointment's bench. No message is sent, and no hand-over of the confirmation
+/// begins after it. Earlier ones stay as they were.
+/// </summary>
+internal sealed class CancelAppointment(AppDbContext db, IBookingConversations conversations, TimeProvider time)
 {
-    public async Task<CancelOutcome> HandleAsync(Guid appointmentId, Guid staffUserId, CancellationToken cancellationToken)
+    public async Task<CancelResult> HandleAsync(Guid appointmentId, Guid staffUserId, CancellationToken cancellationToken)
     {
         if (staffUserId == Guid.Empty)
         {
@@ -35,13 +43,19 @@ internal sealed class CancelAppointment(AppDbContext db, TimeProvider time)
                     .SetProperty(a => a.CancelledByUserId, staffUserId)
                     .SetProperty(a => a.CancelledAt, now),
                 cancellationToken);
-        if (cancelled == 1)
+        if (cancelled == 0 && !await db.Set<Appointment>().AnyAsync(a => a.Id == appointmentId, cancellationToken))
         {
-            return CancelOutcome.Cancelled;
+            return new CancelResult(CancelOutcome.UnknownAppointment);
         }
 
-        return await db.Set<Appointment>().AnyAsync(a => a.Id == appointmentId, cancellationToken)
-            ? CancelOutcome.Repeated
-            : CancelOutcome.UnknownAppointment;
+        if (cancelled == 1)
+        {
+            await conversations.WithdrawConfirmationAsync(appointmentId, cancellationToken);
+        }
+
+        var deliveries = await conversations.ReadConfirmationsAsync([appointmentId], cancellationToken);
+        return new CancelResult(
+            cancelled == 1 ? CancelOutcome.Cancelled : CancelOutcome.Repeated,
+            deliveries.GetValueOrDefault(appointmentId, ConfirmationDelivery.None));
     }
 }

@@ -17,6 +17,7 @@ const conversation = (id: string, values: Partial<ConversationSummary> = {}): Co
   isOptedOut: false,
   lastActivityAt: "2026-12-03T18:30:00Z",
   latestMessage: { direction: "Inbound", text: `preview ${id}`, photoCount: 0, status: null },
+  handling: { handledBy: "Assistant", reason: null, needsAttention: false },
   ...values,
 });
 
@@ -27,6 +28,7 @@ const message = (id: string, values: Partial<Message> = {}): Message => ({
   at: "2026-12-03T18:30:00Z",
   status: null,
   clientMessageId: null,
+  origin: null,
   photos: [],
   ...values,
 });
@@ -309,7 +311,7 @@ describe("conversation", () => {
   it("shows messages oldest first, as plain text, with every status", async () => {
     const state = backend();
     state.messages[A] = [
-      ...["Blocked", "Failed", "Sent", "Queued"].map((status) =>
+      ...["Cancelled", "Blocked", "Failed", "Sent", "Queued"].map((status) =>
         message(status, { direction: "Outbound", status, text: `reply ${status}` }),
       ),
       message("1", { text: "<b>bold</b>\nhttps://example.test" }),
@@ -325,6 +327,7 @@ describe("conversation", () => {
       "Sent",
       "Failed: not delivered",
       "Blocked: the customer opted out",
+      "Not sent: the appointment was cancelled",
     ]);
   });
 

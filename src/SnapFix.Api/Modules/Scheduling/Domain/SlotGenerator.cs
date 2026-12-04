@@ -61,6 +61,26 @@ public static class SlotGenerator
         return [.. slots.OrderBy(s => s.Start.ToInstant())];
     }
 
+    /// <summary>What an appointment now conflicts with. Judged by the same rules as slots.</summary>
+    internal static (bool IsOutsideHours, bool IsClosed, bool IsOverCapacity) Conflicts(
+        Interval appointment, DateTimeZone zone, WeeklyHours hours, IReadOnlyCollection<Closure> closures, int capacity,
+        IReadOnlyCollection<Interval> occupied)
+    {
+        var first = appointment.Start.InZone(zone).Date;
+        var opening = ToWindows(hours.On(first.DayOfWeek), first, OffsetsOn(first, zone));
+        var isClosed = false;
+        for (var date = first; date <= appointment.End.InZone(zone).Date; date = date.PlusDays(1))
+        {
+            var closed = ToWindows(closures.Where(c => c.Covers(date)).Select(c => c.Minutes), date, OffsetsOn(date, zone));
+            isClosed |= closed.Any(w => w.Overlaps(appointment));
+        }
+
+        return (
+            !opening.Any(w => w.Start <= appointment.Start && appointment.End <= w.End),
+            isClosed,
+            FullStretches(occupied, capacity + 1).Any(w => w.Overlaps(appointment)));
+    }
+
     /// <summary>
     /// Sweeps the bookings once and returns the stretches in which no bench is free, in time order.
     /// </summary>
@@ -261,5 +281,8 @@ public static class SlotGenerator
         }
     }
 
-    private readonly record struct Window(Instant Start, Instant End);
+    private readonly record struct Window(Instant Start, Instant End)
+    {
+        public bool Overlaps(Interval interval) => Start < interval.End && interval.Start < End;
+    }
 }

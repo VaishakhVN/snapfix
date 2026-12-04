@@ -138,7 +138,7 @@ public static class AvailabilityEndpoints
         return null;
     }
 
-    private static ProblemHttpResult ConfigurationFault(string reason, ITenantContext tenant, ILoggerFactory loggers)
+    internal static ProblemHttpResult ConfigurationFault(string reason, ITenantContext tenant, ILoggerFactory loggers)
     {
         loggers.CreateLogger(typeof(AvailabilityEndpoints)).LogError(
             "Availability for shop {TenantId} cannot be calculated: {Reason}.", tenant.TenantId, reason);

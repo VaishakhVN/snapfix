@@ -34,6 +34,10 @@ public static class ConversationEndpoints
             .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        conversations.MapPost("/{id:guid}/resume", ResumeAssistant)
+            .WithName("ResumeAssistant")
+            .ClassifyWrite(WriteKind.Other)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     /// <summary>Returns 30 conversations, newest activity first.</summary>
@@ -60,6 +64,9 @@ public static class ConversationEndpoints
             {
                 conversation.Id,
                 conversation.LastActivityAt,
+                conversation.HandledBy,
+                conversation.HandlingReason,
+                conversation.NeedsAttention,
                 contact.Address,
                 Consent = db.Set<ConsentEvent>().Where(e => e.ContactId == contact.Id)
                     .OrderByDescending(e => e.Sequence).Select(e => (ConsentChange?)e.Change).FirstOrDefault(),
@@ -84,7 +91,8 @@ public static class ConversationEndpoints
             r.LastActivityAt,
             r.Latest is null
                 ? null
-                : new MessagePreview(r.Latest.Direction.ToString(), r.Latest.Text, r.Latest.Photos, r.Latest.Status?.ToString())))
+                : new MessagePreview(r.Latest.Direction.ToString(), r.Latest.Text, r.Latest.Photos, r.Latest.Status?.ToString()),
+            ToHandling(r.HandledBy, r.HandlingReason, r.NeedsAttention)))
             .ToList();
         response.Headers.CacheControl = "no-store";
         return TypedResults.Ok(new ConversationPage(
@@ -110,7 +118,7 @@ public static class ConversationEndpoints
             from conversation in db.Set<Conversation>()
             join c in db.Set<CustomerContact>() on conversation.ContactId equals c.Id
             where conversation.Id == id
-            select new { c.Id, c.Address }).SingleOrDefaultAsync(cancellationToken);
+            select new { c.Id, c.Address, conversation.HandledBy, conversation.HandlingReason, conversation.NeedsAttention }).SingleOrDefaultAsync(cancellationToken);
         if (contact is null)
         {
             return NotFound();
@@ -132,8 +140,9 @@ public static class ConversationEndpoints
         return TypedResults.Ok(new MessagePage(
             contact.Address,
             await consent.IsOptedOutAsync(contact.Id, cancellationToken),
+            ToHandling(contact.HandledBy, contact.HandlingReason, contact.NeedsAttention),
             [.. page.Select(m => new MessageResponse(
-                m.Id, m.Direction.ToString(), m.Text, m.ReceivedAt, m.Status?.ToString(), m.ClientMessageId,
+                m.Id, m.Direction.ToString(), m.Text, m.ReceivedAt, m.Status?.ToString(), m.ClientMessageId, m.Origin?.ToString(),
                 [.. photos[m.Id].Select(p => new PhotoResponse(p.Id, p.Width, p.Height))]))],
             messages.Count > page.Count ? PageCursor.Encode(page[^1].Sequence) : null));
     }
@@ -174,6 +183,26 @@ public static class ConversationEndpoints
             _ => throw new InvalidOperationException($"Unexpected outcome {outcome}."),
         };
     }
+
+    /// <summary>Lets the assistant handle the conversation again. Repeating it changes nothing.</summary>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> ResumeAssistant(
+        Guid id, IConversationLock conversations, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (!await conversations.TryLockAsync(id, cancellationToken))
+        {
+            return NotFound();
+        }
+
+        await db.Set<Conversation>().Where(c => c.Id == id).ExecuteUpdateAsync(
+            s => s.SetProperty(c => c.HandledBy, ConversationHandler.Assistant)
+                .SetProperty(c => c.HandlingReason, (HandlingReason?)null)
+                .SetProperty(c => c.NeedsAttention, false),
+            cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    private static ConversationHandling ToHandling(ConversationHandler by, HandlingReason? reason, bool needsAttention) =>
+        new(by.ToString(), reason?.ToString(), needsAttention);
 
     private static ProblemHttpResult NotFound() =>
         TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Conversation not found.");

@@ -27,10 +27,12 @@ internal sealed class DeliverReply(
     {
         Reply reply;
         bool isOptedOut;
+        bool mayHandOver;
         // Not one snapshot: each answer must be as fresh as possible.
-        await using (await unitOfWork.BeginAsync(cancellationToken))
+        await using (var transaction = await unitOfWork.BeginAsync(cancellationToken))
         {
             reply = await ReadAsync(job.SubjectId, cancellationToken);
+            mayHandOver = await TryBeginAttemptAsync(reply.Id, cancellationToken); // may wait, so before the opt-out
             isOptedOut = await consent.IsOptedOutAsync(reply.ContactId, cancellationToken);
 
             // Last, so that as little as possible lies between the answer and the hand-over.
@@ -38,15 +40,22 @@ internal sealed class DeliverReply(
             {
                 throw new InvalidOperationException("The job's lease was lost before the hand-over.");
             }
+
+            // Not committed for an opted-out customer, so that it does not count as an attempt.
+            mayHandOver &= !isOptedOut;
+            if (mayHandOver)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
 
         var channel = ChannelOf(reply);
-        if (isOptedOut)
+        if (!mayHandOver)
         {
-            // An earlier attempt may have handed it over before the customer opted out.
+            // An earlier attempt may have handed it over before the opt-out or the withdrawal.
             var status = await WasHandedOverAsync(channel, reply.Id, cancellationToken)
                 ? DeliveryStatus.Sent
-                : DeliveryStatus.Blocked;
+                : isOptedOut ? DeliveryStatus.Blocked : DeliveryStatus.Cancelled;
             return ct => SetStatusAsync(reply.Id, status, ct);
         }
 
@@ -70,7 +79,7 @@ internal sealed class DeliverReply(
 
         var status = await WasHandedOverAsync(ChannelOf(reply), reply.Id, cancellationToken)
             ? DeliveryStatus.Sent
-            : DeliveryStatus.Failed;
+            : reply.IsWithdrawn ? DeliveryStatus.Cancelled : DeliveryStatus.Failed;
         return ct => SetStatusAsync(reply.Id, status, ct);
     }
 
@@ -99,12 +108,22 @@ internal sealed class DeliverReply(
         join conversation in db.Set<Conversation>() on message.ConversationId equals conversation.Id
         join contact in db.Set<CustomerContact>() on conversation.ContactId equals contact.Id
         where message.Id == id && message.Direction == MessageDirection.Outbound
-        select new Reply(message.Id, contact.Id, message.Channel, contact.Address, message.Text!))
+        select new Reply(message.Id, contact.Id, message.Channel, contact.Address, message.Text!, message.WithdrawnAt != null))
         .SingleAsync(cancellationToken);
+
+    /// <summary>
+    /// Records that an attempt begins, unless the message was withdrawn. Both update the message's row, so whichever
+    /// commits first is seen by the other: a withdrawal stops the attempt or learns of it.
+    /// </summary>
+    private async Task<bool> TryBeginAttemptAsync(Guid id, CancellationToken cancellationToken) =>
+        await db.Set<Message>().Where(m => m.Id == id && m.WithdrawnAt == null)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(m => m.DeliveryAttemptedAt, m => m.DeliveryAttemptedAt ?? DateTimeOffset.UtcNow),
+                cancellationToken) == 1;
 
     private Task<int> SetStatusAsync(Guid id, DeliveryStatus status, CancellationToken cancellationToken) =>
         db.Set<Message>().Where(m => m.Id == id && m.Status == DeliveryStatus.Queued)
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, status), cancellationToken);
 
-    private sealed record Reply(Guid Id, Guid ContactId, ChannelType Channel, string Address, string Text);
+    private sealed record Reply(Guid Id, Guid ContactId, ChannelType Channel, string Address, string Text, bool IsWithdrawn);
 }

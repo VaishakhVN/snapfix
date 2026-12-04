@@ -111,6 +111,7 @@ internal sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appoin
         builder.Property(a => a.Id).ValueGeneratedNever();
         builder.Property(a => a.Status).HasConversion<string>().HasMaxLength(20);
         builder.MapBooking(a => a.Time, a => a.Terms);
+        builder.Property(a => a.NoMessage).HasDefaultValue(false);
         builder.HasIndex(a => new { a.TenantId, a.ProposalId }).IsUnique();
         builder.HasOne<AppointmentProposal>().WithMany()
             .HasForeignKey(a => new { a.TenantId, a.ProposalId, a.ConversationId })

@@ -23,7 +23,7 @@ internal enum SaveReplyOutcome
 }
 
 /// <summary>
-/// Saves a reply and its delivery job in the caller's transaction. Locks: contact, then conversation. The caller must
+/// Saves a reply and its delivery job, and lets staff handle the conversation, in the caller's transaction. Locks: contact, then conversation. The caller must
 /// roll back unless it was saved.
 /// </summary>
 internal sealed class SaveReply(
@@ -65,8 +65,8 @@ internal sealed class SaveReply(
         var inserted = await db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO messages
-              (id, tenant_id, conversation_id, channel, direction, client_message_id, sender_user_id, status, text, received_at)
-            VALUES ({id}, {tenantId}, {conversationId}, {channel}, 'Outbound', {clientMessageId}, {senderId}, 'Queued', {text}, {now})
+              (id, tenant_id, conversation_id, channel, direction, origin, client_message_id, sender_user_id, status, text, received_at)
+            VALUES ({id}, {tenantId}, {conversationId}, {channel}, 'Outbound', 'Staff', {clientMessageId}, {senderId}, 'Queued', {text}, {now})
             ON CONFLICT (tenant_id, client_message_id) DO NOTHING
             """,
             cancellationToken);
@@ -79,7 +79,9 @@ internal sealed class SaveReply(
 
         await db.Database.ExecuteSqlAsync(
             $"""
-            UPDATE conversations SET last_activity_at = GREATEST(last_activity_at, {now})
+            UPDATE conversations
+            SET last_activity_at = GREATEST(last_activity_at, {now}),
+                handled_by = 'Staff', handling_reason = 'StaffReply', needs_attention = false
             WHERE tenant_id = {tenantId} AND id = {conversationId}
             """,
             cancellationToken);

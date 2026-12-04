@@ -1066,6 +1066,337 @@
         }
       }
     },
+    "/api/proposals": {
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Returns the proposals that staff have not decided, oldest first.",
+        "operationId": "GetProposals",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/proposals/{id}/confirm": {
+      "post": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Books what staff selected, and queues its confirmation. Confirming the same again returns the original.",
+        "operationId": "ConfirmProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmProposalResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmProposalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/proposals/{id}/reject": {
+      "post": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Turns a proposal down. No message is sent. Repeating it changes nothing.",
+        "operationId": "RejectProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/appointments": {
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Returns the confirmed appointments that have not ended, earliest first, with what changed since.",
+        "operationId": "GetAppointments",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentList"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/appointments/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Bookings"
+        ],
+        "summary": "Cancels an appointment and frees its bench. No message is sent. Repeating it changes nothing.",
+        "operationId": "CancelAppointment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelAppointmentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/conversations": {
       "get": {
         "tags": [
@@ -1296,6 +1627,61 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/resume": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Lets the assistant handle the conversation again. Repeating it changes nothing.",
+        "operationId": "ResumeAssistant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1671,6 +2057,79 @@
           }
         }
       },
+      "AppointmentList": {
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppointmentResponse"
+            },
+            "description": "Confirmed appointments that have not ended, earliest first."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "There are more than these 200."
+          }
+        }
+      },
+      "AppointmentResponse": {
+        "required": [
+          "id",
+          "conversationId",
+          "contactAddress",
+          "serviceId",
+          "time",
+          "terms",
+          "confirmation",
+          "warnings"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The appointment.",
+            "format": "uuid"
+          },
+          "conversationId": {
+            "type": "string",
+            "description": "The customer's conversation.",
+            "format": "uuid"
+          },
+          "contactAddress": {
+            "type": "string",
+            "description": "The customer's address, E.164."
+          },
+          "serviceId": {
+            "type": "string",
+            "description": "What was booked.",
+            "format": "uuid"
+          },
+          "time": {
+            "description": "As booked.",
+            "$ref": "#/components/schemas/BookingInterval"
+          },
+          "terms": {
+            "description": "As staff accepted them.",
+            "$ref": "#/components/schemas/BookingTerms"
+          },
+          "confirmation": {
+            "type": "string",
+            "description": "None, Queued, MayBeDelivered, Sent or NotSent."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What changed since: OutsideHours, Closed, OverCapacity, TimeZoneChanged, OffsetChanged, ServiceArchived, ServiceChanged. The appointment stays until staff cancel it."
+          }
+        }
+      },
       "AvailabilityResponse": {
         "required": [
           "serviceId",
@@ -1750,6 +2209,94 @@
           }
         }
       },
+      "BookingInterval": {
+        "required": [
+          "startsAt",
+          "endsAt",
+          "timeZone"
+        ],
+        "type": "object",
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "description": "With the offset the shop's clock had when it was recorded.",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "description": "With the offset the shop's clock had when it was recorded.",
+            "format": "date-time"
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "The shop's zone when it was recorded."
+          }
+        }
+      },
+      "BookingTerms": {
+        "required": [
+          "name",
+          "durationMinutes",
+          "estimateKind",
+          "estimateMin",
+          "estimateMax",
+          "estimateCurrency"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The service's name."
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "description": "Minutes one bench is occupied.",
+            "format": "int32"
+          },
+          "estimateKind": {
+            "type": "string",
+            "description": "Unpriced (price on request, no amounts) or Priced. Free is Priced, \"0\" to \"0\"."
+          },
+          "estimateMin": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Decimal string, or null if unpriced."
+          },
+          "estimateMax": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Decimal string, or null if unpriced."
+          },
+          "estimateCurrency": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "ISO 4217, or null if unpriced."
+          }
+        }
+      },
+      "CancelAppointmentResponse": {
+        "required": [
+          "confirmation",
+          "customerMayHaveConfirmation"
+        ],
+        "type": "object",
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "description": "What became of the confirmation: None, MayBeDelivered, Sent or NotSent."
+          },
+          "customerMayHaveConfirmation": {
+            "type": "boolean",
+            "description": "Staff need to contact the customer directly, because no message tells them about the cancellation."
+          }
+        }
+      },
       "ClosureResponse": {
         "required": [
           "id",
@@ -1810,6 +2357,87 @@
         },
         "description": "Time the shop is closed, exactly as entered. Closures may overlap and are independent records."
       },
+      "ConfirmProposalRequest": {
+        "required": [
+          "serviceId",
+          "startsAt",
+          "endsAt",
+          "terms",
+          "acceptsChanges",
+          "acknowledgesNoMessage"
+        ],
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "terms": {
+            "description": "The service's current terms, as shown to staff.",
+            "$ref": "#/components/schemas/BookingTerms"
+          },
+          "acceptsChanges": {
+            "type": "boolean",
+            "description": "Staff accepted that this differs from what the customer saw."
+          },
+          "acknowledgesNoMessage": {
+            "type": "boolean",
+            "description": "Staff accepted that the customer gets no confirmation message. None is sent then."
+          }
+        },
+        "description": "What staff selected and saw. The server judges all of it again."
+      },
+      "ConfirmProposalResponse": {
+        "required": [
+          "appointmentId",
+          "messageQueued"
+        ],
+        "type": "object",
+        "properties": {
+          "appointmentId": {
+            "type": "string",
+            "description": "The appointment. Confirming again returns the same.",
+            "format": "uuid"
+          },
+          "messageQueued": {
+            "type": "boolean",
+            "description": "Whether a confirmation was queued with it. Stays as it was when it was booked."
+          }
+        }
+      },
+      "ConversationHandling": {
+        "required": [
+          "handledBy",
+          "reason",
+          "needsAttention"
+        ],
+        "type": "object",
+        "properties": {
+          "handledBy": {
+            "type": "string",
+            "description": "Assistant or Staff. The assistant answers nothing while the shop's switch is off."
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why staff do: StaffReply, Handoff or ProposalRejected. Null for the assistant."
+          },
+          "needsAttention": {
+            "type": "boolean",
+            "description": "The customer is waiting for staff."
+          }
+        }
+      },
       "ConversationPage": {
         "required": [
           "items",
@@ -1839,7 +2467,8 @@
           "contactAddress",
           "isOptedOut",
           "lastActivityAt",
-          "latestMessage"
+          "latestMessage",
+          "handling"
         ],
         "type": "object",
         "properties": {
@@ -1871,6 +2500,10 @@
                 "$ref": "#/components/schemas/MessagePreview"
               }
             ]
+          },
+          "handling": {
+            "description": "Who answers the customer.",
+            "$ref": "#/components/schemas/ConversationHandling"
           }
         }
       },
@@ -2044,6 +2677,7 @@
         "required": [
           "contactAddress",
           "isOptedOut",
+          "handling",
           "items",
           "nextCursor"
         ],
@@ -2056,6 +2690,10 @@
           "isOptedOut": {
             "type": "boolean",
             "description": "Whether the shop may not reply."
+          },
+          "handling": {
+            "description": "Who answers the customer.",
+            "$ref": "#/components/schemas/ConversationHandling"
           },
           "items": {
             "type": "array",
@@ -2107,7 +2745,7 @@
               "null",
               "string"
             ],
-            "description": "Of a reply: Queued, Sent, Failed or Blocked."
+            "description": "Of a reply: Queued, Sent, Failed, Blocked or Cancelled."
           }
         }
       },
@@ -2119,6 +2757,7 @@
           "at",
           "status",
           "clientMessageId",
+          "origin",
           "photos"
         ],
         "type": "object",
@@ -2149,15 +2788,22 @@
               "null",
               "string"
             ],
-            "description": "Of a reply: Queued, Sent, Failed or Blocked."
+            "description": "Of a reply: Queued, Sent, Failed, Blocked or Cancelled."
           },
           "clientMessageId": {
             "type": [
               "null",
               "string"
             ],
-            "description": "Of a reply: the ID its client chose.",
+            "description": "Of a staff reply: the ID its client chose.",
             "format": "uuid"
+          },
+          "origin": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Of an outbound message: Staff, Assistant or Confirmation."
           },
           "photos": {
             "type": "array",
@@ -2251,6 +2897,89 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ProposalList": {
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposalResponse"
+            },
+            "description": "Pending proposals, oldest first. They hold no bench."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "There are more than these 100."
+          }
+        }
+      },
+      "ProposalResponse": {
+        "required": [
+          "id",
+          "conversationId",
+          "contactAddress",
+          "isOptedOut",
+          "serviceId",
+          "time",
+          "terms",
+          "currentTerms",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The proposal.",
+            "format": "uuid"
+          },
+          "conversationId": {
+            "type": "string",
+            "description": "Where the customer asked.",
+            "format": "uuid"
+          },
+          "contactAddress": {
+            "type": "string",
+            "description": "The customer's address, E.164."
+          },
+          "isOptedOut": {
+            "type": "boolean",
+            "description": "Confirming then needs the no-message acknowledgement."
+          },
+          "serviceId": {
+            "type": "string",
+            "description": "What the customer asked for.",
+            "format": "uuid"
+          },
+          "time": {
+            "description": "What the customer saw.",
+            "$ref": "#/components/schemas/BookingInterval"
+          },
+          "terms": {
+            "description": "What the customer saw.",
+            "$ref": "#/components/schemas/BookingTerms"
+          },
+          "currentTerms": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "What the service is now. Null if it is archived.",
+                "$ref": "#/components/schemas/BookingTerms"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When the customer asked.",
+            "format": "date-time"
           }
         }
       },
@@ -2734,6 +3463,9 @@
     },
     {
       "name": "Availability"
+    },
+    {
+      "name": "Bookings"
     },
     {
       "name": "Conversations"
