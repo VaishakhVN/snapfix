@@ -23,6 +23,9 @@ public enum HandoffReason
     /// are called as for one, with the general text (ADR 0007).
     /// </summary>
     UncheckedHazard,
+
+    /// <summary>The customer's message was too old to answer by the time a model could be called (ADR 0008).</summary>
+    Expired,
 }
 
 /// <summary>What a customer is told when staff take over. It ends the turn: nothing else is sent or written with it.</summary>

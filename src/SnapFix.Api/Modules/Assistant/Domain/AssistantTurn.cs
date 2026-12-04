@@ -22,9 +22,6 @@ public sealed class AssistantTurn : ITenantOwned
     /// <summary>Logical turns that may call a model in one handling period of a conversation.</summary>
     public const int MaxPerPeriod = 20;
 
-    /// <summary>Model calls in one attempt.</summary>
-    public const int MaxRounds = 8;
-
     private AssistantTurn()
     {
     }

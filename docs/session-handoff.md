@@ -9,10 +9,14 @@ Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11.
 [ADR 0006](adr/0006-assistant-proposals-and-appointments.md). **The owner's manual M3 demo is deferred**, and no M4 demo by
 the owner has taken place.
 
-**Milestone 5** has started with PR 1 only: job lanes and hazards at ingestion
-([ADR 0007](adr/0007-job-lanes-and-hazards-at-ingestion.md)). It is in review; see the pull requests. Nothing after it is
-approved. **Provider credentials, external data sharing, live calls and the proposed budget are separate decisions** by the
-owner, and none has been made.
+**Milestone 5** is in progress, fake-only. **Provider credentials, external data sharing, live calls and spending are
+separate decisions** by the owner, and none has been made.
+
+| M5 PR | Content | Status |
+|---|---|---|
+| 1 | Job lanes, hazards at ingestion ([ADR 0007](adr/0007-job-lanes-and-hazards-at-ingestion.md)) | Merged (#63, `1493c00`) |
+| 2 | Model session: IDs, whole-round validation, input limits, deadline ([ADR 0008](adr/0008-model-session.md)) | See the pull requests |
+| 3 | Audit and budget | Design to be reviewed before any code |
 
 | M4 PR | Content | Status |
 |---|---|---|
@@ -28,7 +32,7 @@ Migrations of M4: archived services through `ConversationHazard`. All ran on tes
 
 | Item | Why |
 |---|---|
-| ~~Runner isolation~~ | Done in M5 PR 1 (ADR 0007), once merged: turns have their own lane |
+| ~~Runner isolation~~ | Done in M5 PR 1 (ADR 0007): turns have their own lane |
 | **Qualified review of the hazard copy and terms** | Approved for the simulator only |
 | Model ids | Configuration, verified against the provider. Never hard-coded |
 | Intake per case | A conversation has no separate repairs yet |
@@ -67,7 +71,7 @@ The audit's "Known limits" lists what nobody has verified.
 
 ## To resume
 
-> SnapFix Milestone 5 PR 1 (job lanes and hazards at ingestion, ADR 0007) was opened for review; check whether it is merged.
-> Read `CLAUDE.md`, `docs/session-handoff.md` and ADRs 0006 and 0007, then compare them with the live Git, CI, PR and Docker
-> state and report any differences. Do not start another PR, merge one, or make a provider, credential, data-sharing, live-call
-> or budget decision until I approve it. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.
+> SnapFix Milestone 5 is in progress; check which of its PRs are merged. Read `CLAUDE.md`, `docs/session-handoff.md` and
+> ADRs 0006 to 0008, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
+> another PR, merge one, or make a provider, credential, data-sharing, live-call or spending decision until I approve it.
+> Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

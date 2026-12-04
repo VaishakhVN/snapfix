@@ -10,6 +10,9 @@ namespace SnapFix.Api.Modules.Shops;
 
 internal sealed class ShopConfigurationReader(AppDbContext db, ITenantContext tenant) : IShopConfigurationReader
 {
+    public Task<string?> ReadTimeZoneAsync(CancellationToken cancellationToken) =>
+        db.ShopProfiles.AsNoTracking().Select(p => (string?)p.TimeZone).SingleOrDefaultAsync(cancellationToken);
+
     public async Task<ShopConfiguration> ReadAsync(
         Guid serviceId, DateOnly closuresFrom, CancellationToken cancellationToken)
     {

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using NodaTime;
 using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Modules.Assistant;
@@ -27,6 +28,8 @@ public sealed class TurnTests(IntegrationFixture fixture)
     private const string Customer = "+15550100";
     private const string Greeting = "Hi! I'm the shop's automated assistant.";
     private const string General = "This automated assistant is passing your message to the shop’s staff.";
+
+    private static int s_ids;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -84,8 +87,8 @@ public sealed class TurnTests(IntegrationFixture fixture)
         {
             0 => Call("offered_times"),
             1 => new AssistantModelOutput.CallTools([
-                new ToolCall("request_time", new Dictionary<string, string> { ["serviceId"] = $"{service}", ["offerId"] = OfferIds(request)[0] }),
-                new ToolCall("record_intake", new Dictionary<string, string> { ["field"] = "Device", ["value"] = "Phone" })]),
+                new ToolCall(NextId(), "request_time", new Dictionary<string, string> { ["serviceId"] = $"{service}", ["offerId"] = OfferIds(request)[0] }),
+                new ToolCall(NextId(), "record_intake", new Dictionary<string, string> { ["field"] = "Device", ["value"] = "Phone" })]),
             _ => Awaiting(service, OfferIds(request)[0]),
         });
         await turns.ReceiveAsync("The first one");
@@ -168,8 +171,8 @@ public sealed class TurnTests(IntegrationFixture fixture)
         {
             0 => Call("find_times", ("serviceId", $"{service}")),
             1 => new AssistantModelOutput.CallTools([
-                new ToolCall("record_intake", new Dictionary<string, string> { ["field"] = "Device", ["value"] = "Phone" }),
-                new ToolCall("request_time", new Dictionary<string, string> { ["serviceId"] = $"{service}", ["offerId"] = OfferIds(request)[0] })]),
+                new ToolCall(NextId(), "record_intake", new Dictionary<string, string> { ["field"] = "Device", ["value"] = "Phone" }),
+                new ToolCall(NextId(), "request_time", new Dictionary<string, string> { ["serviceId"] = $"{service}", ["offerId"] = OfferIds(request)[0] })]),
             _ => new AssistantModelOutput.Reply(new AssistantReply("awaiting-staff", [
                 new(ReferenceKind.Service, $"{Guid.NewGuid()}"), new(ReferenceKind.PendingRequest, OfferIds(request)[0])])),
         });
@@ -184,7 +187,7 @@ public sealed class TurnTests(IntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Unknown_tools_bad_arguments_and_another_shops_IDs_do_nothing()
+    public async Task Another_shops_IDs_find_nothing_and_book_nothing()
     {
         await using var turns = await StartAsync();
         await using var other = await BookingTests.StartAsync(fixture);
@@ -196,18 +199,13 @@ public sealed class TurnTests(IntegrationFixture fixture)
             results = request.Results;
             return Task.FromResult(request.Results.Count == 0
                 ? new AssistantModelOutput.CallTools([
-                    new ToolCall("confirm_appointment", new Dictionary<string, string>()),
-                    new ToolCall("find_times", new Dictionary<string, string> { ["serviceId"] = "1" }),
-                    new ToolCall("find_times", new Dictionary<string, string> { ["serviceId"] = $"{foreign}", ["from"] = "Monday" }),
-                    new ToolCall("record_intake", new Dictionary<string, string> { ["field"] = "1", ["value"] = "x" }),
-                    new ToolCall("find_times", new Dictionary<string, string> { ["serviceId"] = $"{foreign}" }),
-                    new ToolCall("list_services", new Dictionary<string, string> { ["tenantId"] = $"{other.TenantId}" })])
+                    new ToolCall(NextId(), "find_times", new Dictionary<string, string> { ["serviceId"] = $"{foreign}" }),
+                    new ToolCall(NextId(), "offered_times", new Dictionary<string, string>())])
                 : Say("ask-device"));
         };
         await turns.ReceiveAsync("Hello");
         await turns.RunAllAsync();
-        Assert.All(results.Take(4), r => Assert.Equal("""{"error":"invalid call"}""", r.Json));
-        Assert.All(results.Skip(4), r => Assert.Equal("[]", r.Json));
+        Assert.All(results, r => Assert.Equal("[]", r.Json));
         Assert.Single(await turns.RepliesAsync());
 
         turns.Model.Script = (request, _) => Task.FromResult(request.Results.Count == 0
@@ -217,6 +215,191 @@ public sealed class TurnTests(IntegrationFixture fixture)
         await turns.RunAllAsync();
         Assert.Equal("HandedOff/Policy", await turns.OutcomesAsync(2));
         Assert.Equal("0", await fixture.ReadAsTenantAsync(other.TenantId, "SELECT count(*)::text FROM appointment_proposals", Ct));
+    }
+
+    [Theory]
+    [InlineData("unknown tool")]
+    [InlineData("bad ID")]
+    [InlineData("bad date")]
+    [InlineData("bad field")]
+    [InlineData("extra argument")]
+    [InlineData("no ID")]
+    [InlineData("same ID twice")]
+    [InlineData("ID used before")]
+    [InlineData("nine calls")]
+    [InlineData("no calls")]
+    public async Task A_rejected_round_ends_the_turn_and_drops_what_earlier_rounds_gathered(string fault)
+    {
+        await using var turns = await StartAsync();
+        var service = await turns.Shop.AddServiceAsync(60);
+        turns.Model.Script = (request, call) => Task.FromResult(call switch
+        {
+            // Buffered writes that a later reply could otherwise commit: an intake value and a requested time.
+            1 => Call("find_times", ("serviceId", $"{service}")),
+            2 => new AssistantModelOutput.CallTools([
+                new ToolCall($"earlier-{fault}", "record_intake", new Dictionary<string, string> { ["field"] = "Device", ["value"] = "Phone" }),
+                new ToolCall(NextId(), "request_time", new Dictionary<string, string> { ["serviceId"] = $"{service}", ["offerId"] = OfferIds(request)[0] })]),
+            3 => new AssistantModelOutput.CallTools(Faulty(fault, service)),
+            _ => Awaiting(service, OfferIds(request)[0]), // must never be reached
+        });
+        await turns.ReceiveAsync("Monday please");
+        await turns.RunAllAsync();
+
+        Assert.Equal(3, turns.Model.Calls);
+        Assert.Equal("HandedOff/Policy", await turns.OutcomesAsync(1));
+        Assert.Equal([General], await turns.RepliesAsync());
+        Assert.Equal("0/0", await turns.BookedAsync());
+        Assert.Equal("0", await turns.ReadAsync("SELECT count(*)::text FROM intake_revisions"));
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+    }
+
+    private static List<ToolCall> Faulty(string fault, Guid service)
+    {
+        static ToolCall Make(string name, params (string Name, string Value)[] arguments) =>
+            new(NextId(), name, arguments.ToDictionary(a => a.Name, a => a.Value));
+        var good = Make("list_services");
+        return fault switch
+        {
+            "unknown tool" => [good, Make("confirm_appointment")],
+            "bad ID" => [good, Make("find_times", ("serviceId", "1"))],
+            "bad date" => [good, Make("find_times", ("serviceId", $"{service}"), ("from", "Monday"))],
+            "bad field" => [good, Make("record_intake", ("field", "Owner"), ("value", "x"))],
+            "extra argument" => [good, Make("list_services", ("tenantId", $"{Guid.NewGuid()}"))],
+            "no ID" => [good, Make("offered_times") with { Id = " " }],
+            "same ID twice" => [good, good with { Name = "offered_times" }],
+            "ID used before" => [Make("offered_times") with { Id = $"earlier-{fault}" }],
+            "nine calls" => [.. Enumerable.Range(0, 9).Select(_ => Make("list_services"))],
+            "no calls" => [],
+            _ => throw new ArgumentOutOfRangeException(nameof(fault)),
+        };
+    }
+
+    // --- The model session (ADR 0008) ---
+
+    [Fact]
+    public async Task A_retried_call_repeats_the_request_and_runs_no_tool_twice()
+    {
+        await using var turns = await StartAsync(limits: new TurnLimits { RetryDelay = TimeSpan.FromMilliseconds(1) });
+        var requests = new List<AssistantModelRequest>();
+        turns.Model.Script = (request, call) =>
+        {
+            requests.Add(request);
+            return call switch
+            {
+                1 => Task.FromResult(Call("record_intake", ("field", "Device"), ("value", "Phone"))),
+                2 => throw new AssistantModelException(ModelFailure.Transient, "busy"),
+                _ => Task.FromResult(Say("ask-problem")),
+            };
+        };
+        await turns.ReceiveAsync("Hello");
+        await turns.RunAllAsync();
+
+        Assert.Equal(3, turns.Model.Calls);
+        Assert.Same(requests[1], requests[2]);
+        Assert.Single(requests[2].Results);
+        Assert.Equal("Device/Phone", await turns.ReadAsync("SELECT string_agg(field || '/' || value, ',') FROM intake_revisions"));
+        Assert.Equal("Replied", await turns.OutcomesAsync(1));
+        Assert.Equal("Succeeded/1", await turns.ReadAsync($"SELECT status || '/' || attempts FROM jobs WHERE kind = '{turns.Kind}'"));
+    }
+
+    [Fact]
+    public async Task A_permanent_failure_hands_off_in_the_first_attempt()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Script = (_, _) => throw new AssistantModelException(ModelFailure.Permanent, "refused");
+        await turns.ReceiveAsync("Hello");
+        await turns.RunAllAsync();
+
+        Assert.Equal(1, turns.Model.Calls);
+        Assert.Equal("HandedOff/Failed", await turns.OutcomesAsync(1));
+        Assert.Equal([General], await turns.RepliesAsync());
+        Assert.Equal("Succeeded/1", await turns.ReadAsync($"SELECT status || '/' || attempts FROM jobs WHERE kind = '{turns.Kind}'"));
+    }
+
+    [Theory]
+    [InlineData("", "HandedOff/Expired")]
+    [InlineData("STOP", "Discarded")] // consent comes before the handoff
+    [InlineData("staff", "Discarded")] // and so does staff's decision
+    public async Task A_retry_after_the_message_went_stale_reaches_no_model(string meanwhile, string outcome)
+    {
+        var clock = new ShiftedClock();
+        await using var turns = await StartAsync(time: clock);
+        turns.Model.Script = (_, _) => throw new InvalidOperationException("no model");
+        await turns.ReceiveAsync("Hello");
+        Assert.True(await turns.RunOneAsync());
+        if (meanwhile != "")
+        {
+            await turns.DoAsync(meanwhile);
+        }
+
+        clock.Offset = TimeSpan.FromMinutes(2) + TimeSpan.FromSeconds(1);
+        await turns.Shop.SqlAsync($"UPDATE jobs SET available_at = clock_timestamp() WHERE kind = '{turns.Kind}'");
+        await turns.RunAllAsync();
+
+        Assert.Equal(1, turns.Model.Calls);
+        Assert.Equal(outcome, await turns.OutcomesAsync(1));
+        Assert.Equal(meanwhile == "" ? [General] : [], await turns.RepliesAsync());
+    }
+
+    [Fact]
+    public async Task A_lost_lease_ends_the_attempt_without_telling_the_customer()
+    {
+        await using var turns = await StartAsync(limits: new TurnLimits { RetryDelay = TimeSpan.FromMilliseconds(1) });
+        turns.Model.Script = async (_, _) =>
+        {
+            await turns.Shop.SqlAsync($"UPDATE jobs SET lease_token = gen_random_uuid() WHERE kind = '{turns.Kind}'");
+            throw new AssistantModelException(ModelFailure.Transient, "busy");
+        };
+        await turns.ReceiveAsync("Hello");
+        Assert.True(await turns.RunOneAsync());
+
+        Assert.Equal(1, turns.Model.Calls);
+        Assert.Empty(await turns.RepliesAsync());
+        Assert.Equal("open", await turns.ReadAsync("SELECT coalesce(outcome, 'open') FROM assistant_turns"));
+        Assert.StartsWith("Assistant/", await turns.HandlingAsync(), StringComparison.Ordinal); // no handoff either
+    }
+
+    [Theory]
+    [InlineData(50, 64_000)] // one tool's answer
+    [InlineData(8 * 1024, 300)] // everything the model would receive
+    public async Task An_input_over_its_limit_hands_off_without_another_call(int toolResultBytes, int inputCharacters)
+    {
+        await using var turns = await StartAsync(limits: new TurnLimits { ToolResultBytes = toolResultBytes, InputCharacters = inputCharacters });
+        turns.Model.Script = (request, _) => Task.FromResult(request.Results.Count == 0
+            ? Call("troubleshooting", ("category", "phone"))
+            : Say("ask-device"));
+        await turns.ReceiveAsync("Hello");
+        await turns.RunAllAsync();
+
+        Assert.Equal(1, turns.Model.Calls);
+        Assert.Equal("HandedOff/Limit", await turns.OutcomesAsync(1));
+        Assert.Equal([General], await turns.RepliesAsync());
+    }
+
+    [Fact]
+    public async Task The_model_sees_the_shops_date_and_the_whole_message_at_the_inbound_limit()
+    {
+        await using var turns = await StartAsync();
+        AssistantModelRequest? seen = null;
+        turns.Model.Script = (request, _) =>
+        {
+            seen = request;
+            return Task.FromResult(Say("ask-device"));
+        };
+        for (var i = 0; i < 7; i++)
+        {
+            await turns.ReceiveAsync(new string((char)('a' + i), InboundMessageRules.TextMaxLength - 1));
+        }
+
+        var source = new string('z', InboundMessageRules.TextMaxLength);
+        await turns.ReceiveAsync(source);
+        await turns.RunAllAsync();
+
+        Assert.Equal(1, turns.Model.Calls); // the older turns were replaced before any model
+        Assert.Equal(source, seen!.Messages[^1].Text);
+        Assert.Equal(6, seen.Messages.Count); // 4,000 + 5 × 3,999 fit in 24,000; a sixth older one would not
+        var zone = await turns.ReadAsync("SELECT time_zone FROM shop_profiles");
+        Assert.Equal(turns.Shop.Clock.Now.InZone(DateTimeZoneProviders.Tzdb[zone]).Date.ToDateOnly(), seen.ShopDate);
     }
 
     // --- Hazards ---
@@ -635,7 +818,7 @@ public sealed class TurnTests(IntegrationFixture fixture)
         await turns.ReceiveAsync("Hello");
         await turns.RunAllAsync();
 
-        Assert.Equal(AssistantTurn.MaxRounds, turns.Model.Calls);
+        Assert.Equal(new TurnLimits().MaxInvocations, turns.Model.Calls);
         Assert.Equal("HandedOff/Limit", await turns.OutcomesAsync(1));
     }
 
@@ -830,11 +1013,14 @@ public sealed class TurnTests(IntegrationFixture fixture)
 
     // --- Helpers ---
 
+    /// <summary>An ID that no other call has, as a model would give.</summary>
+    private static string NextId() => $"call-{Interlocked.Increment(ref s_ids)}";
+
 #pragma warning disable CA1859 // One type, so that a script can mix them.
     private static AssistantModelOutput Say(string template) => new AssistantModelOutput.Reply(new AssistantReply(template, []));
 
     private static AssistantModelOutput Call(string name, params (string Name, string Value)[] arguments) =>
-        new AssistantModelOutput.CallTools([new ToolCall(name, arguments.ToDictionary(a => a.Name, a => a.Value))]);
+        new AssistantModelOutput.CallTools([new ToolCall(NextId(), name, arguments.ToDictionary(a => a.Name, a => a.Value))]);
 
     private static AssistantModelOutput Present(Guid service, string offer) => new AssistantModelOutput.Reply(new AssistantReply(
         "offer-times",
@@ -853,7 +1039,10 @@ public sealed class TurnTests(IntegrationFixture fixture)
     /// <param name="on">Whether the shop's switch is turned on.</param>
     /// <param name="deliverKind">If given, this test's own runner also delivers jobs of this kind, in the delivery lane.</param>
     /// <param name="hazards">Replaces the hazard check, at ingestion and in the turn's job.</param>
-    private async Task<Turns> StartAsync(bool on = true, string? deliverKind = null, IHazardCheck? hazards = null)
+    /// <param name="limits">Replaces the turn's limits.</param>
+    /// <param name="time">Replaces the host's clock (not the scheduling clock).</param>
+    private async Task<Turns> StartAsync(
+        bool on = true, string? deliverKind = null, IHazardCheck? hazards = null, TurnLimits? limits = null, TimeProvider? time = null)
     {
         var kind = $"turn-{Guid.NewGuid():N}";
         var model = new ScriptedModel();
@@ -881,6 +1070,16 @@ public sealed class TurnTests(IntegrationFixture fixture)
                 {
                     services.Replace(ServiceDescriptor.Singleton(hazards));
                 }
+
+                if (limits is not null)
+                {
+                    services.Replace(ServiceDescriptor.Singleton(limits));
+                }
+
+                if (time is not null)
+                {
+                    services.Replace(ServiceDescriptor.Singleton(time));
+                }
             });
         });
         var turns = new Turns(fixture, shop, model, kind);
@@ -890,6 +1089,14 @@ public sealed class TurnTests(IntegrationFixture fixture)
         }
 
         return turns;
+    }
+
+    /// <summary>The real clock, moved by the test. Timers still run in real time.</summary>
+    private sealed class ShiftedClock : TimeProvider
+    {
+        public TimeSpan Offset { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + Offset;
     }
 
     private sealed class TimingOutHazardCheck : IHazardCheck
