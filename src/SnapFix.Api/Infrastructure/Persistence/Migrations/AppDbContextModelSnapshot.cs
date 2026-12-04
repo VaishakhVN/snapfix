@@ -273,6 +273,94 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.AssistantSettings", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId")
+                        .HasName("pk_assistant_settings");
+
+                    b.ToTable("assistant_settings", (string)null);
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.AssistantTurn", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<long>("ConsentSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("consent_sequence");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<int>("HandlingPeriod")
+                        .HasColumnType("integer")
+                        .HasColumnName("handling_period");
+
+                    b.Property<string>("HandoffReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("handoff_reason");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("outcome");
+
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Sequence"));
+
+                    b.Property<int>("SettingsVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("settings_version");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.HasKey("TenantId", "MessageId")
+                        .HasName("pk_assistant_turns");
+
+                    b.HasIndex("TenantId", "ConversationId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("ix_assistant_turns_tenant_id_conversation_id_sequence");
+
+                    b.ToTable("assistant_turns", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_assistant_turns_outcome", "(outcome IS NULL AND ended_at IS NULL AND handoff_reason IS NULL) OR (outcome IS NOT NULL AND outcome IN ('Replied', 'HandedOff', 'Discarded') AND ended_at IS NOT NULL AND (outcome = 'HandedOff') = (handoff_reason IS NOT NULL))");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.IntakeRevision", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -454,6 +542,12 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasDefaultValue("Assistant")
                         .HasColumnName("handled_by");
 
+                    b.Property<int>("HandlingPeriod")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("handling_period");
+
                     b.Property<string>("HandlingReason")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
@@ -481,7 +575,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.ToTable("conversations", null, t =>
                         {
-                            t.HasCheckConstraint("ck_conversations_handling", "(handled_by = 'Assistant' AND handling_reason IS NULL AND NOT needs_attention) OR (handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))");
+                            t.HasCheckConstraint("ck_conversations_handling", "(handled_by = 'Assistant' AND handling_reason IS NULL) OR (handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))");
                         });
                 });
 
@@ -1511,6 +1605,33 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_jobs_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.AssistantSettings", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Shops.Domain.Tenant", null)
+                        .WithOne()
+                        .HasForeignKey("SnapFix.Api.Modules.Assistant.Domain.AssistantSettings", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_assistant_settings_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.AssistantTurn", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ConversationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_assistant_turns_conversations_tenant_id_conversation_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Message", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_assistant_turns_messages_tenant_id_message_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.IntakeRevision", b =>

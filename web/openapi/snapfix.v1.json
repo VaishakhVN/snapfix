@@ -1643,7 +1643,7 @@
         "tags": [
           "Conversations"
         ],
-        "summary": "Lets the assistant handle the conversation again. Repeating it changes nothing.",
+        "summary": "Lets the assistant handle the conversation again and acknowledges what needs attention. Repeating it begins no new period.",
         "operationId": "ResumeAssistant",
         "parameters": [
           {
@@ -1689,6 +1689,89 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/shop/assistant": {
+      "get": {
+        "tags": [
+          "Assistant"
+        ],
+        "summary": "Returns the shop's assistant switch.",
+        "operationId": "GetAssistantSettings",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Assistant"
+        ],
+        "summary": "Turns the shop's assistant on or off. Owner only. Repeating it changes nothing.",
+        "operationId": "UpdateAssistantSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAssistantSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -2127,6 +2210,23 @@
               "type": "string"
             },
             "description": "What changed since: OutsideHours, Closed, OverCapacity, TimeZoneChanged, OffsetChanged, ServiceArchived, ServiceChanged. The appointment stays until staff cancel it."
+          }
+        }
+      },
+      "AssistantSettingsResponse": {
+        "required": [
+          "enabled",
+          "isAvailable"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "The shop's switch. Off unless an owner turned it on."
+          },
+          "isAvailable": {
+            "type": "boolean",
+            "description": "Whether this installation has an assistant at all."
           }
         }
       },
@@ -3251,6 +3351,17 @@
           }
         }
       },
+      "UpdateAssistantSettingsRequest": {
+        "required": [
+          "enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "UpdateClosureRequest": {
         "required": [
           "version",
@@ -3469,6 +3580,9 @@
     },
     {
       "name": "Conversations"
+    },
+    {
+      "name": "Assistant"
     },
     {
       "name": "Simulator"

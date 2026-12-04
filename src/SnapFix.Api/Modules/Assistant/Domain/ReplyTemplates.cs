@@ -16,9 +16,16 @@ internal sealed record ReplyTemplate(
 /// </summary>
 internal static class ReplyTemplates
 {
+    public const string GreetingId = "greeting";
+
+    /// <summary>Also put before the assistant's first reply in a conversation, whatever that is.</summary>
+    public const string Greeting =
+        "Hi! I'm the shop's automated assistant. I can note down your problem and pass on a request for an appointment. "
+        + "The shop's staff decide on every appointment.";
+
     public static IReadOnlyList<ReplyTemplate> All { get; } =
     [
-        Fixed("greeting", "Hi! I'm the shop's automated assistant. I can note down your problem and pass on a request for an appointment. The shop's staff decide on every appointment."),
+        Fixed(GreetingId, Greeting),
         Fixed("ask-device", "Which device is it? The make and model help."),
         Fixed("ask-problem", "What is the problem, and when did it start?"),
         Fixed("ask-photo", "If you can, please send a photo of the problem."),

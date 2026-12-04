@@ -9,6 +9,7 @@ public static class SchedulingModule
         services.AddScoped<ShopCalendar>();
         services.AddScoped<SlotOffers>();
         services.AddScoped<ISlotFacts, SlotFacts>();
+        services.AddScoped<ISlotDrafts, SlotDrafts>();
         services.AddScoped<ProposalLock>();
         services.AddScoped<ConfirmProposal>();
         services.AddScoped<RejectProposal>();

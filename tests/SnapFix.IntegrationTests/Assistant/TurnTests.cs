@@ -1,0 +1,719 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using SnapFix.Api.Infrastructure.Jobs;
+using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Modules.Assistant;
+using SnapFix.Api.Modules.Assistant.Contracts;
+using SnapFix.Api.Modules.Assistant.Domain;
+using SnapFix.Api.Modules.Assistant.Model;
+using SnapFix.Api.Modules.Conversations;
+using SnapFix.Api.Modules.Conversations.Domain;
+using SnapFix.IntegrationTests.Fixtures;
+using SnapFix.IntegrationTests.Scheduling;
+using BookingShop = SnapFix.IntegrationTests.Scheduling.BookingTests.BookingShop;
+
+namespace SnapFix.IntegrationTests.Assistant;
+
+/// <summary>Turns through ingestion and the real job runner, with a scripted model.</summary>
+public sealed class TurnTests(IntegrationFixture fixture)
+{
+    private const string Customer = "+15550100";
+    private const string Greeting = "Hi! I'm the shop's automated assistant.";
+    private const string General = "This automated assistant is passing your message to the shop’s staff.";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // --- Replies ---
+
+    [Fact]
+    public async Task A_message_is_answered_once_and_only_the_first_reply_is_introduced()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Script = async (_, _) =>
+        {
+            Assert.Null(turns.Model.OpenTransaction());
+            await Task.Yield();
+            return Say("ask-device");
+        };
+
+        await turns.ReceiveAsync("My screen is cracked");
+        await turns.RunAllAsync();
+        await turns.ReceiveAsync("A phone");
+        await turns.RunAllAsync();
+
+        Assert.Equal(2, turns.Model.Calls);
+        var replies = await turns.RepliesAsync();
+        Assert.StartsWith($"{Greeting} ", replies[0], StringComparison.Ordinal);
+        Assert.EndsWith("\n\nWhich device is it? The make and model help.", replies[0], StringComparison.Ordinal);
+        Assert.Equal("Which device is it? The make and model help.", replies[1]);
+        Assert.Equal("Assistant//false", await turns.HandlingAsync());
+    }
+
+    [Fact]
+    public async Task The_greeting_template_is_not_introduced_twice()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Reply(Say("greeting"));
+        await turns.ReceiveAsync("Hello");
+        await turns.RunAllAsync();
+
+        Assert.Equal(1, Assert.Single(await turns.RepliesAsync()).Split("automated assistant").Length - 1);
+    }
+
+    [Fact]
+    public async Task A_time_is_presented_then_requested_by_a_later_turn()
+    {
+        await using var turns = await StartAsync();
+        var service = await turns.Shop.AddServiceAsync(60, 50, 90);
+        turns.Model.Script = (request, _) => Task.FromResult(request.Results.Count == 0
+            ? Call("find_times", ("serviceId", $"{service}"))
+            : Present(service, OfferIds(request)[0]));
+        await turns.ReceiveAsync("When can I come?");
+        await turns.RunAllAsync();
+        Assert.Contains("Monday, 1 June 2026, 09:00 (UTC+02:00) to 10:00", Assert.Single(await turns.RepliesAsync()), StringComparison.Ordinal);
+        Assert.Equal("1", await turns.ReadAsync("SELECT count(*)::text FROM offered_slots")); // of ten shown to the model
+
+        turns.Model.Script = (request, _) => Task.FromResult(request.Results.Count switch
+        {
+            0 => Call("offered_times"),
+            1 => new AssistantModelOutput.CallTools([
+                new ToolCall("request_time", new Dictionary<string, string> { ["serviceId"] = $"{service}", ["offerId"] = OfferIds(request)[0] }),
+                new ToolCall("record_intake", new Dictionary<string, string> { ["field"] = "Device", ["value"] = "Phone" })]),
+            _ => Awaiting(service, OfferIds(request)[0]),
+        });
+        await turns.ReceiveAsync("The first one");
+        await turns.RunAllAsync();
+
+        Assert.StartsWith("I've passed on your request", (await turns.RepliesAsync())[1], StringComparison.Ordinal);
+        Assert.Equal("PendingStaffReview", await turns.ReadAsync("SELECT status FROM appointment_proposals"));
+        Assert.Equal("Device/Phone", await turns.ReadAsync("SELECT field || '/' || value FROM intake_revisions"));
+        Assert.Equal("0", await turns.ReadAsync("SELECT count(*)::text FROM appointments"));
+    }
+
+    [Fact]
+    public async Task A_turn_may_request_its_own_time_and_must_tell_the_customer()
+    {
+        await using var turns = await StartAsync();
+        var service = await turns.Shop.AddServiceAsync(60);
+        AssistantModelOutput Script(AssistantModelRequest request, AssistantModelOutput reply) => request.Results.Count switch
+        {
+            0 => Call("find_times", ("serviceId", $"{service}")),
+            1 => Call("request_time", ("serviceId", $"{service}"), ("offerId", OfferIds(request)[0])),
+            _ => reply,
+        };
+
+        turns.Model.Script = (r, _) => Task.FromResult(Script(r, r.Results.Count < 2 ? Say("ask-device") : Awaiting(service, OfferIds(r)[0])));
+        await turns.ReceiveAsync("Any time on Monday");
+        await turns.RunAllAsync();
+        Assert.Equal("1/1", await turns.BookedAsync());
+
+        turns.Model.Script = (r, _) => Task.FromResult(Script(r, Say("ask-device")));
+        await turns.ReceiveAsync("Another one");
+        await turns.RunAllAsync();
+        Assert.Equal("1/1", await turns.BookedAsync());
+        Assert.Equal(General, (await turns.RepliesAsync())[1]);
+    }
+
+    [Fact]
+    public async Task A_dropped_turns_time_cannot_be_used_by_a_later_turn()
+    {
+        await using var turns = await StartAsync();
+        var service = await turns.Shop.AddServiceAsync(60);
+        string? dropped = null;
+        turns.Model.Script = async (request, call) =>
+        {
+            if (request.Results.Count == 0)
+            {
+                return Call("find_times", ("serviceId", $"{service}"));
+            }
+
+            dropped = OfferIds(request)[0];
+            if (call == 2)
+            {
+                await turns.ReceiveAsync("wait"); // so that the turn is dropped
+            }
+
+            return Present(service, dropped);
+        };
+        await turns.ReceiveAsync("When can I come?");
+        await turns.RunOneAsync();
+        Assert.Equal("Discarded", await turns.OutcomesAsync(1));
+
+        turns.Model.Script = (request, _) => Task.FromResult(request.Results.Count switch
+        {
+            0 => Call("offered_times"),
+            1 => Call("request_time", ("serviceId", $"{service}"), ("offerId", dropped!)),
+            _ => Awaiting(service, dropped!),
+        });
+        await turns.RunAllAsync();
+
+        Assert.Equal("0/0", await turns.BookedAsync());
+        Assert.Equal([General], await turns.RepliesAsync());
+        Assert.Equal("HandedOff/Policy", await turns.OutcomesAsync(2));
+    }
+
+    [Fact]
+    public async Task A_refused_reply_drops_every_effect_and_keeps_the_handoff()
+    {
+        await using var turns = await StartAsync();
+        var service = await turns.Shop.AddServiceAsync(60);
+        turns.Model.Script = (request, _) => Task.FromResult(request.Results.Count switch
+        {
+            0 => Call("find_times", ("serviceId", $"{service}")),
+            1 => new AssistantModelOutput.CallTools([
+                new ToolCall("record_intake", new Dictionary<string, string> { ["field"] = "Device", ["value"] = "Phone" }),
+                new ToolCall("request_time", new Dictionary<string, string> { ["serviceId"] = $"{service}", ["offerId"] = OfferIds(request)[0] })]),
+            _ => new AssistantModelOutput.Reply(new AssistantReply("awaiting-staff", [
+                new(ReferenceKind.Service, $"{Guid.NewGuid()}"), new(ReferenceKind.PendingRequest, OfferIds(request)[0])])),
+        });
+        await turns.ReceiveAsync("Monday please");
+        await turns.RunAllAsync();
+
+        Assert.Equal([General], await turns.RepliesAsync());
+        Assert.Equal("0/0", await turns.BookedAsync());
+        Assert.Equal("0", await turns.ReadAsync("SELECT count(*)::text FROM intake_revisions"));
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+        Assert.Equal("HandedOff/Policy", await turns.OutcomesAsync(1));
+    }
+
+    [Fact]
+    public async Task Unknown_tools_bad_arguments_and_another_shops_IDs_do_nothing()
+    {
+        await using var turns = await StartAsync();
+        await using var other = await BookingTests.StartAsync(fixture);
+        var foreign = await other.AddServiceAsync(60, 1, 2);
+        var foreignOffer = await other.OfferAsync(foreign, 10, 0, other.Conversation);
+        IReadOnlyList<ToolResult> results = [];
+        turns.Model.Script = (request, _) =>
+        {
+            results = request.Results;
+            return Task.FromResult(request.Results.Count == 0
+                ? new AssistantModelOutput.CallTools([
+                    new ToolCall("confirm_appointment", new Dictionary<string, string>()),
+                    new ToolCall("find_times", new Dictionary<string, string> { ["serviceId"] = "1" }),
+                    new ToolCall("find_times", new Dictionary<string, string> { ["serviceId"] = $"{foreign}", ["from"] = "Monday" }),
+                    new ToolCall("record_intake", new Dictionary<string, string> { ["field"] = "1", ["value"] = "x" }),
+                    new ToolCall("find_times", new Dictionary<string, string> { ["serviceId"] = $"{foreign}" }),
+                    new ToolCall("list_services", new Dictionary<string, string> { ["tenantId"] = $"{other.TenantId}" })])
+                : Say("ask-device"));
+        };
+        await turns.ReceiveAsync("Hello");
+        await turns.RunAllAsync();
+        Assert.All(results.Take(4), r => Assert.Equal("""{"error":"invalid call"}""", r.Json));
+        Assert.All(results.Skip(4), r => Assert.Equal("[]", r.Json));
+        Assert.Single(await turns.RepliesAsync());
+
+        turns.Model.Script = (request, _) => Task.FromResult(request.Results.Count == 0
+            ? Call("request_time", ("serviceId", $"{foreign}"), ("offerId", $"{foreignOffer}"))
+            : Awaiting(foreign, $"{foreignOffer}"));
+        await turns.ReceiveAsync("Book it");
+        await turns.RunAllAsync();
+        Assert.Equal("HandedOff/Policy", await turns.OutcomesAsync(2));
+        Assert.Equal("0", await fixture.ReadAsTenantAsync(other.TenantId, "SELECT count(*)::text FROM appointment_proposals", Ct));
+    }
+
+    // --- Hazards ---
+
+    [Theory]
+    [InlineData("it's smoking", Handoffs.UrgentText)]
+    [InlineData("I spilled water on it and now it is smoking", Handoffs.UrgentText)]
+    [InlineData("it got wet", Handoffs.LiquidText)]
+    public async Task A_hazard_skips_the_model_whatever_is_stored_after_it(string text, string expected)
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Reply(Say("ask-device"));
+        await turns.ReceiveAsync(text);
+        await turns.ReceiveAsync("hello?");
+        await turns.RunAllAsync();
+
+        Assert.Equal(0, turns.Model.Calls);
+        Assert.Equal([expected], await turns.RepliesAsync()); // no greeting before it
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+        Assert.Equal("Discarded", await turns.OutcomesAsync(2));
+    }
+
+    [Theory]
+    [InlineData("STOP", "Staff/Handoff/true")]
+    [InlineData("STOP,START", "Staff/Handoff/true")]
+    [InlineData("staff", "Staff/StaffReply/true")]
+    [InlineData("staff,resume", "Assistant//true")] // staff's decision stays, and the hazard is visible
+    [InlineData("off", "Assistant//false")]
+    public async Task A_hazard_that_may_not_be_answered_still_calls_staff_unless_the_shop_is_off(string before, string expected)
+    {
+        await using var turns = await StartAsync();
+        await turns.ReceiveAsync("it's smoking");
+        foreach (var step in before.Split(','))
+        {
+            await turns.DoAsync(step);
+        }
+
+        await turns.RunAllAsync();
+
+        Assert.Empty(await turns.RepliesAsync());
+        Assert.Equal(expected, await turns.HandlingAsync());
+        Assert.Equal(0, turns.Model.Calls);
+    }
+
+    [Fact]
+    public async Task A_stale_hazard_is_recorded_once_and_stays_acknowledged_when_its_job_runs_again()
+    {
+        await using var turns = await StartAsync();
+        await turns.ReceiveAsync("it's smoking");
+        await turns.DoAsync("staff");
+        await turns.DoAsync("resume");
+        await turns.RunAllAsync();
+        Assert.Equal("Assistant//true", await turns.HandlingAsync());
+
+        await turns.DoAsync("resume"); // acknowledges it
+        await turns.Shop.SqlAsync($"UPDATE jobs SET status = 'Pending', finished_at = NULL WHERE kind = '{turns.Kind}'");
+        await turns.RunAllAsync();
+
+        Assert.Equal("Assistant//false", await turns.HandlingAsync());
+        Assert.Equal("1", await turns.ReadAsync("SELECT max(handling_period)::text FROM conversations"));
+        Assert.Empty(await turns.RepliesAsync());
+    }
+
+    [Fact]
+    public async Task A_hazard_while_staff_handle_it_only_needs_attention()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Reply(Say("ask-device"));
+        await turns.ReceiveAsync("Hello");
+        await turns.RunAllAsync();
+        await turns.DoAsync("staff");
+        await turns.ReceiveAsync("it's swelling");
+        await turns.ReceiveAsync("are you there?");
+        await turns.RunAllAsync();
+
+        Assert.Single(await turns.RepliesAsync());
+        Assert.Equal("Staff/StaffReply/true", await turns.HandlingAsync());
+        Assert.Equal(1, turns.Model.Calls);
+    }
+
+    // --- Races ---
+
+    [Theory]
+    [InlineData("message")]
+    [InlineData("staff")]
+    [InlineData("staff,resume")]
+    [InlineData("STOP")]
+    [InlineData("STOP,START")]
+    [InlineData("off")]
+    [InlineData("off,on")]
+    public async Task What_happens_during_the_model_call_drops_the_turn(string events)
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Script = async (request, call) =>
+        {
+            if (request.Results.Count == 0)
+            {
+                return Call("record_intake", ("field", "Device"), ("value", "Phone"));
+            }
+
+            foreach (var step in call > 2 ? [] : events.Split(','))
+            {
+                await turns.DoAsync(step);
+            }
+
+            return Say("ask-device");
+        };
+        await turns.ReceiveAsync("Hello");
+        await turns.RunOneAsync();
+
+        Assert.Equal(2, turns.Model.Calls);
+        Assert.Equal("Discarded", await turns.OutcomesAsync(1));
+        Assert.Empty(await turns.RepliesAsync());
+        Assert.Equal("0", await turns.ReadAsync("SELECT count(*)::text FROM intake_revisions"));
+
+        if (events == "message")
+        {
+            await turns.RunAllAsync();
+            Assert.Single(await turns.RepliesAsync()); // the newer message's
+        }
+    }
+
+    [Theory]
+    [InlineData("staff,resume")]
+    [InlineData("STOP,START")]
+    [InlineData("off,on")]
+    public async Task A_turn_from_an_earlier_state_does_not_start(string events)
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Reply(Say("ask-device"));
+        await turns.ReceiveAsync("Hello");
+        foreach (var step in events.Split(','))
+        {
+            await turns.DoAsync(step);
+        }
+
+        await turns.RunAllAsync();
+
+        Assert.Equal(0, turns.Model.Calls);
+        Assert.Equal("Discarded", await turns.OutcomesAsync(1));
+    }
+
+    [Fact]
+    public async Task A_lost_lease_writes_nothing_and_the_retry_answers_once()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Script = async (_, call) =>
+        {
+            if (call == 1)
+            {
+                await turns.Shop.SqlAsync($"UPDATE jobs SET lease_token = gen_random_uuid() WHERE kind = '{turns.Kind}' AND status = 'Running'");
+            }
+
+            return Say("ask-device");
+        };
+        await turns.ReceiveAsync("Hello");
+        await turns.RunOneAsync();
+        Assert.Empty(await turns.RepliesAsync());
+
+        await turns.Shop.SqlAsync($"UPDATE jobs SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE kind = '{turns.Kind}'");
+        await turns.RunAllAsync();
+        Assert.Single(await turns.RepliesAsync());
+        Assert.Equal("1", await turns.ReadAsync("SELECT count(*)::text FROM assistant_turns WHERE started_at IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task A_message_stored_while_the_final_writes_wait_for_the_contact_drops_the_turn()
+    {
+        await using var turns = await StartAsync();
+        var called = new TaskCompletionSource();
+        var go = new TaskCompletionSource();
+        turns.Model.Script = async (_, call) =>
+        {
+            if (call == 1)
+            {
+                called.SetResult();
+                await go.Task;
+            }
+
+            return Say("ask-device");
+        };
+        await turns.ReceiveAsync("Hello");
+        var running = turns.RunOneAsync();
+        await called.Task;
+        await using (var ingestion = await fixture.OpenTenantTransactionAsync(turns.Shop.TenantId, Ct))
+        {
+            await ingestion.ExecuteAsync($"SELECT 1 FROM customer_contacts WHERE address = '{Customer}' FOR UPDATE", Ct);
+            go.SetResult();
+            await fixture.WaitUntilBlockedByAsync(ingestion, running, Ct);
+            await ingestion.ExecuteAsync(
+                """
+                INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, text, received_at)
+                SELECT gen_random_uuid(), tenant_id, id, 'Simulated', 'Inbound', 'newer', 'newer', now() FROM conversations
+                WHERE contact_id = (SELECT id FROM customer_contacts WHERE address = '+15550100');
+                INSERT INTO assistant_turns (tenant_id, message_id, conversation_id, handling_period, consent_sequence, settings_version, created_at)
+                SELECT tenant_id, id, conversation_id, 0, 0, 1, now() FROM messages WHERE provider_message_id = 'newer'
+                """, Ct);
+            await ingestion.ExecuteAsync("COMMIT", Ct);
+        }
+
+        await running;
+        Assert.Empty(await turns.RepliesAsync());
+        Assert.Equal("Discarded", await turns.OutcomesAsync(1));
+    }
+
+    // --- Limits and failures ---
+
+    [Fact]
+    public async Task Retries_count_once_and_the_last_failure_calls_staff()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Script = (_, _) => throw new InvalidOperationException("no model");
+        await turns.ReceiveAsync("Hello");
+        for (var attempt = 0; attempt <= JobPolicy.MaxAttempts; attempt++)
+        {
+            await turns.Shop.SqlAsync($"UPDATE jobs SET available_at = clock_timestamp() WHERE kind = '{turns.Kind}'");
+            await turns.RunOneAsync();
+        }
+
+        Assert.Equal(JobPolicy.MaxAttempts, turns.Model.Calls);
+        Assert.Equal("1", await turns.ReadAsync("SELECT count(*)::text FROM assistant_turns WHERE started_at IS NOT NULL"));
+        Assert.Equal("HandedOff/Failed", await turns.OutcomesAsync(1));
+        Assert.Equal([General], await turns.RepliesAsync());
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+    }
+
+    [Fact]
+    public async Task Eight_rounds_without_a_reply_hand_off()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Script = (_, _) => Task.FromResult(Call("list_services"));
+        await turns.ReceiveAsync("Hello");
+        await turns.RunAllAsync();
+
+        Assert.Equal(AssistantTurn.MaxRounds, turns.Model.Calls);
+        Assert.Equal("HandedOff/Limit", await turns.OutcomesAsync(1));
+    }
+
+    [Fact]
+    public async Task The_twenty_first_turn_hands_off_and_only_a_real_resume_starts_again()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Reply(Say("ask-device"));
+        for (var i = 1; i <= AssistantTurn.MaxPerPeriod; i++)
+        {
+            if (i == 10)
+            {
+                await turns.DoAsync("resume"); // already the assistant's: changes nothing
+            }
+
+            await turns.ReceiveAsync($"message {i}");
+            await turns.RunAllAsync();
+        }
+
+        Assert.Equal(AssistantTurn.MaxPerPeriod, turns.Model.Calls);
+        await turns.ReceiveAsync("one more");
+        await turns.RunAllAsync();
+        Assert.Equal(AssistantTurn.MaxPerPeriod, turns.Model.Calls);
+        Assert.Equal("HandedOff/Limit", await turns.OutcomesAsync(21));
+
+        await turns.DoAsync("resume");
+        await turns.DoAsync("resume");
+        Assert.Equal("1", await turns.ReadAsync($"SELECT max(handling_period)::text FROM conversations"));
+        await turns.ReceiveAsync("again");
+        await turns.RunAllAsync();
+        Assert.Equal(AssistantTurn.MaxPerPeriod + 1, turns.Model.Calls);
+    }
+
+    [Fact]
+    public async Task A_model_that_gives_up_leaves_its_notes_but_no_request()
+    {
+        await using var turns = await StartAsync();
+        var service = await turns.Shop.AddServiceAsync(60);
+        turns.Model.Script = (request, _) => Task.FromResult(request.Results.Count switch
+        {
+            0 => Call("find_times", ("serviceId", $"{service}")),
+            1 => Call("request_time", ("serviceId", $"{service}"), ("offerId", OfferIds(request)[0])),
+            2 => Call("record_intake", ("field", "Device"), ("value", "Phone")),
+            _ => new AssistantModelOutput.HandOff(),
+        });
+        await turns.ReceiveAsync("A person please");
+        await turns.RunAllAsync();
+
+        Assert.Equal("0/0", await turns.BookedAsync());
+        Assert.Equal("1", await turns.ReadAsync("SELECT count(*)::text FROM intake_revisions"));
+        Assert.Equal([General], await turns.RepliesAsync());
+    }
+
+    [Fact]
+    public async Task STOP_before_delivery_blocks_the_assistants_reply()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Reply(Say("ask-device"));
+        await turns.ReceiveAsync("Hello");
+
+        // Holds back the delivery, which any host's runner may take.
+        await turns.Shop.SqlAsync($"""
+            INSERT INTO jobs (id, tenant_id, kind, subject_id, ordering_key, status, attempts, created_at, available_at)
+            SELECT gen_random_uuid(), tenant_id, 'held-{turns.Kind}', gen_random_uuid(), id, 'Pending', 0, now(), now() FROM conversations
+            WHERE contact_id = (SELECT id FROM customer_contacts WHERE address = '{Customer}')
+            """);
+        await turns.RunAllAsync();
+        Assert.Single(await turns.RepliesAsync());
+        await turns.DoAsync("STOP");
+        await turns.Shop.SqlAsync($"DELETE FROM jobs WHERE kind = 'held-{turns.Kind}'");
+
+        var status = "Queued";
+        for (var i = 0; i < 100 && status == "Queued"; i++)
+        {
+            await Task.Delay(100, Ct);
+            status = await turns.ReadAsync("SELECT status FROM messages WHERE origin = 'Assistant'");
+        }
+
+        Assert.Equal("Blocked", status);
+    }
+
+    // --- The switch ---
+
+    [Fact]
+    public async Task The_switch_is_off_at_first_and_only_the_owners()
+    {
+        await using var turns = await StartAsync(on: false);
+        await turns.ReceiveAsync("it's smoking");
+        Assert.Equal("0", await turns.ReadAsync("SELECT count(*)::text FROM assistant_turns"));
+
+        using var owner = await turns.Shop.SignInAsync();
+        using var staff = await turns.Shop.SignInAsync(await turns.Shop.Account.AddStaffAsync(fixture.Api.Services));
+        Assert.Equal(
+            new AssistantSettingsResponse(false, true),
+            await staff.Http.GetFromJsonAsync<AssistantSettingsResponse>("/api/shop/assistant", Ct));
+        using var refused = await staff.Http.PutAsJsonAsync("/api/shop/assistant", new UpdateAssistantSettingsRequest(true), Ct);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        foreach (var enabled in new[] { true, true, false, true })
+        {
+            using var saved = await owner.Http.PutAsJsonAsync("/api/shop/assistant", new UpdateAssistantSettingsRequest(enabled), Ct);
+            Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+        }
+
+        Assert.Equal("true/3", await turns.ReadAsync("SELECT enabled || '/' || version FROM assistant_settings"));
+        await turns.ReceiveAsync("Hello");
+        await turns.ReceiveAsync("START");
+        Assert.Equal("1", await turns.ReadAsync("SELECT count(*)::text FROM assistant_turns"));
+
+        await using var other = await StartAsync(on: false);
+        Assert.Equal("0", await other.ReadAsync("SELECT count(*)::text FROM assistant_settings"));
+        Assert.Equal("0", await other.ReadAsync("SELECT count(*)::text FROM assistant_turns"));
+    }
+
+    // --- Helpers ---
+
+#pragma warning disable CA1859 // One type, so that a script can mix them.
+    private static AssistantModelOutput Say(string template) => new AssistantModelOutput.Reply(new AssistantReply(template, []));
+
+    private static AssistantModelOutput Call(string name, params (string Name, string Value)[] arguments) =>
+        new AssistantModelOutput.CallTools([new ToolCall(name, arguments.ToDictionary(a => a.Name, a => a.Value))]);
+
+    private static AssistantModelOutput Present(Guid service, string offer) => new AssistantModelOutput.Reply(new AssistantReply(
+        "offer-times",
+        [new(ReferenceKind.Service, $"{service}"), new(ReferenceKind.Estimate, $"{service}"), new(ReferenceKind.Slot, offer)]));
+
+    private static AssistantModelOutput Awaiting(Guid service, string offer) => new AssistantModelOutput.Reply(new AssistantReply(
+        "awaiting-staff", [new(ReferenceKind.Service, $"{service}"), new(ReferenceKind.PendingRequest, offer)]));
+
+#pragma warning restore CA1859
+    private static string[] OfferIds(AssistantModelRequest request)
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(request.Results[0].Json);
+        return [.. json.RootElement.EnumerateArray().Select(o => o.GetProperty("offerId").GetString()!)];
+    }
+
+    private async Task<Turns> StartAsync(bool on = true)
+    {
+        var kind = $"turn-{Guid.NewGuid():N}";
+        var model = new ScriptedModel();
+        var shop = await BookingTests.StartAsync(fixture, configure: builder =>
+        {
+            builder.UseSetting(AssistantModule.ProviderKey, AssistantModule.FakeProvider);
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddScoped<IAssistantModel>(sp =>
+                {
+                    model.OpenTransaction = () => sp.GetRequiredService<AppDbContext>().Database.CurrentTransaction;
+                    return model;
+                });
+
+                // Only this test runs its turns, and nothing else.
+                services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobRunnerService)));
+                services.RemoveAll<JobHandlerRegistration>();
+                services.AddSingleton(new JobHandlerRegistration(kind, typeof(TurnRunner)));
+            });
+        });
+        var turns = new Turns(fixture, shop, model, kind);
+        if (on)
+        {
+            await turns.DoAsync("on");
+        }
+
+        return turns;
+    }
+
+    private sealed class ScriptedModel : IAssistantModel
+    {
+        private int _calls;
+
+        public int Calls => _calls;
+
+        public Func<object?> OpenTransaction { get; set; } = () => null;
+
+        /// <summary>Given the request and the number of the call.</summary>
+        public Func<AssistantModelRequest, int, Task<AssistantModelOutput>> Script { get; set; } =
+            (_, _) => throw new InvalidOperationException("The model must not be called.");
+
+        public void Reply(AssistantModelOutput output) => Script = (_, _) => Task.FromResult(output);
+
+        public Task<AssistantModelOutput> NextAsync(AssistantModelRequest request, CancellationToken cancellationToken) =>
+            Script(request, Interlocked.Increment(ref _calls));
+    }
+
+    private sealed class Turns(IntegrationFixture fixture, BookingShop shop, ScriptedModel model, string kind) : IAsyncDisposable
+    {
+        private const string TheConversation = "(SELECT id FROM conversations WHERE contact_id = (SELECT id FROM customer_contacts WHERE address = '" + Customer + "'))";
+
+        public BookingShop Shop => shop;
+
+        public ScriptedModel Model => model;
+
+        public string Kind => kind;
+
+        public async Task ReceiveAsync(string text)
+        {
+            var result = await shop.InScopeAsync(s => s.GetRequiredService<IngestInboundMessage>().HandleAsync(
+                new InboundMessage(ChannelType.Simulated, $"{Guid.NewGuid()}", Customer, $"sim-{shop.TenantId}", text, DateTimeOffset.UtcNow, []),
+                Ct));
+            Assert.Equal(IngestOutcome.Stored, result.Outcome);
+            await shop.SqlAsync($"UPDATE jobs SET kind = '{kind}' WHERE tenant_id = '{shop.TenantId}' AND kind = '{TurnRunner.Kind}'");
+        }
+
+        public Task<bool> RunOneAsync() => shop.InScopeAsync(s => s.GetRequiredService<JobRunner>().RunNextAsync(Ct));
+
+        public async Task RunAllAsync()
+        {
+            while (await shop.InScopeAsync(s => s.GetRequiredService<JobRunner>().RunNextAsync(Ct)))
+            {
+            }
+
+            Assert.Equal("0", await ReadAsync($"SELECT count(*)::text FROM jobs WHERE kind = '{kind}' AND status IN ('Pending', 'Running')"));
+        }
+
+        public async Task DoAsync(string step)
+        {
+            switch (step)
+            {
+                case "message" or "STOP" or "START":
+                    await ReceiveAsync(step);
+                    return;
+                case "on" or "off":
+                    using (var owner = await shop.SignInAsync())
+                    {
+                        using var saved = await owner.Http.PutAsJsonAsync("/api/shop/assistant", new UpdateAssistantSettingsRequest(step == "on"), Ct);
+                        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+                    }
+
+                    return;
+                case "staff":
+                    var conversation = Guid.Parse(await ReadAsync($"SELECT {TheConversation}::text"));
+                    var (outcome, _) = await shop.RunAsync(s => s.GetRequiredService<SaveReply>().HandleAsync(
+                        conversation, Guid.NewGuid(), "staff here", Guid.NewGuid(), Ct));
+                    Assert.Equal(SaveReplyOutcome.Saved, outcome);
+                    return;
+                case "resume":
+                    using (var owner = await shop.SignInAsync())
+                    {
+                        var id = await ReadAsync($"SELECT {TheConversation}::text");
+                        using var resumed = await owner.Http.PostAsync($"/api/conversations/{id}/resume", null, Ct);
+                        Assert.Equal(HttpStatusCode.NoContent, resumed.StatusCode);
+                    }
+
+                    return;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(step));
+            }
+        }
+
+        public Task<string> ReadAsync(string sql) => fixture.ReadAsTenantAsync(shop.TenantId, sql, Ct);
+
+        public Task<string[]> RepliesAsync() => shop.RunAsync(s => s.GetRequiredService<AppDbContext>().Set<Message>()
+            .Where(m => m.Origin == MessageOrigin.Assistant).OrderBy(m => m.Sequence).Select(m => m.Text!).ToArrayAsync(Ct));
+
+        public Task<string> HandlingAsync() => ReadAsync(
+            $"SELECT handled_by || '/' || coalesce(handling_reason, '') || '/' || needs_attention FROM conversations WHERE id = {TheConversation}");
+
+        /// <summary>Proposals and stored offers.</summary>
+        public Task<string> BookedAsync() => ReadAsync(
+            "SELECT (SELECT count(*) FROM appointment_proposals) || '/' || (SELECT count(*) FROM offered_slots)");
+
+        /// <summary>Of the conversation's n-th turn.</summary>
+        public Task<string> OutcomesAsync(int turn) => ReadAsync(
+            $"SELECT outcome || coalesce('/' || handoff_reason, '') FROM assistant_turns ORDER BY sequence LIMIT 1 OFFSET {turn - 1}");
+
+        public ValueTask DisposeAsync() => shop.DisposeAsync();
+    }
+}

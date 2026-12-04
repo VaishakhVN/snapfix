@@ -184,7 +184,7 @@ public static class ConversationEndpoints
         };
     }
 
-    /// <summary>Lets the assistant handle the conversation again. Repeating it changes nothing.</summary>
+    /// <summary>Lets the assistant handle the conversation again and acknowledges what needs attention. Repeating it begins no new period.</summary>
     internal static async Task<Results<NoContent, ProblemHttpResult>> ResumeAssistant(
         Guid id, IConversationLock conversations, AppDbContext db, CancellationToken cancellationToken)
     {
@@ -193,11 +193,13 @@ public static class ConversationEndpoints
             return NotFound();
         }
 
-        await db.Set<Conversation>().Where(c => c.Id == id).ExecuteUpdateAsync(
+        await db.Set<Conversation>().Where(c => c.Id == id && c.HandledBy == ConversationHandler.Staff).ExecuteUpdateAsync(
             s => s.SetProperty(c => c.HandledBy, ConversationHandler.Assistant)
-                .SetProperty(c => c.HandlingReason, (HandlingReason?)null)
-                .SetProperty(c => c.NeedsAttention, false),
+                .SetProperty(c => c.HandlingPeriod, c => c.HandlingPeriod + 1)
+                .SetProperty(c => c.HandlingReason, (HandlingReason?)null),
             cancellationToken);
+        await db.Set<Conversation>().Where(c => c.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.NeedsAttention, false), cancellationToken);
         return TypedResults.NoContent();
     }
 

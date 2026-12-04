@@ -148,8 +148,26 @@ currency change. Snapshots have no such key. Migrating down makes archived servi
   one, the latest assistant value. Clearing is a correction. Limitation: a conversation has no separate cases yet, so a
   correction also holds for the customer's next device, until staff correct it again.
 - **Provider.** None, or `Fake`, which startup refuses without the simulator. No real provider exists.
-- **Commit.** Before any buffered effect, the transaction checks the job lease, the source message (no newer one), the handling
-  state, the shop's switch and the opt-out.
+- **Starting.** Ingestion adds a turn and its job with each message (not STOP or START) while the shop's switch is on. Turns are
+  ordered by contact and deliveries by conversation, so a stuck delivery cannot hold back a hazard.
+- **Binding.** A turn keeps the handling period, consent sequence and switch version in which its message was stored. Staff and
+  resume, STOP and START, or off and on again do not revive it. Only a real Staff to Assistant resume begins a new period.
+- **Commit.** The job's completion holds the lease and commits atomically. Locks: job, contact, conversation; no path that holds
+  a contact or conversation waits for an existing turn or delivery job. Before any buffered effect it checks that there is no
+  newer turn, the binding, and that nothing stopped the assistant. Reads are then at Read Committed, after the locks.
+- **Hazards** are classified before any of that can discard the turn. A newer message does not stop one. What stops a reply
+  (STOP, staff, an earlier state) stops its text, but staff see the hazard, once per message. Staff who handle the conversation,
+  or handed it back since, keep their decision: only the attention flag is set. Their reply or resume acknowledges it, and a
+  repeated job does not reopen it. The switch, if off, stops everything. Migrating down fails while the assistant handles a
+  conversation that needs attention.
+- **Times** that a turn sees are drafts in its memory. Only those that its committed reply presents are stored as offers, so no
+  later turn can use a dropped turn's. A turn may request its own, if its reply tells the customer of that request.
+- **First reply.** The greeting, which says that the assistant is automated, goes before the assistant's first reply. Handoff
+  texts say it themselves.
+- **Limits.** 20 turns that may call a model per handling period, and 8 model calls per attempt. Both end in a handoff.
+- **After commit** a reply is delivered even if staff answer or the switch is turned off meanwhile. Only STOP blocks it.
+- **M5 entry item: runner isolation.** One runner per process performs every job, so a slow model would delay deliveries. That is
+  accepted for the simulator's fake only and must be solved before a real provider is enabled.
 - **Counting.** A logical turn counts once, whatever its retries.
 - **Policy failure.** The reply and every write are discarded, and the handoff is kept.
 - **Opt-out.** Queued confirmations pass the existing check before delivery, within ADR 0005's guarantee.

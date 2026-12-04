@@ -59,5 +59,7 @@ Requirements: docs/plan.md.
   and every consequential action.
 - A model's reply is a template and references. `ReplyComposer` resolves, checks and renders it; never send a model's own text.
   `Handoffs.BeforeModel` runs before any model, and its copy is approved wording: do not edit it without the owner.
+- Turns: classify hazards before anything can discard one. Judge and write only in the job's completion. Compare the turn's
+  binding (period, consent, switch version), never just the current mode. Store only offers that the reply presents.
 - `intake_revisions` is append-only. Read values through `EffectiveIntake`, so that staff corrections win.
 - AI model ids are configuration, verified against the provider. Never hard-code them.

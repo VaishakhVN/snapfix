@@ -1,4 +1,6 @@
+using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Modules.Assistant.Model;
+using SnapFix.Api.Modules.Conversations.Contracts;
 
 namespace SnapFix.Api.Modules.Assistant;
 
@@ -30,7 +32,11 @@ public static class AssistantModule
             throw new InvalidOperationException($"{ProviderKey} can be '{FakeProvider}' only with the simulator turned on.");
         }
 
-        // Until the turns that use it exist, the script only gives up.
+        services.AddScoped<TurnTools>();
+        services.AddScoped<IInboundMessageListener, TurnTrigger>();
+        services.AddJobHandler<TurnRunner>(TurnRunner.Kind);
+
+        // Until PR 5's demonstration script, it only gives up.
         services.AddSingleton<IAssistantModel>(new FakeAssistantModel(_ => new AssistantModelOutput.HandOff()));
         return services;
     }

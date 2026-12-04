@@ -369,7 +369,7 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
              "durationMinutes":30,"priceMin":null,"priceMax":null,"clientMessageId":"00000000-0000-0000-0000-000000000000","text":"",
              "serviceId":"00000000-0000-0000-0000-000000000000","startsAt":"2026-12-03T10:00:00Z","endsAt":"2026-12-03T11:00:00Z",
              "terms":{"name":"","durationMinutes":1,"estimateKind":"","estimateMin":null,"estimateMax":null,"estimateCurrency":null},
-             "acceptsChanges":false,"acknowledgesNoMessage":false}
+             "acceptsChanges":false,"acknowledgesNoMessage":false,"enabled":false}
             """;
         foreach (var withHeader in new[] { false, true })
         {
