@@ -40,6 +40,6 @@ public interface ITurnConversations
     /// <summary>Lets staff handle the conversation, which then needs attention. The caller holds its lock.</summary>
     Task HandToStaffAsync(Guid conversationId, CancellationToken cancellationToken);
 
-    /// <summary>Makes staff see the conversation. Who handles it stays as it is. The caller holds its lock.</summary>
-    Task AskForAttentionAsync(Guid conversationId, CancellationToken cancellationToken);
+    /// <summary>Makes staff see that a hazard was reported. Who handles it stays as it is. The caller holds its lock.</summary>
+    Task ReportHazardAsync(Guid conversationId, CancellationToken cancellationToken);
 }

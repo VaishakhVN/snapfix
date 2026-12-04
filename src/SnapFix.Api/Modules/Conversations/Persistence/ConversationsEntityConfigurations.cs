@@ -62,10 +62,17 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
 {
     public void Configure(EntityTypeBuilder<Conversation> builder)
     {
-        builder.ToTable("conversations", table => table.HasCheckConstraint(
-            "ck_conversations_handling",
-            "(handled_by = 'Assistant' AND handling_reason IS NULL) OR "
-            + "(handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))"));
+        builder.ToTable("conversations", table =>
+        {
+            table.HasCheckConstraint(
+                "ck_conversations_handling",
+                "(handled_by = 'Assistant' AND handling_reason IS NULL) OR "
+                + "(handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))");
+            table.HasCheckConstraint(
+                "ck_conversations_hazard",
+                "NOT hazard_needs_attention OR (needs_attention AND hazard_reported_at IS NOT NULL)");
+        });
+        builder.Property(c => c.HazardNeedsAttention).HasDefaultValue(false);
         builder.Property(c => c.HandledBy).HasConversion<string>().HasMaxLength(20).HasDefaultValue(ConversationHandler.Assistant);
         builder.Property(c => c.HandlingReason).HasConversion<string>().HasMaxLength(20);
         builder.Property(c => c.NeedsAttention).HasDefaultValue(false);

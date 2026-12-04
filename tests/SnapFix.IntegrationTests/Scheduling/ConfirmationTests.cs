@@ -364,16 +364,16 @@ public sealed class ConfirmationTests(IntegrationFixture fixture)
         await using var shop = await StartAsync();
         using var client = await shop.SignInAsync();
         Task<ConversationHandling> HandlingAsync() => HandlingOf(client, shop.Conversation);
-        var assistant = new ConversationHandling("Assistant", null, false);
+        var assistant = new ConversationHandling("Assistant", null, false, null, false);
         Assert.Equal(assistant, await HandlingAsync());
         var reply = new ReplyRequest(Guid.NewGuid(), "Hello");
         Task<HttpResponseMessage> ReplyAsync() => client.Http.PostAsJsonAsync($"/api/conversations/{shop.Conversation}/replies", reply, Ct);
 
         var proposal = await shop.ProposeAsync(await shop.AddServiceAsync(60), 10);
         Assert.Equal(HttpStatusCode.NoContent, await PostAsync(client, $"proposals/{proposal}/reject"));
-        Assert.Equal(new ConversationHandling("Staff", "ProposalRejected", true), await HandlingAsync());
+        Assert.Equal(new ConversationHandling("Staff", "ProposalRejected", true, null, false), await HandlingAsync());
         Assert.Equal(HttpStatusCode.Created, (await ReplyAsync()).StatusCode);
-        Assert.Equal(new ConversationHandling("Staff", "StaffReply", false), await HandlingAsync());
+        Assert.Equal(new ConversationHandling("Staff", "StaffReply", false, null, false), await HandlingAsync());
         for (var i = 0; i < 2; i++)
         {
             Assert.Equal(HttpStatusCode.NoContent, await PostAsync(client, $"conversations/{shop.Conversation}/resume"));

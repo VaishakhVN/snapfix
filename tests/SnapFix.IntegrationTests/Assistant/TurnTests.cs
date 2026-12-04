@@ -12,6 +12,7 @@ using SnapFix.Api.Modules.Assistant.Contracts;
 using SnapFix.Api.Modules.Assistant.Domain;
 using SnapFix.Api.Modules.Assistant.Model;
 using SnapFix.Api.Modules.Conversations;
+using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Domain;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Scheduling;
@@ -561,6 +562,87 @@ public sealed class TurnTests(IntegrationFixture fixture)
         await using var other = await StartAsync(on: false);
         Assert.Equal("0", await other.ReadAsync("SELECT count(*)::text FROM assistant_settings"));
         Assert.Equal("0", await other.ReadAsync("SELECT count(*)::text FROM assistant_turns"));
+    }
+
+    // --- The demonstration ---
+
+    [Fact]
+    public async Task The_demonstration_goes_from_the_device_to_a_request_that_staff_see()
+    {
+        await using var turns = await StartAsync();
+        await turns.Shop.AddServiceAsync(60, 10, 10); // the same times as the one that is chosen
+        var service = await turns.Shop.AddServiceAsync(60, 50, 90);
+        await turns.Shop.SqlAsync($"UPDATE services SET name = 'Deep clean' WHERE id = '{service}'");
+        turns.Model.Script = (request, _) => Task.FromResult(DemoScript.Next(request));
+        foreach (var text in new[] { "Hello", "A Pixel phone", "It is slow", "No", "Deep clean please", "2" })
+        {
+            await turns.ReceiveAsync(text);
+            await turns.RunAllAsync();
+        }
+
+        string[] parts =
+        [
+            "Which device is it?", "What is the problem", "safe first steps", "lists these services",
+            "nothing is reserved yet", "waiting for their decision",
+        ];
+        Assert.Equal(parts, (await turns.RepliesAsync()).Zip(parts, (reply, part) =>
+            reply.Contains(part, StringComparison.Ordinal) ? part : reply));
+        Assert.Equal($"{service}/1", await turns.ReadAsync("SELECT max(service_id::text) || '/' || count(*) FROM appointment_proposals"));
+        Assert.Equal(
+            "Device=A Pixel phone,Symptoms=It is slow",
+            await turns.ReadAsync("SELECT string_agg(field || '=' || value, ',' ORDER BY sequence) FROM intake_revisions"));
+
+        await turns.ReceiveAsync("What else?");
+        await turns.RunAllAsync();
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+
+        await turns.DoAsync("resume");
+        await turns.ReceiveAsync("Hello again");
+        await turns.RunAllAsync();
+        Assert.StartsWith("Which device is it?", (await turns.RepliesAsync())[^1], StringComparison.Ordinal);
+    }
+
+    // --- What staff see ---
+
+    [Fact]
+    public async Task A_hazard_needs_attention_until_staff_deal_with_it_and_stays_visible()
+    {
+        await using var turns = await StartAsync();
+        await turns.ReceiveAsync("it's smoking");
+        Assert.Equal((null, false), await HazardAsync(turns));
+        await turns.RunAllAsync();
+        var (reported, needsAttention) = await HazardAsync(turns);
+        Assert.NotNull(reported);
+        Assert.True(needsAttention);
+
+        await turns.DoAsync("staff");
+        Assert.Equal((reported, false), await HazardAsync(turns));
+        await turns.DoAsync("resume");
+        Assert.Equal((reported, false), await HazardAsync(turns));
+
+        // A handoff for another reason needs attention, but not for the old hazard.
+        turns.Model.Reply(new AssistantModelOutput.HandOff());
+        await turns.ReceiveAsync("A person please");
+        await turns.RunAllAsync();
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+        Assert.Equal((reported, false), await HazardAsync(turns));
+
+        // A later one, with staff already handling it, needs attention again until it is resumed.
+        await turns.ReceiveAsync("it's smoking");
+        await turns.RunAllAsync();
+        Assert.True((await HazardAsync(turns)).NeedsAttention);
+        await turns.DoAsync("resume");
+        Assert.False((await HazardAsync(turns)).NeedsAttention);
+    }
+
+    private static async Task<(DateTimeOffset? ReportedAt, bool NeedsAttention)> HazardAsync(Turns turns)
+    {
+        using var client = await turns.Shop.SignInAsync();
+        var page = await client.Http.GetFromJsonAsync<ConversationPage>("/api/conversations", Ct);
+        var summary = Assert.Single(page!.Items, c => c.ContactAddress == Customer);
+        var messages = await client.Http.GetFromJsonAsync<MessagePage>($"/api/conversations/{summary.Id}/messages", Ct);
+        Assert.Equal(summary.Handling, messages!.Handling);
+        return (summary.Handling.HazardReportedAt, summary.Handling.HazardNeedsAttention);
     }
 
     // --- Helpers ---

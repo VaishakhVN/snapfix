@@ -107,6 +107,23 @@ async function uploadBlob(name: string, content: Buffer): Promise<void> {
   }
 }
 
+/** Open around the clock, with three benches and one service at 50 to 90 dollars. */
+export function openForBusiness(shop: DisposableShop): void {
+  psql(`
+    BEGIN;
+    INSERT INTO opening_periods (tenant_id, weekday, opens_minute, closes_minute)
+    SELECT '${shop.id}', weekday, 0, 1440 FROM generate_series(1, 7) AS weekday;
+    UPDATE shop_profiles SET capacity = 3 WHERE tenant_id = '${shop.id}';
+    INSERT INTO services (id, tenant_id, name, duration_minutes, price_min, price_max, price_currency, version)
+    VALUES (gen_random_uuid(), '${shop.id}', 'Screen repair', 60, 50, 90, 'USD', 1);
+    COMMIT;`);
+}
+
+/** As another person's edit would, while a page is open. */
+export function setPrice(shop: DisposableShop, max: number): void {
+  psql(`UPDATE services SET price_max = ${max}, version = version + 1 WHERE tenant_id = '${shop.id}';`);
+}
+
 /** Everything the stack has logged. */
 export const stackLogs = (): string => compose(["logs", "--no-color"]);
 

@@ -10,6 +10,7 @@ public static class IdentityModule
 
     public static IServiceCollection AddIdentityModule(this IServiceCollection services)
     {
+        services.AddScoped<IStaffDirectory, StaffDirectory>();
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
         services.AddAuthorizationBuilder()
             .AddPolicy(AuthorizationPolicies.ManageShopConfiguration, policy => policy

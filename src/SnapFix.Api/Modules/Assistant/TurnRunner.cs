@@ -218,16 +218,14 @@ internal sealed class TurnRunner(
 
         if (await IsInItsStateAsync(turn, settings, cancellationToken))
         {
+            await conversations.ReportHazardAsync(turn.ConversationId, cancellationToken);
             await HandOffAsync(turn, hazard, cancellationToken);
             return;
         }
 
         var state = await conversations.ReadStateAsync(turn.ConversationId, cancellationToken);
-        if (state.IsHandledByStaff || state.HandlingPeriod != turn.HandlingPeriod)
-        {
-            await conversations.AskForAttentionAsync(turn.ConversationId, cancellationToken);
-        }
-        else
+        await conversations.ReportHazardAsync(turn.ConversationId, cancellationToken);
+        if (!state.IsHandledByStaff && state.HandlingPeriod == turn.HandlingPeriod)
         {
             await conversations.HandToStaffAsync(turn.ConversationId, cancellationToken);
         }

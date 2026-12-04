@@ -97,7 +97,7 @@ Not locked: requesting a proposal. It holds no bench, and confirming judges ever
 | Service, terms, interval, zone or offsets differ from the proposal | Needs explicit acceptance |
 | Otherwise | Booked. The appointment stores the accepted terms; the proposal keeps the original |
 
-Staff screens (PR 5) must show both: what the customer saw and what staff selected.
+Staff screens show both: what the customer saw and what would be booked (section 5a).
 
 ## 4. Archiving
 `DELETE /api/shop/services/{id}` archives. An archived service is treated as missing everywhere except in bookings, and cannot
@@ -171,6 +171,19 @@ currency change. Snapshots have no such key. Migrating down makes archived servi
 - **Counting.** A logical turn counts once, whatever its retries.
 - **Policy failure.** The reply and every write are discarded, and the handoff is kept.
 - **Opt-out.** Queued confirmations pass the existing check before delivery, within ADR 0005's guarantee.
+- **The fake** follows a script of keywords (`DemoScript`) through the same tools, templates and checks as a model. Compose
+  turns it on together with the simulator. Every shop's switch is off until its owner turns it on.
+
+## 5a. Staff screens (PR 5)
+- **One component** reviews a request, in the conversation and on the shop-wide page, so both behave the same.
+- **Acceptance is bound to what is shown:** service, time, zone and terms together. If any of them changes, by a poll or by a
+  refusal, it has to be given again. The server enforces the same: it refuses a confirmation whose terms are not the current
+  ones, also when changes were accepted (section 3). The acknowledgement that no message is sent works alike.
+- **Intake** shows what counts, the assistant's first value beside a correction, and the history with each author's email
+  address. Staff can correct it at any time, also after confirming: an appointment keeps its own snapshot. Repeating the same
+  correction records nothing. Authors are named only from the shop's own accounts; `users` has no RLS.
+- **Hazards.** A conversation keeps when a hazard was last reported, and separately whether it needs attention now. A staff
+  reply or resuming clears only the second. Another reason for attention does not bring an old hazard back.
 
 ## 6. ADR 0004's obligations
 

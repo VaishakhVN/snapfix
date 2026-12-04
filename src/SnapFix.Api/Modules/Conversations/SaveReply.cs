@@ -81,7 +81,8 @@ internal sealed class SaveReply(
             $"""
             UPDATE conversations
             SET last_activity_at = GREATEST(last_activity_at, {now}),
-                handled_by = 'Staff', handling_reason = 'StaffReply', needs_attention = false
+                handled_by = 'Staff', handling_reason = 'StaffReply', needs_attention = false,
+                hazard_needs_attention = false
             WHERE tenant_id = {tenantId} AND id = {conversationId}
             """,
             cancellationToken);

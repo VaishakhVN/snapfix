@@ -1071,8 +1071,18 @@
         "tags": [
           "Bookings"
         ],
-        "summary": "Returns the proposals that staff have not decided, oldest first.",
+        "summary": "Returns the proposals that staff have not decided, oldest first: the shop's, or one conversation's.",
         "operationId": "GetProposals",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "401": {
             "description": "Unauthorized",
@@ -1289,8 +1299,18 @@
         "tags": [
           "Bookings"
         ],
-        "summary": "Returns the confirmed appointments that have not ended, earliest first, with what changed since.",
+        "summary": "Returns the confirmed appointments that have not ended, earliest first, with what changed since: the shop's, or one conversation's.",
         "operationId": "GetAppointments",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "401": {
             "description": "Unauthorized",
@@ -1772,6 +1792,151 @@
           },
           "204": {
             "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/intake": {
+      "get": {
+        "tags": [
+          "Assistant"
+        ],
+        "summary": "Returns what the customer reported, with staff corrections and everything recorded before.",
+        "operationId": "GetIntake",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/intake/{field}": {
+      "put": {
+        "tags": [
+          "Assistant"
+        ],
+        "summary": "Records what staff know, beside everything recorded before. It holds from then on, also after an appointment is confirmed, which keeps its own snapshot. Repeating it changes nothing.",
+        "operationId": "CorrectIntake",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "field",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectIntakeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2517,7 +2682,9 @@
         "required": [
           "handledBy",
           "reason",
-          "needsAttention"
+          "needsAttention",
+          "hazardReportedAt",
+          "hazardNeedsAttention"
         ],
         "type": "object",
         "properties": {
@@ -2534,7 +2701,19 @@
           },
           "needsAttention": {
             "type": "boolean",
-            "description": "The customer is waiting for staff."
+            "description": "The customer is waiting for staff, or a hazard is. A staff reply or resuming clears it."
+          },
+          "hazardReportedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When a hazard was last reported. Null if never. It stays after staff dealt with it.",
+            "format": "date-time"
+          },
+          "hazardNeedsAttention": {
+            "type": "boolean",
+            "description": "That hazard still needs attention."
           }
         }
       },
@@ -2604,6 +2783,21 @@
           "handling": {
             "description": "Who answers the customer.",
             "$ref": "#/components/schemas/ConversationHandling"
+          }
+        }
+      },
+      "CorrectIntakeRequest": {
+        "required": [
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "1-1000 characters; surrounding spaces are removed. Null clears the field."
           }
         }
       },
@@ -2756,6 +2950,104 @@
         ],
         "items": {
           "$ref": "#/components/schemas/IFormFile"
+        }
+      },
+      "IntakeFieldResponse": {
+        "required": [
+          "field",
+          "value",
+          "author",
+          "assistantValue",
+          "isUnverified",
+          "history"
+        ],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Device, Symptoms or PhotoObservation."
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What counts now. Null if nothing was recorded or staff cleared it."
+          },
+          "author": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Who that is from: Assistant or Staff. Null if nothing was recorded."
+          },
+          "assistantValue": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What the assistant recorded first. Null if it recorded nothing."
+          },
+          "isUnverified": {
+            "type": "boolean",
+            "description": "Nobody checked what counts now."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntakeRevisionResponse"
+            },
+            "description": "Every recorded value, oldest first."
+          }
+        }
+      },
+      "IntakeResponse": {
+        "required": [
+          "fields"
+        ],
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntakeFieldResponse"
+            },
+            "description": "Device, Symptoms and PhotoObservation, also those without a value."
+          }
+        }
+      },
+      "IntakeRevisionResponse": {
+        "required": [
+          "value",
+          "author",
+          "staffEmail",
+          "recordedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Null if staff cleared the field."
+          },
+          "author": {
+            "type": "string",
+            "description": "Assistant or Staff."
+          },
+          "staffEmail": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Who of the staff. Null for the assistant, or if the account is gone."
+          },
+          "recordedAt": {
+            "type": "string",
+            "description": "When.",
+            "format": "date-time"
+          }
         }
       },
       "LoginRequest": {

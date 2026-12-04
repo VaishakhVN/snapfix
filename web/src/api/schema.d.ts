@@ -201,7 +201,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Returns the proposals that staff have not decided, oldest first. */
+        /** Returns the proposals that staff have not decided, oldest first: the shop's, or one conversation's. */
         get: operations["GetProposals"];
         put?: never;
         post?: never;
@@ -252,7 +252,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Returns the confirmed appointments that have not ended, earliest first, with what changed since. */
+        /** Returns the confirmed appointments that have not ended, earliest first, with what changed since: the shop's, or one conversation's. */
         get: operations["GetAppointments"];
         put?: never;
         post?: never;
@@ -358,6 +358,40 @@ export interface paths {
         get: operations["GetAssistantSettings"];
         /** Turns the shop's assistant on or off. Owner only. Repeating it changes nothing. */
         put: operations["UpdateAssistantSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/intake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns what the customer reported, with staff corrections and everything recorded before. */
+        get: operations["GetIntake"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/intake/{field}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Records what staff know, beside everything recorded before. It holds from then on, also after an appointment is confirmed, which keeps its own snapshot. Repeating it changes nothing. */
+        put: operations["CorrectIntake"];
         post?: never;
         delete?: never;
         options?: never;
@@ -640,8 +674,15 @@ export interface components {
             handledBy: string;
             /** @description Why staff do: StaffReply, Handoff or ProposalRejected. Null for the assistant. */
             reason: null | string;
-            /** @description The customer is waiting for staff. */
+            /** @description The customer is waiting for staff, or a hazard is. A staff reply or resuming clears it. */
             needsAttention: boolean;
+            /**
+             * Format: date-time
+             * @description When a hazard was last reported. Null if never. It stays after staff dealt with it.
+             */
+            hazardReportedAt: null | string;
+            /** @description That hazard still needs attention. */
+            hazardNeedsAttention: boolean;
         };
         ConversationPage: {
             /** @description Newest activity first. A conversation can move while pages are read, so it may repeat. */
@@ -667,6 +708,10 @@ export interface components {
             latestMessage: null | components["schemas"]["MessagePreview"];
             /** @description Who answers the customer. */
             handling: components["schemas"]["ConversationHandling"];
+        };
+        CorrectIntakeRequest: {
+            /** @description 1-1000 characters; surrounding spaces are removed. Null clears the field. */
+            value: null | string;
         };
         /** @description A new closure. Dates and minutes must be present: both minutes null means all day, so leaving them out by mistake must not close the shop for longer than intended. The reason may be left out. */
         CreateClosureRequest: {
@@ -723,6 +768,37 @@ export interface components {
         /** Format: binary */
         IFormFile: string;
         IFormFileCollection: null | components["schemas"]["IFormFile"][];
+        IntakeFieldResponse: {
+            /** @description Device, Symptoms or PhotoObservation. */
+            field: string;
+            /** @description What counts now. Null if nothing was recorded or staff cleared it. */
+            value: null | string;
+            /** @description Who that is from: Assistant or Staff. Null if nothing was recorded. */
+            author: null | string;
+            /** @description What the assistant recorded first. Null if it recorded nothing. */
+            assistantValue: null | string;
+            /** @description Nobody checked what counts now. */
+            isUnverified: boolean;
+            /** @description Every recorded value, oldest first. */
+            history: components["schemas"]["IntakeRevisionResponse"][];
+        };
+        IntakeResponse: {
+            /** @description Device, Symptoms and PhotoObservation, also those without a value. */
+            fields: components["schemas"]["IntakeFieldResponse"][];
+        };
+        IntakeRevisionResponse: {
+            /** @description Null if staff cleared the field. */
+            value: null | string;
+            /** @description Assistant or Staff. */
+            author: string;
+            /** @description Who of the staff. Null for the assistant, or if the account is gone. */
+            staffEmail: null | string;
+            /**
+             * Format: date-time
+             * @description When.
+             */
+            recordedAt: string;
+        };
         LoginRequest: {
             email: string;
             password: string;
@@ -1928,7 +2004,9 @@ export interface operations {
     };
     GetProposals: {
         parameters: {
-            query?: never;
+            query?: {
+                conversationId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2111,7 +2189,9 @@ export interface operations {
     };
     GetAppointments: {
         parameters: {
-            query?: never;
+            query?: {
+                conversationId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2510,6 +2590,116 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetIntake: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CorrectIntake: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                field: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectIntakeRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

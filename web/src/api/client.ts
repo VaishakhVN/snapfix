@@ -35,6 +35,20 @@ export type SimulatorEndpoint = components["schemas"]["SimulatorEndpointResponse
 export type SimulatorContact = components["schemas"]["SimulatorContactResponse"];
 export type SimulatorDelivery = components["schemas"]["SimulatorDeliveryResponse"];
 export type SimulatorMessageResult = components["schemas"]["SimulatorMessageResponse"];
+export type BookingTerms = components["schemas"]["BookingTerms"];
+export type BookingInterval = components["schemas"]["BookingInterval"];
+/** The generated types wrap nullable objects and arrays; these say what the server sends. */
+export type Proposal = Omit<components["schemas"]["ProposalResponse"], "currentTerms"> & { currentTerms: BookingTerms | null };
+export type ProposalList = Omit<components["schemas"]["ProposalList"], "items"> & { items: Proposal[] };
+export type ConfirmProposalRequest = components["schemas"]["ConfirmProposalRequest"];
+export type ConfirmResult = components["schemas"]["ConfirmProposalResponse"];
+export type Appointment = components["schemas"]["AppointmentResponse"];
+export type AppointmentList = components["schemas"]["AppointmentList"];
+export type CancelResult = components["schemas"]["CancelAppointmentResponse"];
+export type Handling = components["schemas"]["ConversationHandling"];
+export type AssistantSettings = components["schemas"]["AssistantSettingsResponse"];
+export type Intake = components["schemas"]["IntakeResponse"];
+export type IntakeField = components["schemas"]["IntakeFieldResponse"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 

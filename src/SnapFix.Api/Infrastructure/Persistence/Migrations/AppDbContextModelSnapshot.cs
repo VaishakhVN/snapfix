@@ -553,6 +553,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("handling_reason");
 
+                    b.Property<bool>("HazardNeedsAttention")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("hazard_needs_attention");
+
+                    b.Property<DateTimeOffset?>("HazardReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hazard_reported_at");
+
                     b.Property<DateTimeOffset>("LastActivityAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at");
@@ -576,6 +586,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("conversations", null, t =>
                         {
                             t.HasCheckConstraint("ck_conversations_handling", "(handled_by = 'Assistant' AND handling_reason IS NULL) OR (handled_by = 'Staff' AND handling_reason IS NOT NULL AND handling_reason IN ('StaffReply', 'Handoff', 'ProposalRejected'))");
+
+                            t.HasCheckConstraint("ck_conversations_hazard", "NOT hazard_needs_attention OR (needs_attention AND hazard_reported_at IS NOT NULL)");
                         });
                 });
 

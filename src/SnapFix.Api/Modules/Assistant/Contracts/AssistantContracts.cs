@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace SnapFix.Api.Modules.Assistant.Contracts;
@@ -7,3 +8,31 @@ namespace SnapFix.Api.Modules.Assistant.Contracts;
 public sealed record AssistantSettingsResponse(bool Enabled, bool IsAvailable);
 
 public sealed record UpdateAssistantSettingsRequest([property: JsonRequired] bool Enabled);
+
+/// <param name="Fields">Device, Symptoms and PhotoObservation, also those without a value.</param>
+public sealed record IntakeResponse(IReadOnlyList<IntakeFieldResponse> Fields);
+
+/// <param name="Field">Device, Symptoms or PhotoObservation.</param>
+/// <param name="Value">What counts now. Null if nothing was recorded or staff cleared it.</param>
+/// <param name="Author">Who that is from: Assistant or Staff. Null if nothing was recorded.</param>
+/// <param name="AssistantValue">What the assistant recorded first. Null if it recorded nothing.</param>
+/// <param name="IsUnverified">Nobody checked what counts now.</param>
+/// <param name="History">Every recorded value, oldest first.</param>
+public sealed record IntakeFieldResponse(
+    string Field, string? Value, string? Author, string? AssistantValue, bool IsUnverified,
+    IReadOnlyList<IntakeRevisionResponse> History);
+
+/// <param name="Value">Null if staff cleared the field.</param>
+/// <param name="Author">Assistant or Staff.</param>
+/// <param name="StaffEmail">Who of the staff. Null for the assistant, or if the account is gone.</param>
+/// <param name="RecordedAt">When.</param>
+public sealed record IntakeRevisionResponse(string? Value, string Author, string? StaffEmail, DateTimeOffset RecordedAt);
+
+public sealed record CorrectIntakeRequest(
+    [property: Description("1-1000 characters; surrounding spaces are removed. Null clears the field.")]
+    [property: JsonRequired]
+    string? Value)
+{
+    /// <summary>Leaves out the value, so that logging a request cannot leak it.</summary>
+    public override string ToString() => nameof(CorrectIntakeRequest);
+}

@@ -20,12 +20,24 @@ internal sealed class IntakeLog(AppDbContext db, ITenantContext tenant, IConvers
     /// <param name="value">Null to clear it.</param>
     /// <param name="staffUserId">Who corrects it.</param>
     /// <param name="cancellationToken">Cancels it.</param>
-    public Task<bool> CorrectAsync(
-        Guid conversationId, IntakeField field, string? value, Guid staffUserId, CancellationToken cancellationToken) =>
-        AddAsync(
+    /// <remarks>The same correction again is not recorded twice.</remarks>
+    public async Task<bool> CorrectAsync(
+        Guid conversationId, IntakeField field, string? value, Guid staffUserId, CancellationToken cancellationToken)
+    {
+        if (!await conversations.TryLockAsync(conversationId, cancellationToken))
+        {
+            return false;
+        }
+
+        var latest = await db.Set<IntakeRevision>().AsNoTracking()
+            .Where(r => r.ConversationId == conversationId && r.Field == field && r.Author == IntakeAuthor.Staff)
+            .OrderByDescending(r => r.Sequence)
+            .FirstOrDefaultAsync(cancellationToken);
+        return (latest is not null && latest.Value == value) || await AddAsync(
             conversationId,
             at => IntakeRevision.ByStaff(tenant.TenantId, conversationId, field, value, staffUserId, at),
             cancellationToken);
+    }
 
     /// <summary>Every revision, oldest first.</summary>
     public Task<List<IntakeRevision>> ReadAsync(Guid conversationId, CancellationToken cancellationToken) =>

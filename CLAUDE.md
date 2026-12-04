@@ -62,4 +62,6 @@ Requirements: docs/plan.md.
 - Turns: classify hazards before anything can discard one. Judge and write only in the job's completion. Compare the turn's
   binding (period, consent, switch version), never just the current mode. Store only offers that the reply presents.
 - `intake_revisions` is append-only. Read values through `EffectiveIntake`, so that staff corrections win.
+- `users` has no RLS: name a person only through `IStaffDirectory`, which checks the shop.
+- Both review screens use `RequestReview`. Its acceptance is bound to exactly what is shown; keep it so.
 - AI model ids are configuration, verified against the provider. Never hard-code them.

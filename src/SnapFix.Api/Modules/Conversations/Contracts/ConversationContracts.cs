@@ -16,8 +16,11 @@ public sealed record ConversationSummary(
 
 /// <param name="HandledBy">Assistant or Staff. The assistant answers nothing while the shop's switch is off.</param>
 /// <param name="Reason">Why staff do: StaffReply, Handoff or ProposalRejected. Null for the assistant.</param>
-/// <param name="NeedsAttention">The customer is waiting for staff.</param>
-public sealed record ConversationHandling(string HandledBy, string? Reason, bool NeedsAttention);
+/// <param name="NeedsAttention">The customer is waiting for staff, or a hazard is. A staff reply or resuming clears it.</param>
+/// <param name="HazardReportedAt">When a hazard was last reported. Null if never. It stays after staff dealt with it.</param>
+/// <param name="HazardNeedsAttention">That hazard still needs attention.</param>
+public sealed record ConversationHandling(
+    string HandledBy, string? Reason, bool NeedsAttention, DateTimeOffset? HazardReportedAt, bool HazardNeedsAttention);
 
 /// <param name="Direction">Inbound or Outbound.</param>
 /// <param name="Text">Its first 100 characters. Null if it has only photos.</param>
