@@ -14,6 +14,11 @@ public static class AssistantModule
     {
         services.AddScoped<ReplyComposer>();
         services.AddScoped<IntakeLog>();
+        services.AddOptions<UsageOptions>()
+            .Bind(configuration.GetSection(UsageOptions.SectionName))
+            .Validate(o => o.IsValid, $"{UsageOptions.SectionName} needs limits of zero or more.")
+            .ValidateOnStart();
+        services.AddScoped<ModelLedger>();
 
         var provider = configuration[ProviderKey];
         if (string.IsNullOrEmpty(provider))

@@ -7,6 +7,23 @@ namespace SnapFix.Api.Modules.Assistant.Contracts;
 /// <param name="IsAvailable">Whether this installation has an assistant at all.</param>
 public sealed record AssistantSettingsResponse(bool Enabled, bool IsAvailable);
 
+/// <param name="Day">The current UTC day.</param>
+/// <param name="Month">The current UTC month.</param>
+public sealed record AssistantUsageResponse(UsageWindowResponse Day, UsageWindowResponse Month);
+
+/// <param name="StartsOn">The window's first UTC day.</param>
+/// <param name="Input">Tokens sent to the model.</param>
+/// <param name="Output">Tokens the model produced.</param>
+/// <param name="OutstandingCalls">Calls reserved in this window whose usage is not known yet.</param>
+public sealed record UsageWindowResponse(
+    DateOnly StartsOn, TokenAllowanceResponse Input, TokenAllowanceResponse Output, int OutstandingCalls);
+
+/// <param name="Limit">The shop's limit for the window.</param>
+/// <param name="Used">Charged for calls that have ended.</param>
+/// <param name="Outstanding">Reserved, in full, for calls whose usage is not known yet.</param>
+/// <param name="Remaining">What a new call may still reserve. Never below zero.</param>
+public sealed record TokenAllowanceResponse(long Limit, long Used, long Outstanding, long Remaining);
+
 public sealed record UpdateAssistantSettingsRequest([property: JsonRequired] bool Enabled);
 
 /// <param name="Fields">Device, Symptoms and PhotoObservation, also those without a value.</param>

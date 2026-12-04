@@ -69,3 +69,7 @@ Requirements: docs/plan.md.
 - AI model ids are configuration, verified against the provider. Never hard-code them.
 - The model is called only through `ModelSession` (ADR 0008): one per attempt, a whole round validated before any tool runs, a
   rejected round ends the turn with the Policy handoff, and a retry resends the same request.
+- Every actual call, a retry too, is reserved through `ModelLedger` before it is made and settled after (ADR 0009). A bound that
+  is not defensible is denied. Lock order: shop day, shop month, platform month, invocations. Counters equal the sum of their
+  invocations' charges. The audit holds metadata only: never customer text, arguments, results, errors or request hashes.
+  Real spending stays off (`PlatformMonthlyMicros` 0) until the owner decides otherwise.

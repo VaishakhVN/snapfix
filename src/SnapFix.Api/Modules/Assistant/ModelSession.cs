@@ -52,7 +52,10 @@ internal abstract record SessionStep
 /// </summary>
 internal sealed class ModelSession
 {
+    private static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(5);
+
     private readonly IAssistantModel _model;
+    private readonly IInvocationLedger _ledger;
     private readonly TimeProvider _time;
     private readonly TurnLimits _limits;
     private readonly DateTimeOffset _messageStoredAt;
@@ -64,13 +67,14 @@ internal sealed class ModelSession
 
     public ModelSession(
         IAssistantModel model,
+        IInvocationLedger ledger,
         TimeProvider time,
         TurnLimits limits,
         DateTimeOffset messageStoredAt,
         IReadOnlyList<AssistantMessage> messages,
         DateOnly shopDate)
     {
-        (_model, _time, _limits, _messageStoredAt) = (model, time, limits, messageStoredAt);
+        (_model, _ledger, _time, _limits, _messageStoredAt) = (model, ledger, time, limits, messageStoredAt);
         _deadline = time.GetUtcNow() + limits.ModelWork;
         _messages = History(messages, limits.HistoryCharacters);
         _shopDate = shopDate;
@@ -181,29 +185,58 @@ internal sealed class ModelSession
                 throw new OperationCanceledException("The job's lease was lost.");
             }
 
+            // Every actual call, a retry too, is reserved first (ADR 0009). A denied one is not made and costs nothing.
+            if (await _ledger.ReserveAsync(Invocations + 1, _model.Bound(request), cancellationToken) is not { } reservation)
+            {
+                return new SessionStep.Ended(HandoffReason.Budget);
+            }
+
             Invocations++;
-            TimeSpan? retryAfter;
+            var started = _time.GetTimestamp();
+            ModelAnswer? answer = null;
+            (InvocationOutcome Outcome, ModelUsageReport? Usage, TimeSpan? RetryAfter) failure;
             using (var call = new CancellationTokenSource(Min(_limits.CallTimeout, remaining), _time))
             using (var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, call.Token))
             {
+                // Only the call itself: a failure to settle must not be taken for the call's own.
                 try
                 {
-                    return new SessionStep.Answered(await _model.NextAsync(request, either.Token));
+                    answer = await _model.NextAsync(request, either.Token);
+                    failure = default;
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && call.IsCancellationRequested)
                 {
-                    retryAfter = null; // this call's own timeout
+                    failure = (InvocationOutcome.TimedOut, null, null); // this call's own timeout
                 }
-                catch (AssistantModelException e) when (e.Failure == ModelFailure.Transient)
+                catch (AssistantModelException e)
                 {
-                    retryAfter = e.RetryAfter;
+                    failure = (e.Failure == ModelFailure.Transient ? InvocationOutcome.Transient : InvocationOutcome.Permanent, e.Usage, e.RetryAfter);
                 }
-                catch (AssistantModelException)
+                catch (Exception e)
                 {
-                    return new SessionStep.Ended(HandoffReason.Failed);
+                    // Shutdown, the handler's timeout, or a failure nobody classified: the attempt ends. Settled if
+                    // possible; otherwise recovery finds the call once its lease is over, and it stays charged in full.
+                    await TrySettleAsync(
+                        reservation,
+                        e is OperationCanceledException ? InvocationOutcome.Cancelled : InvocationOutcome.Transient,
+                        started);
+                    throw;
                 }
             }
 
+            if (answer is not null)
+            {
+                await SettleAsync(reservation, InvocationOutcome.Answered, answer.Usage, started, answer.Output, cancellationToken);
+                return new SessionStep.Answered(answer.Output);
+            }
+
+            await SettleAsync(reservation, failure.Outcome, failure.Usage, started, null, cancellationToken);
+            if (failure.Outcome == InvocationOutcome.Permanent)
+            {
+                return new SessionStep.Ended(HandoffReason.Failed);
+            }
+
+            var retryAfter = failure.RetryAfter;
             var delay = retryAfter is { } hint && hint > TimeSpan.Zero ? hint : _limits.RetryDelay;
             // Compared with what is left, so that no hint, however large, can overflow a date.
             if (Invocations >= _limits.MaxInvocations || delay > _deadline - _time.GetUtcNow() - _limits.MinCallWindow)
@@ -217,4 +250,42 @@ internal sealed class ModelSession
     }
 
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
+    private Task SettleAsync(
+        Reservation reservation,
+        InvocationOutcome outcome,
+        ModelUsageReport? usage,
+        long started,
+        AssistantModelOutput? output,
+        CancellationToken cancellationToken) =>
+        _ledger.SettleAsync(
+            reservation,
+            new InvocationSettlement(
+                outcome,
+                usage,
+                output switch
+                {
+                    AssistantModelOutput.Reply => "Reply",
+                    AssistantModelOutput.CallTools => "CallTools",
+                    AssistantModelOutput.HandOff => "HandOff",
+                    _ => null,
+                },
+                output is AssistantModelOutput.CallTools { Calls: var calls } ? ModelLedger.ToolCounts(calls) : null,
+                (int)Math.Min(int.MaxValue, _time.GetElapsedTime(started).TotalMilliseconds)),
+            cancellationToken);
+
+    /// <summary>When the attempt is being cancelled: a few seconds of its own, and never an error of its own.</summary>
+    private async Task TrySettleAsync(Reservation reservation, InvocationOutcome outcome, long started)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(SettleTimeout);
+            await SettleAsync(reservation, outcome, null, started, null, timeout.Token);
+        }
+#pragma warning disable CA1031 // The call stays charged in full, and recovery resolves it.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+    }
 }

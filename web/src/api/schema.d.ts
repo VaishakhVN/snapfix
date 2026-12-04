@@ -365,6 +365,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/assistant/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the shop's model tokens in the current UTC day and month (ADR 0009): its limits, what was used, what is still reserved by calls without a known outcome, and what is left. Nothing about other shops or the platform's spend. */
+        get: operations["GetAssistantUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{id}/intake": {
         parameters: {
             query?: never;
@@ -533,6 +550,12 @@ export interface components {
             enabled: boolean;
             /** @description Whether this installation has an assistant at all. */
             isAvailable: boolean;
+        };
+        AssistantUsageResponse: {
+            /** @description The current UTC day. */
+            day: components["schemas"]["UsageWindowResponse"];
+            /** @description The current UTC month. */
+            month: components["schemas"]["UsageWindowResponse"];
         };
         /** @description Possible starts for one service. They reflect opening hours, closures, the service's duration and confirmed appointments. Each slot is an alternative, not part of a set to book together. */
         AvailabilityResponse: {
@@ -1011,6 +1034,28 @@ export interface components {
             /** @description Whether the provider ID was used before, so that nothing was stored. */
             isDuplicate: boolean;
         };
+        TokenAllowanceResponse: {
+            /**
+             * Format: int64
+             * @description The shop's limit for the window.
+             */
+            limit: number | string;
+            /**
+             * Format: int64
+             * @description Charged for calls that have ended.
+             */
+            used: number | string;
+            /**
+             * Format: int64
+             * @description Reserved, in full, for calls whose usage is not known yet.
+             */
+            outstanding: number | string;
+            /**
+             * Format: int64
+             * @description What a new call may still reserve. Never below zero.
+             */
+            remaining: number | string;
+        };
         UpdateAssistantSettingsRequest: {
             enabled: boolean;
         };
@@ -1075,6 +1120,22 @@ export interface components {
             /** Format: int32 */
             version: number;
             periods: components["schemas"]["WeeklyPeriod"][];
+        };
+        UsageWindowResponse: {
+            /**
+             * Format: date
+             * @description The window's first UTC day.
+             */
+            startsOn: string;
+            /** @description Tokens sent to the model. */
+            input: components["schemas"]["TokenAllowanceResponse"];
+            /** @description Tokens the model produced. */
+            output: components["schemas"]["TokenAllowanceResponse"];
+            /**
+             * Format: int32
+             * @description Calls reserved in this window whose usage is not known yet.
+             */
+            outstandingCalls: number | string;
         };
         /** @description The complete week. A weekday without periods is closed. */
         WeeklyHoursResponse: {
@@ -2578,6 +2639,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetAssistantUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantUsageResponse"];
+                };
             };
             /** @description Unauthorized */
             401: {
