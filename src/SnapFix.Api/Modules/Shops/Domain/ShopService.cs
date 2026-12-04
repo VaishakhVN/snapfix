@@ -36,6 +36,9 @@ public sealed class ShopService : ITenantOwned
 
     public int Version { get; private set; }
 
+    /// <summary>Set once. An archived service has no price, so that it cannot block a currency change (ADR 0006).</summary>
+    public DateTimeOffset? ArchivedAt { get; private set; }
+
     /// <summary>The input must already have passed <see cref="ServiceRules"/>.</summary>
     public static ShopService Create(Guid tenantId, string name, int durationMinutes, ServicePrice? price)
     {

@@ -280,7 +280,7 @@ snapfix/
 ## 5. Deviations from the approved plan
 
 D1–D6 were recorded during the Milestone 1 audit (2026-11-25); D7 during Milestone 2 design;
-D8–D10 during Milestone 3 design.
+D8–D10 during Milestone 3 design; D11 during Milestone 4 design.
 "Approved" means the project owner explicitly
 accepted the deviation; "Recorded" means it is a factual difference, noted for transparency.
 
@@ -296,6 +296,7 @@ accepted the deviation; "Recorded" means it is a factual difference, noted for t
 | D8 | Ingestion is idempotent on `(ChannelType, ProviderMessageId)` (§1.4) | The tenant is included, so one shop's ID cannot suppress another shop's message (ADR 0005) | **Approved** 2026-12-03 |
 | D9 | Per-shop data-retention settings (§1.4) | Deferred until deletion exists; a setting that deletes nothing would mislead (ADR 0005) | **Approved** 2026-12-03 |
 | D10 | Simulator available in Development, or to staff with a flag (§2, M3) | Always requires sign-in and the flag, and offers only the signed-in shop's endpoints (ADR 0005) | **Approved** 2026-12-03 |
+| D11 | A reply's amounts must fall within a configured range and its times must be offered slots (§1.5) | Stricter: replies are approved templates with validated, typed references, and the server renders the facts (ADR 0006) | **Approved** 2026-12-03 |
 
 ### Additions made during implementation (not in the plan)
 These were added because tests or security review showed they were needed. None changes a planned requirement.

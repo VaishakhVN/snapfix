@@ -109,6 +109,7 @@ internal sealed class ShopServiceConfiguration : IEntityTypeConfiguration<ShopSe
                 + "(price_min IS NOT NULL AND price_max IS NOT NULL AND price_currency IS NOT NULL AND "
                 + "price_min >= 0 AND price_min <= price_max AND price_max <= 999999999.999)");
             table.HasCheckConstraint("ck_services_version", "version >= 1");
+            table.HasCheckConstraint("ck_services_archived", "archived_at IS NULL OR price_min IS NULL");
         });
         builder.HasKey(s => new { s.TenantId, s.Id });
         builder.Property(s => s.Id).ValueGeneratedNever();

@@ -17,7 +17,7 @@ public sealed record SlotRequest
     /// <summary>How many benches can be occupied at once.</summary>
     public required int Capacity { get; init; }
 
-    /// <summary>When benches are already occupied. Empty in production until Milestone 4.</summary>
+    /// <summary>When benches are already occupied, by any service.</summary>
     public required IReadOnlyCollection<Interval> Occupied { get; init; }
 
     public required Instant Now { get; init; }

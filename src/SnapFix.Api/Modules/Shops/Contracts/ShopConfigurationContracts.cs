@@ -10,18 +10,25 @@ public interface IShopConfigurationReader
     /// <param name="closuresFrom">Closures that end before this date are left out.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     Task<ShopConfiguration> ReadAsync(Guid serviceId, DateOnly closuresFrom, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same, after taking the shop's booking lock and stopping every edit of what it reads until the caller's
+    /// transaction ends. Locks: schedule header, profile, service. Needs a Read Committed transaction, in which each
+    /// later statement sees what the previous holder committed (ADR 0006).
+    /// </summary>
+    Task<ShopConfiguration> ReadForBookingAsync(Guid serviceId, DateOnly closuresFrom, CancellationToken cancellationToken);
 }
 
 /// <summary>A shop's saved configuration, exactly as stored. Null means the part does not exist.</summary>
 /// <param name="Profile">Null when the profile is missing, which is a data fault.</param>
 /// <param name="Hours">Null when the schedule header is missing, which is a data fault; empty when closed all week.</param>
 /// <param name="Closures">Independent records; their union is closed.</param>
-/// <param name="ServiceMinutes">Null when this shop has no such service.</param>
+/// <param name="Service">Null when this shop has no such service, or archived it.</param>
 public sealed record ShopConfiguration(
     ShopRegion? Profile,
     IReadOnlyList<WeeklyPeriod>? Hours,
     IReadOnlyList<ClosurePeriod> Closures,
-    int? ServiceMinutes);
+    ServiceTerms? Service);
 
 public sealed record ShopRegion(string TimeZone, int Capacity);
 

@@ -3,8 +3,8 @@ using System.ComponentModel;
 namespace SnapFix.Api.Modules.Scheduling.Contracts;
 
 /// <summary>
-/// Possible starts for one service. They reflect opening hours, closures and the service's duration, and
-/// do not account for bookings. Each slot is an alternative, not part of a set to book together.
+/// Possible starts for one service. They reflect opening hours, closures, the service's duration and
+/// confirmed appointments. Each slot is an alternative, not part of a set to book together.
 /// </summary>
 public sealed record AvailabilityResponse(
     Guid ServiceId,

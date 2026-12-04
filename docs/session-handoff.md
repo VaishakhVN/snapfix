@@ -1,5 +1,8 @@
 # SnapFix: session handoff (Milestone 3)
 
+**Milestone 3 is merged (#57, `0584069`). Milestone 4 is in progress:** [ADR 0006](adr/0006-assistant-proposals-and-appointments.md)
+is its source of truth. This file is rewritten in M4's last PR. The owner's manual M3 demo is postponed.
+
 Written 2026-12-03. **Live state beats this file:** check Git, CI and open PRs first.
 Earlier versions of this file (the 2026-11-25 pause) are in Git history. Milestone 1 evidence and the
 working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md).

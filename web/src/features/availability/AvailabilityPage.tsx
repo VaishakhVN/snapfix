@@ -120,8 +120,7 @@ export function AvailabilityPage() {
       <section className="card" aria-labelledby="availability-title">
         <h1 id="availability-title">Availability</h1>
         <p className="hint">
-          Times reflect opening hours, closures and services. They do not account for bookings. Each time is an
-          alternative.
+          Times reflect opening hours, closures, services and confirmed appointments. Each time is an alternative.
         </p>
 
         {isGone && (

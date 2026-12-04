@@ -475,7 +475,7 @@ public sealed class AvailabilityTests(IntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Capacity_does_not_change_availability_because_nothing_is_occupied_yet()
+    public async Task Capacity_does_not_change_availability_while_nothing_is_booked()
     {
         await using var app = StartApp(Monday7Am);
         var (_, owner) = await app.SignedInOwnerAsync();

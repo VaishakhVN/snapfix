@@ -53,7 +53,7 @@ describe("ProfilePage", () => {
       expect(screen.getByLabelText("Currency")).toHaveValue("USD");
       expect(screen.getByLabelText("Locale")).toHaveValue("en-US");
       expect(screen.getByLabelText("Capacity")).toHaveValue("1");
-      expect(screen.getByText(/does not account for bookings/)).toBeInTheDocument();
+      expect(screen.getByText(/Every service shares them/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     });
 

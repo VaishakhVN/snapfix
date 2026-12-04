@@ -17,7 +17,7 @@ import {
 import { useFetchLatestShop, usePricedServices, useShop, useUpdateShop } from "./shop";
 
 const CAPACITY_HELP =
-  "How many benches can be in use at the same time. Availability does not account for bookings yet.";
+  "How many benches can be in use at the same time. Every service shares them.";
 
 export function ProfilePage() {
   const isOwner = useIsOwner();

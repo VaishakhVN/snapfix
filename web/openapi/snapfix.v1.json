@@ -674,7 +674,7 @@
         "tags": [
           "Shop"
         ],
-        "summary": "Returns every service, by name.",
+        "summary": "Returns every service that is not archived, by name.",
         "operationId": "GetServices",
         "responses": {
           "401": {
@@ -887,7 +887,7 @@
         "tags": [
           "Shop"
         ],
-        "summary": "Permanently removes one service. Owner only. Nothing references services in Milestone 2.",
+        "summary": "Archives one service and clears its price. Owner only. It cannot be restored; bookings keep what they recorded.",
         "operationId": "DeleteService",
         "parameters": [
           {
@@ -974,7 +974,7 @@
         "tags": [
           "Availability"
         ],
-        "summary": "Returns when a service could be performed, from hours, closures and duration. It does not account for bookings.",
+        "summary": "Returns when a service could be performed, from hours, closures, duration and confirmed appointments. Proposals that staff have not confirmed do not count.",
         "operationId": "GetAvailability",
         "parameters": [
           {
@@ -1719,7 +1719,7 @@
             "description": "In time order."
           }
         },
-        "description": "Possible starts for one service. They reflect opening hours, closures and the service's duration, and do not account for bookings. Each slot is an alternative, not part of a set to book together."
+        "description": "Possible starts for one service. They reflect opening hours, closures, the service's duration and confirmed appointments. Each slot is an alternative, not part of a set to book together."
       },
       "AvailableSlot": {
         "required": [

@@ -1,0 +1,154 @@
+# ADR 0006: Assistant, proposals and appointments (Milestone 4)
+
+- Status: **Accepted**. The design and its refinements were approved on 2026-12-03.
+- Date: 2026-12-03
+
+## Context
+Milestone 4 (`plan.md` §1.5, §2) lets a fake model collect an intake and propose an appointment that staff confirm. The new
+risks are **double booking**, **an assistant that invents or books something**, and **booking on terms nobody agreed to**.
+
+## Approved decisions
+
+| # | Decision |
+|---|---|
+| 1 | Offered slots are stored, and bound to tenant, conversation, service and exact interval |
+| 2 | Confirmation holds a per-shop lock (section 2) |
+| 3 | A pending proposal holds no bench. One is pending per conversation; a new request supersedes it |
+| 4 | Two elapsed hours' notice, judged again at confirmation |
+| 5 | Staff may confirm another service or time, after accepting explicitly that it differs from what the customer saw |
+| 6 | The instant decides. The zone and both offsets are kept to show the local times seen |
+| 7 | Changed hours, closures, capacity or zone cancel nothing. Affected appointments are found when read (PR 2) |
+| 8 | Staff can cancel: it releases the bench, records who and when, and tolerates a retry. **No message is sent**, and the UI says so. No rescheduling |
+| 9 | Services are archived, never deleted, and archiving clears the live price |
+| 10 | Closures stay Owner-only (ADR 0004, obligation 10). Staff can reject and cancel. Revisit with the audit trail (M6) |
+| 11 | The assistant is switched per shop by the Owner and is off by default. A staff reply, a handoff or a rejected proposal stops it for that conversation until staff resume it |
+| 12 | Replies are approved templates with validated, typed references (plan deviation D11, section 5) |
+| 13 | Model calls run outside transactions. Buffered effects are committed once, after rechecking (section 5) |
+| 14 | 20 turns per conversation, reset by resuming, and 8 model rounds per turn |
+| 15 | `STOP` suppresses appointment messages too. Staff may still book after acknowledging that no message is sent |
+| 16 | Estimates are "the shop's listed estimate; the shop confirms the final price". Tax presentation is settled before a real customer |
+| 17 | The assistant's first message says that it is automated |
+
+## 1. Ownership
+Scheduling owns offers, proposals and appointments. Assistant (PRs 3 and 4) owns the library, intake, turns and checker, and
+uses the Contracts of Scheduling, Conversations and Shops. Conversations uses neither, so there are no cycles.
+
+**Only staff create appointments.** `ConfirmProposal` is internal to Scheduling and never in its Contracts, it needs a user,
+and `confirmed_by_user_id` is required.
+
+| Table | Notes |
+|---|---|
+| `offered_slots` | Conversation, service, interval and terms offered |
+| `appointment_proposals` | What the customer asked for and saw. A key ties it to its offer's conversation and service |
+| `appointments` | What staff accepted. Unique (tenant, proposal) |
+
+All are tenant-owned with forced RLS, and their references include `tenant_id`.
+
+## 2. Booking lock
+The confirming transaction runs at **Read Committed** (`TenantUnitOfWork.BeginAsync`); the command refuses any other level.
+Its locks, in order:
+
+1. contact `FOR UPDATE`, conversation `FOR UPDATE`. Everything that decides a proposal takes these, so two
+   confirmations of one proposal are serialized;
+2. schedule header `FOR UPDATE`: the **booking lock**, one per shop;
+3. profile `FOR SHARE`, service `FOR SHARE`.
+
+**Why the availability read is current.** At Read Committed every statement takes its own snapshot when it starts. The lock
+is a statement of its own. It returns only after the previous holder committed or rolled back, and holds until this
+transaction ends. The reads of appointments, hours, closures, profile and service are later statements. So they see every
+booking whose transaction held the lock before, and no booking can commit between them and this commit. At Repeatable Read
+the snapshot would be taken before the wait, and a booking committed meanwhile would be missed.
+
+**Edits.** Each edit of what a booking reads conflicts with one of its locks, whichever comes first:
+
+| Edit | Its lock | Conflicts with |
+|---|---|---|
+| Weekly hours | Updates the header (first statement) | Header `FOR UPDATE` |
+| Closure added, changed or deleted | Header `FOR SHARE`, new in M4 | Header `FOR UPDATE` |
+| Profile: capacity, zone, currency | Updates the profile | Profile `FOR SHARE` |
+| Service: terms, archive | Updates the service | Service `FOR SHARE` |
+
+Closure saves share-lock, so they do not hold each other up. A price save takes a key-share lock on the profile, which is
+compatible with `FOR SHARE`. No edit takes a booking's locks in the opposite order: none of them locks more than one of
+header, profile and service in a conflicting mode.
+
+**Capacity** is the shop's, whatever the service. The slot generator receives every confirmed appointment that has not ended
+and refuses an interval whose peak use would exceed it. Cancelling needs no booking lock: a booking that runs meanwhile
+either sees the bench free or refuses, and both are safe.
+
+**Repeats.** Confirming again with the same selection returns the first appointment and writes nothing; another selection is
+refused. The unique key is the backstop. PR 2 writes the confirmation message in the same transaction as the appointment,
+so one appointment has at most one.
+
+Not locked: requesting a proposal. It holds no bench, and confirming judges everything again.
+
+## 3. Offers and terms
+- **Terms** are the service's name, duration and estimate. An estimate is **Unpriced** or **Priced**, stored explicitly, so a
+  missing amount cannot mean either. Free is Priced 0–0.
+- **Requesting** needs an offer of this conversation and service whose terms, interval, zone and offsets are all unchanged and
+  still available. Anything else needs a fresh choice. The proposal copies the offer and never changes.
+- **Confirming** takes the interval and the terms **as staff saw them**:
+
+| Situation | Result |
+|---|---|
+| Service archived or unknown | Select another |
+| Terms differ from those staff saw | Refused, with the current terms. Accepting changes does not cover terms that were not seen |
+| Whole interval not available now: notice, hours, closures, capacity, duration | Select another |
+| Service, terms, interval, zone or offsets differ from the proposal | Needs explicit acceptance |
+| Otherwise | Booked. The appointment stores the accepted terms; the proposal keeps the original |
+
+Staff screens (PR 5) must show both: what the customer saw and what staff selected.
+
+## 4. Archiving
+`DELETE /api/shop/services/{id}` archives. An archived service is treated as missing everywhere except in bookings, and cannot
+be restored. Its price is cleared, because the currency key would otherwise let a service that nobody can see block a
+currency change. Snapshots have no such key. Migrating down makes archived services visible again, without their prices.
+
+## 5. Assistant (PRs 3 and 4)
+- **D11.** The model chooses approved customer-facing templates and gives typed references to services, prices, slots and
+  troubleshooting steps. The server validates each and renders the facts. An unknown or mismatched reference causes a
+  handoff. Hazards (battery, liquid, smoke) use fixed handoff text, reviewed in PR 3. The assistant may say that a proposal
+  awaits staff confirmation. Booking-success wording belongs to the staff confirmation path only.
+- **Commit.** Before any buffered effect, the transaction checks the job lease, the source message (no newer one), the handling
+  state, the shop's switch and the opt-out.
+- **Counting.** A logical turn counts once, whatever its retries.
+- **Policy failure.** The reply and every write are discarded, and the handoff is kept.
+- **Opt-out.** Queued confirmations pass the existing check before delivery, within ADR 0005's guarantee.
+
+## 6. ADR 0004's obligations
+
+| # | Answer |
+|---|---|
+| 1, 2 | Section 2; the whole interval is judged under the lock |
+| 3 | Stored offers |
+| 4 | Notice stays elapsed time, not opening hours |
+| 5 | Computed warnings (PR 2) |
+| 6 | Both: the instant decides, the zone and offsets are kept |
+| 7, 8 | Sections 3 and 4 |
+| 9 | Unpriced is a distinct kind with no number |
+| 10 | Owner-only for M4 |
+
+## Implementation
+| PR | Content |
+|---|---|
+| 1 | This ADR; archiving; offers, proposals, appointments; bookings in availability; booking lock |
+| 2 | Message origin, handling state, opt-out rule; confirm, reject and cancel API with the confirmation message |
+| 3 | Library, templates, policy checker, intake revisions, model interface and fake |
+| 4 | Turn job, tools, caps, races, shop switch |
+| 5 | Review UI, E2E, acceptance |
+
+## Alternatives considered
+| Alternative | Why not |
+|---|---|
+| Exclusion constraint | Cannot express a capacity above one |
+| Serializable transactions | Needs retries of every confirmation; the lock is simpler to reason about |
+| Advisory lock | Edits of hours and closures would have to take it too; the header row already serializes hours |
+| Holding a bench for a proposal | An unconfirmed booking, and one that can be abandoned |
+| Calculated slot IDs | Cannot show which conversation was offered what, or on which terms |
+| Keeping the archived price | Blocks a currency change invisibly |
+
+## Consequences
+- One confirmation at a time per shop.
+- Two customers may be proposed the same slot; the second confirmation is refused.
+- A late proposal cannot be confirmed within two hours of its start, even by choice.
+- A mistaken archive means adding the service again.

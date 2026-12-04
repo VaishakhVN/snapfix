@@ -81,7 +81,7 @@ public sealed class ServiceTests(IntegrationFixture fixture)
     [Fact]
     public async Task Editing_one_service_leaves_others_alone_and_deleting_is_permanent()
     {
-        var (_, client) = await SignedInOwnerAsync();
+        var (shop, client) = await SignedInOwnerAsync();
         using var dispose = client;
         var screen = await CreateAsync(client, Screen);
         var other = await CreateAsync(client, Quote);
@@ -93,6 +93,12 @@ public sealed class ServiceTests(IntegrationFixture fixture)
         using var delete = await DeleteAsync(client, screen.Id, 2);
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         Assert.Equal([other], await ListAsync(client));
+
+        // It is archived, because bookings may refer to it, and its price cannot hold back a currency change.
+        Assert.Equal("Battery/3/true", await fixture.ReadAsTenantAsync(
+            shop.TenantId,
+            $"SELECT name || '/' || version || '/' || (archived_at IS NOT NULL AND price_min IS NULL AND price_currency IS NULL) FROM services WHERE id = '{screen.Id}'",
+            Ct));
     }
 
     // --- Who may write ---

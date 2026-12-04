@@ -714,7 +714,7 @@ describe("AvailabilityPage", () => {
           "Times are in the shop’s time zone, America/Chicago. Bookable dates: Mon, Dec 7, 2026 – Tue, Jan 5, 2027.",
         ),
       ).toBeInTheDocument();
-      expect(screen.getByText(/They do not account for bookings\./)).toBeInTheDocument();
+      expect(screen.getByText(/services and confirmed appointments\./)).toBeInTheDocument();
     });
 
     it.each(["Asia/Tokyo", "Pacific/Pago_Pago"])("keeps the server's clock values in a browser in %s", async (zone) => {

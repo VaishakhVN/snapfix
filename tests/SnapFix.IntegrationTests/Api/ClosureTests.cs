@@ -472,7 +472,7 @@ public sealed class ClosureTests(IntegrationFixture fixture)
             Now = Instant.FromUtc(2026, 5, 31, 0, 0),
             From = date,
             To = date,
-            Policy = SlotPolicy.Milestone2,
+            Policy = SlotPolicy.Default,
         });
         return [.. slots.Select(s => s.Start.TimeOfDay.ToString("HH:mm", null))];
     }
