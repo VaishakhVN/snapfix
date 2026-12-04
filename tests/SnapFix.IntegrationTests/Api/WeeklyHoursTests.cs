@@ -8,10 +8,10 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
-using SnapFix.Api.Development;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Shops.Contracts;
+using SnapFix.Api.Operations;
 using SnapFix.IntegrationTests.Fixtures;
 
 namespace SnapFix.IntegrationTests.Api;

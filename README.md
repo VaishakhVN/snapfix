@@ -67,6 +67,52 @@ dotnet run --project src/SnapFix.Api        # http://localhost:5080
 cd web && npm install && npm run dev        # http://localhost:5173 (proxies /api)
 ```
 
+## Run it in a shop (production mode)
+
+`docker-compose.prod.yml` runs SnapFix on the shop's own computer (M6 Part B, [ADR 0014](docs/adr/0014-production-run-mode.md)).
+It has no seeder, no simulator and no assistant provider, and its storage has an account and key of its own. The API refuses
+to start in Production if any development setting is on, and names each one (`ProductionGuard`). The counter stays off until
+the hazard wording has been reviewed ([pre-pilot review](docs/pre-pilot-review.md)).
+
+```bash
+cp .env.production.example .env.production   # replace every CHANGE_ME; keep the file private and backed up
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --wait
+```
+
+Until the HTTPS PR, the API listens on this computer only: <http://localhost:8080>. Sign-ins survive restarts and upgrades,
+because their keys are kept on the `dpkeys` volume.
+
+### Accounts
+
+There is no seeder. Create the shop and its first owner together, then add staff and counter devices. Type each password
+when asked; it is hidden. A script can pipe it in on standard input (`-T`). A password is never an argument.
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api   admin create-shop --name "Northside Phone Repair" --time-zone America/Chicago --currency USD --locale en-US   --owner-email owner@example.com
+# prints: Created shop <SHOP_ID> with its owner owner@example.com.
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api   admin add-staff --shop <SHOP_ID> --email staff@example.com
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api   admin add-counter-device --shop <SHOP_ID> --email counter@example.com
+```
+
+Exit codes:
+- 0: created.
+- 1: failed, and nothing was changed.
+- 2: usage.
+- 3: the account exists already. Nothing was changed, and **its password was not reset**.
+
+Each command creates everything or nothing. Resetting a forgotten password, and managing staff and devices from the app, are
+not built yet (see the session handoff).
+
+### Production smoke test
+
+`node scripts/production-smoke.mjs` (needs Docker and openssl) runs the production stack in a throwaway Compose project,
+`snapfix-prod-smoke`, and removes its volumes afterwards. It checks:
+- every refusal;
+- the account commands, including a failed and a repeated run;
+- a sign-in over HTTPS that still works after the API's container is recreated.
+
+It uses a throwaway certificate. CI runs it as **Production smoke**.
+
 ## Tests
 
 ```bash

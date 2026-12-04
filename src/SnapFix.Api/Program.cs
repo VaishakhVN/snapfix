@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using NodaTime;
 using SnapFix.Api.Development;
@@ -16,6 +17,7 @@ using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Shops;
 using SnapFix.Api.Modules.Shops.Contracts;
+using SnapFix.Api.Operations;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,6 +40,22 @@ if (string.IsNullOrWhiteSpace(connectionString))
 if (args is ["preflight"])
 {
     return await ProfilePreflight.RunCommandAsync(connectionString, Console.Out, CancellationToken.None);
+}
+
+// Outside Development and Testing, no development or test setting may be on (see ProductionGuard).
+if (ProductionGuard.Applies(builder.Environment) && ProductionGuard.Check(builder.Configuration) is { Count: > 0 } problems)
+{
+    throw new InvalidOperationException(
+        $"SnapFix refuses to start in {builder.Environment.EnvironmentName}: {string.Join(" ", problems)}");
+}
+
+// Sign-in cookies and antiforgery tokens are protected with these keys. Kept on persistent storage, they survive a restart
+// or a new container, so nobody is signed out by an upgrade.
+if (builder.Configuration[ProductionGuard.DataProtectionKeysPath] is { Length: > 0 } keysPath)
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("SnapFix")
+        .PersistKeysToFileSystem(new DirectoryInfo(keysPath));
 }
 
 // Persistence and tenancy. Note: no EnableRetryOnFailure, because Npgsql's retrying execution
@@ -108,6 +126,13 @@ builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();
 
 var app = builder.Build();
 
+// `SnapFix.Api admin ...`: account setup without the development seeder, then exit (see README).
+if (args is ["admin", .. var adminArgs])
+{
+    return await AdminCommands.RunAsync(
+        app.Services, adminArgs, new ConsolePasswordReader(), Console.Out, Console.Error, CancellationToken.None);
+}
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 if (!app.Environment.IsDevelopment())
@@ -162,7 +187,8 @@ app.Map("/api/{**rest}", () => TypedResults.NotFound())
     .ExcludeFromDescription();
 app.MapFallbackToFile("index.html");
 
-if (app.Environment.IsDevelopment())
+// Tests share one storage account, which their fixture prepares.
+if (!app.Environment.IsEnvironment("Testing"))
 {
     await app.Services.GetRequiredService<BlobStore>().EnsureContainerAsync(CancellationToken.None);
 }

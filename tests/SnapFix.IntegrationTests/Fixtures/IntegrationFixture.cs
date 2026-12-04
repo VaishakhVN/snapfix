@@ -1,10 +1,11 @@
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using SnapFix.Api.Development;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Operations;
 using SnapFix.IntegrationTests.Fixtures;
 using Testcontainers.Azurite;
 using Testcontainers.PostgreSql;
@@ -31,15 +32,38 @@ public sealed class IntegrationFixture : IAsyncLifetime
         .WithEnvironment("SNAPFIX_APP_PASSWORD", AppPassword)
         .Build();
 
-    private readonly AzuriteContainer _storage = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:3.38.0").Build();
+    /// <summary>
+    /// An account of the tests' own, not Azurite's published one, so that an API can run here in Production too
+    /// (ProductionGuard refuses the published key).
+    /// </summary>
+    public const string StorageAccount = "snapfixtests";
+
+    private static readonly string StorageKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+
+    private readonly AzuriteContainer _storage = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:3.38.0")
+        .WithEnvironment("AZURITE_ACCOUNTS", $"{StorageAccount}:{StorageKey}")
+        .Build();
 
     private SnapFixApiFactory? _api;
 
     /// <summary>
-    /// Azurite's published development key. Every API under test uses the same storage, because any of them may run
-    /// a cleanup job.
+    /// The tests' own storage account. Every API under test uses the same storage, because any of them may run a cleanup
+    /// job.
     /// </summary>
     public static IReadOnlyDictionary<string, string?> StorageSettings { get; private set; } = new Dictionary<string, string?>();
+
+    /// <summary>
+    /// What production needs on top of the test settings (ProductionGuard): no simulator, no http links, the shop's hosts
+    /// and persisted keys. With <c>UseEnvironment("Production")</c>.
+    /// </summary>
+    public static Dictionary<string, string> ProductionSettings(string keysPath) => new()
+    {
+        ["Simulator:Enabled"] = "false",
+        ["Storage:AllowHttpLinks"] = "false",
+        ["Storage:PublicEndpoint"] = $"https://storage.example.test/{StorageAccount}",
+        ["AllowedHosts"] = "localhost",
+        ["DataProtection:KeysPath"] = keysPath,
+    };
 
     /// <summary>The default API instance shared by tests that need no special configuration.</summary>
     public SnapFixApiFactory Api => _api ?? throw new InvalidOperationException("Fixture not initialized.");
@@ -83,6 +107,20 @@ public sealed class IntegrationFixture : IAsyncLifetime
             new NpgsqlConnectionStringBuilder(AppConnectionString()) { Database = name, Pooling = false }.ConnectionString);
     }
 
+    /// <summary>
+    /// One value read as the database's superuser, past row-level security: for checks that something exists in no shop
+    /// at all. Never for what a test should see as a tenant.
+    /// </summary>
+    public async Task<string> ReadAcrossShopsAsync(string sql, string parameter, CancellationToken cancellationToken)
+    {
+        var admin = new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = "snapfix", Pooling = false };
+        await using var connection = new NpgsqlConnection(admin.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("p", parameter);
+        return Convert.ToString(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture) ?? "";
+    }
+
     private async Task ExecuteAsAdminAsync(string database, string sql, CancellationToken cancellationToken)
     {
         var admin = new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = database, Pooling = false };
@@ -95,13 +133,13 @@ public sealed class IntegrationFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(_container.StartAsync(), _storage.StartAsync());
-        var endpoint = _storage.GetBlobEndpoint().TrimEnd('/');
+        var endpoint = new UriBuilder(_storage.GetBlobEndpoint()) { Path = StorageAccount }.Uri.ToString().TrimEnd('/');
         StorageSettings = new Dictionary<string, string?>
         {
             ["Storage:ServiceEndpoint"] = endpoint,
             ["Storage:PublicEndpoint"] = endpoint,
-            ["Storage:AccountName"] = "devstoreaccount1",
-            ["Storage:AccountKey"] = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==",
+            ["Storage:AccountName"] = StorageAccount,
+            ["Storage:AccountKey"] = StorageKey,
             ["Storage:AllowHttpLinks"] = "true",
         };
 

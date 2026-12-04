@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-04 (after M6 PR 1 merged). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-04 (M6 Part A merged; Part B PR 1 open). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -19,75 +19,69 @@ test (PR 7) was cancelled before any provider request. It is parked unbuilt and 
 stays open until a live evaluation is separately approved.
 
 ## M6: in-store counter intake, shop-hosted
-Design: [ADR 0013](adr/0013-counter-channel.md).
+Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-production-run-mode.md) (production mode).
 
 | M6 PR | Content | Status |
 |---|---|---|
-| 1 | Counter backend, [#69](https://github.com/VaishakhVN/snapfix/pull/69) | **Merged** as `187c301`. All three checks passed on the PR head and on `main` |
-| 2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70), branch `m6-pr2-counter-tablet` | **Open for review** (see below). Do not merge without the owner |
-| Part B | What a real shop needs: production and device account setup, a tested restore, the items in plan section 7 | Not started |
+| A1 | Counter backend, [#69](https://github.com/VaishakhVN/snapfix/pull/69) | **Merged** as `187c301` |
+| A2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70) | **Merged** as `38d5b5c`. Part A is complete |
+| B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Open for review**. Do not merge without the owner |
 
-### PR 2: what it adds
-- **Route.** `/counter` is for a counter device only. A counter device that opens a staff page goes to `/counter` before any
-  staff page calls the server. Owners and staff who open `/counter` are told it is for the tablet.
-- **Screens.**
-  1. Start.
-  2. Device and problem.
-  3. Three yes/no safety questions, with no default answer.
-  4. Either the server's fixed handoff text, or a service and then a time.
-  5. Name and phone.
-  6. "Request sent", with the outcome; a confirmed booking shows what staff booked, not what was asked for.
-  7. Finish closes the session and returns to Start.
-- **One customer at a time.**
-  - Each customer gets a fresh flow, which is discarded on Finish, on timeout or when the session ends.
-  - The session ID is kept in memory only; nothing is stored, nothing goes into the URL, and the inputs are never
-    autocompleted.
-  - A poll that answers after Finish is dropped.
-- **Requests.** One submission ID per chosen time: a retry after a failure sends the same. A taken time fetches the times again
-  for the customer to choose. A 404 shows a neutral "This session has ended" screen.
-- **Idle.**
-  - After 3 minutes without a touch or a key, the tablet closes the session and returns to Start, with a warning 30 seconds
-    before. The Start screen never times out.
-  - Polling every 15 s is not a touch.
-  - The server does not extend a session when it is read.
-- **Seed and stacks.**
-  - `DevSeeder` adds `counter@northside.test` and `counter@harbour.test`, with the owners' password, also to shops seeded
-    earlier.
-  - `docker-compose.yml` sets `Counter__Enabled` for the local stack, because `appsettings.Development.json` is not in the image.
-  - E2E disposable shops get a counter account.
+### Part B PR 1: what it adds
+- **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
+  holds:
+  - the seeder, simulator, http antiforgery, http photo links or live AI access is on;
+  - any assistant provider is set;
+  - `AllowedHosts` is `*`;
+  - persisted keys are missing;
+  - Azurite's published key is used.
 
-### PR 2 verification (local, 2026-12-04)
-- Web: lint, typecheck, 419 unit tests including 26 counter tests.
-- Backend: `dotnet format --verify-no-changes` and the build pass. The backend tests were not run locally; the only backend
-  change is the Development seeder.
-- E2E on `snapfix-e2e`: all 19 tests pass, and the counter story passed three more times. The story:
-  1. Customer 1 asks for a time.
-  2. Staff book another one.
-  3. The tablet shows the booked time, checked against the appointment.
-  4. Finish.
-  5. Customer 2 sees none of customer 1's details.
-  6. With no touch, polls do not move the server's idle expiry, the tablet closes the session and returns to Start, and the
-     closed session reads 404.
-- Neither preserved volume was used.
+  The counter keeps its own `HazardWordingReviewed` gate.
+- **`docker-compose.prod.yml`** (project `snapfix-prod`). Production environment, no published port except the API's on
+  `127.0.0.1`, secrets in `.env.production` (git-ignored), Azurite with the shop's own account, Data Protection keys on the
+  `dpkeys` volume, and the counter off.
+- **`admin` commands**: `create-shop` (shop and first owner together), `add-staff` and `add-counter-device`.
+  - Each is all or nothing.
+  - An existing account changes nothing and is never given a new password (exit 3).
+  - Passwords are hidden at a terminal, or piped in; never arguments, never printed.
+- **`docs/pre-pilot-review.md`**: the three agreed items (safety questions, "automated assistant" handoff text, "Battery
+  drains fast" handoff), plus the items already waiting. Wording and detector are unchanged.
+- **CI job "Production smoke"** (`scripts/production-smoke.mjs`) runs the production stack in the throwaway project
+  `snapfix-prod-smoke` with random secrets, and removes its volumes. It checks:
+  - every refusal;
+  - that there are no seeded accounts;
+  - the account commands, including a failed and a repeated run;
+  - a sign-in over HTTPS (a throwaway certificate) that is reused after the API's container is recreated.
+- **The integration tests' Azurite has its own account**, so that the API can run in Production in tests. `ShopProvisioner`
+  moved to `SnapFix.Api.Operations`.
 
-### Open questions for the owner
-- **The handoff text names an "automated assistant"** ("This automated assistant is passing your message to the shop's
-  staff"). At the counter no assistant runs. The text is approved wording (`Handoffs.BeforeModel`), so this PR shows it
-  unchanged. Rewording is the owner's decision, with the hazard-wording review (M6 Part B).
-- **The three safety questions** are worded from the API's descriptions. They are part of that review too.
-- The idle timeout (3 minutes) and the poll interval (15 seconds) are client constants in `web/src/features/counter/counter.ts`.
+### Part B outstanding (later PRs, each needs approval)
+- **Owner password recovery.** Today a forgotten owner password cannot be reset. The admin commands deliberately never reset
+  one.
+- **Owner-managed staff and device accounts** in the app (add, disable, reset). Today only the admin commands add them, and
+  nothing removes them.
+- HTTPS on the shop's network for staff devices and the tablet. Until then, production listens on `127.0.0.1` only.
+- Backups of the database, photos, keys and `.env.production`, and a **tested restore** (CI and drilled).
+- The photo store on the shop's computer: Azurite is an emulator. Photo links need HTTPS.
+- Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only.
+- Minimum operations: job alerts, resolving a job by hand, enforcing `tenants.is_active`, the list limits.
+- The upgrade procedure: preflight before migrations, and mixed versions.
+- The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
-1. The owner reviews PR 2. Merge only with the owner's approval and all three checks green on the final head; then verify
-   `main`.
-2. Then propose M6 Part B for approval.
+1. The owner reviews Part B PR 1. Merge only with the owner's approval and all checks green on the final head, including the
+   new Production smoke. Then verify `main`.
+   - `main` has no required status checks: GitHub offers branch protection and rulesets for a private repository only on a
+     paid plan, which the $0 rule excludes. Until that changes, "all four checks green on the final head" is checked by hand
+     before every merge: Frontend, Backend, End-to-end and Production smoke.
+2. Then propose the next Part B PR.
 
 ## Carried forward
 Mapped by subject in plan section 7:
 
 | When | What |
 |---|---|
-| M6 Part B | Production and device account setup; a tested restore. Job cleanup and alerts; resolving a job by hand. Storage on the shop computer. Enforce `tenants.is_active`. Lift the list limits. Tax presentation of estimates. Retention, export and erasure for the pilot's country. A qualified review of the hazard wording |
+| M6 Part B | The list under "Part B outstanding" above |
 | M7 (check-in) | Who may change closures (ADR 0004, obligation 10) |
 | Before the counter accepts photos | HEIC support |
 | With live AI (deferred) | The M5 live acceptance; retention of the model audit (ADR 0009) |

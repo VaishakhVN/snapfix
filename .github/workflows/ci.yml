@@ -97,3 +97,17 @@ jobs:
             web/test-results
             compose-logs.txt
           retention-days: 7
+
+  production-smoke:
+    name: Production smoke (compose, HTTPS, accounts)
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # docker-compose.prod.yml in a throwaway project (snapfix-prod-smoke) whose volumes the script removes.
+      # Random passwords and a throwaway certificate, made on the runner: no secret, no provider, no cost.
+      - run: node scripts/production-smoke.mjs
