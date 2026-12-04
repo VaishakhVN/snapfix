@@ -71,8 +71,9 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 ## Next action
 1. The owner reviews Part B PR 1. Merge only with the owner's approval and all checks green on the final head, including the
    new Production smoke. Then verify `main`.
-   - Add "Production smoke (compose, HTTPS, accounts)" to `main`'s required status checks. Only the repository's owner can
-     change that setting.
+   - `main` has no required status checks: GitHub offers branch protection and rulesets for a private repository only on a
+     paid plan, which the $0 rule excludes. Until that changes, "all four checks green on the final head" is checked by hand
+     before every merge: Frontend, Backend, End-to-end and Production smoke.
 2. Then propose the next Part B PR.
 
 ## Carried forward
