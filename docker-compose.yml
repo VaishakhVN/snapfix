@@ -78,6 +78,7 @@ services:
       Storage__AccountKey: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
       Storage__AllowHttpLinks: "true" # local stack is plain http://localhost
       Simulator__Enabled: "true" # local only
+      Counter__Enabled: "true" # local only: the hazard texts are reviewed for the simulator only (ADR 0013)
       Assistant__Provider: "Fake" # local only: a script, which needs the simulator. Each shop's switch is off at first
       RateLimiting__Login__PermitLimit: "100" # local only: repeated E2E runs share one client IP
     ports:

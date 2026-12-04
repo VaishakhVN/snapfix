@@ -28,7 +28,8 @@ The tablet is shared by one customer after another. So the main risks are:
 - Tests:
   - `EndpointGuardTests` checks that exactly the counter routes use `CounterDevice`.
   - `CounterTests` sends a device to every other `/api` route, photo links included, and expects 403 from each.
-- Creating device accounts in production is M6 Part B. Tests use `TestShop.AddCounterDeviceAsync`.
+- Creating device accounts in production is M6 Part B. Tests use `TestShop.AddCounterDeviceAsync`; the development seeder adds
+  one device per demo shop, and E2E disposable shops get one too.
 
 ### 2. Sessions: one open per device, found only by device and ID
 - `counter_sessions` has RLS. A unique index on `(tenant_id, device_user_id)` where `closed_at IS NULL` allows one open

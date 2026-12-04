@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router";
 import { LoginPage } from "../features/auth/LoginPage";
 import { RequireAuth } from "../features/auth/RequireAuth";
 import { AssistantPage } from "../features/assistant/AssistantPage";
+import { CounterRoute } from "../features/counter/CounterPage";
 import { AvailabilityPage } from "../features/availability/AvailabilityPage";
 import { BookingsPage } from "../features/bookings/BookingsPage";
 import { ClosuresPage } from "../features/closures/ClosuresPage";
@@ -17,6 +18,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/counter" element={<CounterRoute />} />
       <Route element={<RequireAuth />}>
         <Route path="/" element={<ShopHomePage />} />
         <Route path="/inbox" element={<InboxPage />} />
