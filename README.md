@@ -192,3 +192,10 @@ Nothing enforces this order yet; automated deployments must (Milestone 7).
 - [ADR 0011: The Anthropic provider adapter](docs/adr/0011-anthropic-provider-adapter.md)
 - [ADR 0012: The evaluation harness, offline](docs/adr/0012-evaluation-harness.md)
 - [ADR 0013: The counter channel](docs/adr/0013-counter-channel.md)
+- [ADR 0014: Production run mode and account setup](docs/adr/0014-production-run-mode.md)
+
+## Security and license
+
+Report a vulnerability privately, as described in [SECURITY.md](SECURITY.md). SnapFix is released under the
+[MIT License](LICENSE). Its dependencies are under permissive licenses (MIT, Apache-2.0, BSD); some build tools that are
+never shipped use MPL-2.0 or CC-BY-4.0.
