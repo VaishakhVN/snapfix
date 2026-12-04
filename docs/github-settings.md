@@ -107,8 +107,9 @@ contributors".
 ## 5. The owner's account (not the repository)
 Settings → Emails, on the owner's GitHub account:
 - **Keep my email addresses private**, and **Block command line pushes that expose my email**.
-- Commit with the GitHub no-reply address from then on, in this repository:
-  `git config user.email "105293071+VaishakhVN@users.noreply.github.com"`.
+- Commit with the GitHub no-reply address from then on. This repository's local Git configuration already uses it
+  (`git config --local user.email "105293071+VaishakhVN@users.noreply.github.com"`). Commits made before publication keep the
+  address they were made with: the history is not rewritten (the owner's decision).
 
 ## Later, not part of publication
 - Pin the workflow's actions to commit SHAs (Dependabot keeps pins current).
