@@ -34,6 +34,7 @@ Requirements: docs/plan.md.
 - Storage has no RLS. Build a blob name or link only after an RLS-protected lookup of its `message_photos` row. Links are
   read-only for one blob. Never log a link or the account key.
 - Photos are deleted only by their cleanup job. Storing a message must hold its jobs back (`TryHoldBackAsync`).
+- Job lanes (ADR 0007): whatever may wait for a model registers in `JobLane.Assistant`; deliveries stay in the delivery lane.
 - Every route that accepts photos calls `LimitPhotoRequests()`. `SendSimulatorMessage` must not bind anything from its body.
 - It alone uses `RequireTenantWithOwnTransaction()`; `EndpointGuardTests` names it.
 - Every lock takes the contact before the conversation. A channel is called with no transaction open, only after checking
@@ -59,7 +60,8 @@ Requirements: docs/plan.md.
   and every consequential action.
 - A model's reply is a template and references. `ReplyComposer` resolves, checks and renders it; never send a model's own text.
   `Handoffs.BeforeModel` runs before any model, and its copy is approved wording: do not edit it without the owner.
-- Turns: classify hazards before anything can discard one. Judge and write only in the job's completion. Compare the turn's
+- Turns: classify hazards before anything can discard one. Judge and write only in the job's completion, except a hazard,
+  which `TurnTrigger` ends at ingestion through `TurnEndings` (ADR 0007). Compare the turn's
   binding (period, consent, switch version), never just the current mode. Store only offers that the reply presents.
 - `intake_revisions` is append-only. Read values through `EffectiveIntake`, so that staff corrections win.
 - `users` has no RLS: name a person only through `IStaffDirectory`, which checks the shop.

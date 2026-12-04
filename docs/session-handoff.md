@@ -1,29 +1,34 @@
-# SnapFix: session handoff (Milestone 4 closeout)
+# SnapFix: session handoff (Milestone 5 in progress)
 
 Written 2026-12-03. **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git history.
 Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11.
 
 ## State
 
-**Milestone 4 is complete once PR 5 is merged**, and then nothing is in progress. Milestone 5 starts only when the owner asks.
-Evidence: [acceptance audit](milestone-4-audit.md). Design: [ADR 0006](adr/0006-assistant-proposals-and-appointments.md) is the
-source of truth. **The owner's manual M3 demo is deferred**, and no M4 demo by the owner has taken place.
+**Milestone 4 is closed** on `main` at `84d880b` (PR 5, #62). Evidence: [acceptance audit](milestone-4-audit.md). Design:
+[ADR 0006](adr/0006-assistant-proposals-and-appointments.md). **The owner's manual M3 demo is deferred**, and no M4 demo by
+the owner has taken place.
 
-| PR | Content | Status |
+**Milestone 5** has started with PR 1 only: job lanes and hazards at ingestion
+([ADR 0007](adr/0007-job-lanes-and-hazards-at-ingestion.md)). It is in review; see the pull requests. Nothing after it is
+approved. **Provider credentials, external data sharing, live calls and the proposed budget are separate decisions** by the
+owner, and none has been made.
+
+| M4 PR | Content | Status |
 |---|---|---|
 | 1 | ADR 0006; archiving; proposals, appointments, booking lock | Merged (#58) |
 | 2 | Booking API, confirmations, handling state | Merged (#59) |
 | 3 | Library, reply policy, hazards, intake log | Merged (#60) |
 | 4 | Turn runner, shop switch | Merged (#61, `5ca49e3`) |
-| 5 | Staff screens, demonstration script, E2E, audit | See the pull requests |
+| 5 | Staff screens, demonstration script, E2E, audit | Merged (#62, `84d880b`) |
 
 Migrations of M4: archived services through `ConversationHazard`. All ran on test and fresh databases only.
 
-## Before Milestone 5
+## Before a real provider
 
 | Item | Why |
 |---|---|
-| **Runner isolation** | One runner performs turns and deliveries. Must be solved before a real provider is enabled |
+| ~~Runner isolation~~ | Done in M5 PR 1 (ADR 0007), once merged: turns have their own lane |
 | **Qualified review of the hazard copy and terms** | Approved for the simulator only |
 | Model ids | Configuration, verified against the provider. Never hard-coded |
 | Intake per case | A conversation has no separate repairs yet |
@@ -62,7 +67,7 @@ The audit's "Known limits" lists what nobody has verified.
 
 ## To resume
 
-> SnapFix Milestone 4 is complete once its PR 5 is merged; check that first. Read `CLAUDE.md`, `docs/session-handoff.md` and
-> `docs/adr/0006-assistant-proposals-and-appointments.md`, then compare them with the live Git, CI, PR and Docker state and report
-> any differences. Do not start Milestone 5, or start or merge a PR, until I approve it. Preserve the Docker volumes
-> `snapfix_pgdata` and `snapfix-demo_pgdata`.
+> SnapFix Milestone 5 PR 1 (job lanes and hazards at ingestion, ADR 0007) was opened for review; check whether it is merged.
+> Read `CLAUDE.md`, `docs/session-handoff.md` and ADRs 0006 and 0007, then compare them with the live Git, CI, PR and Docker
+> state and report any differences. Do not start another PR, merge one, or make a provider, credential, data-sharing, live-call
+> or budget decision until I approve it. Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

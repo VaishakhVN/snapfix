@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using System.Text.RegularExpressions;
 using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
@@ -8,26 +8,63 @@ using SnapFix.Api.Modules.Conversations.Contracts;
 namespace SnapFix.Api.Modules.Assistant;
 
 /// <summary>
-/// Adds a turn and its job with each customer message while the shop's switch is on. Also while staff handle the
-/// conversation, because a hazard must still reach their attention. Registered only if there is a model.
+/// Adds a turn with each customer message while the shop's switch is on. Also while staff handle the conversation,
+/// because a hazard must still reach their attention. Registered only if there is a model.
+/// <para>
+/// A hazard is dealt with here, in the transaction that stores the message (ADR 0007): staff are flagged at once, even
+/// while an older turn waits for a model or a retry, and the approved warning, if it may be sent, joins the ordered
+/// outbox. Such a message gets no turn job. Anything else gets one.
+/// </para>
 /// </summary>
 internal sealed class TurnTrigger(
-    AppDbContext db, ITenantContext tenant, ITurnConversations conversations, JobEnqueuer jobs, TimeProvider time) : IInboundMessageListener
+    AppDbContext db,
+    ITenantContext tenant,
+    ITurnConversations conversations,
+    TurnEndings endings,
+    JobEnqueuer jobs,
+    TimeProvider time,
+    ILogger<TurnTrigger> logger) : IInboundMessageListener
 {
-    public async Task OnStoredAsync(Guid conversationId, Guid messageId, CancellationToken cancellationToken)
+    public async Task OnStoredAsync(Guid conversationId, Guid messageId, string text, CancellationToken cancellationToken)
     {
-        if (await db.Set<AssistantSettings>().AsNoTracking().SingleOrDefaultAsync(cancellationToken) is not { Enabled: true } settings)
+        if (await endings.ReadSettingsAsync(cancellationToken) is not { Enabled: true } settings)
         {
             return;
         }
 
         var state = await conversations.ReadStateAsync(conversationId, cancellationToken);
-        db.Add(new AssistantTurn(
+        var turn = new AssistantTurn(
             tenant.TenantId, conversationId, messageId, state.HandlingPeriod, state.ConsentSequence, settings.Version,
-            time.GetUtcNow()));
+            time.GetUtcNow());
+        db.Add(turn);
         await db.SaveChangesAsync(cancellationToken);
 
-        // Not the conversation, whose key orders deliveries: a stuck delivery must not hold back a hazard.
+        if (Classify(messageId, text) is { } hazard)
+        {
+            // The caller holds the contact and the conversation, in that order.
+            await endings.EndWithHazardAsync(turn, hazard, cancellationToken);
+            return;
+        }
+
+        // Not the conversation, whose key orders deliveries: a stuck delivery must not hold back a turn.
         await jobs.EnqueueAsync(TurnRunner.Kind, messageId, orderingKey: state.ContactId, TimeSpan.Zero, cancellationToken);
+    }
+
+    /// <summary>
+    /// The hazard in the text, or null. A detector that runs out of time must not lose the message: the turn's job
+    /// checks again, before any model.
+    /// </summary>
+    private Handoff? Classify(Guid messageId, string text)
+    {
+        try
+        {
+            return Handoffs.BeforeModel(text);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Never the text: it is the customer's.
+            logger.LogWarning("Message {MessageId} could not be checked for hazards at ingestion; its turn will check it", messageId);
+            return null;
+        }
     }
 }

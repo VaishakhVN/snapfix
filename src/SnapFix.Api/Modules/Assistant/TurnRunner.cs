@@ -25,6 +25,7 @@ internal sealed class TurnRunner(
     ISlotDrafts slots,
     IntakeLog intake,
     ReplyComposer composer,
+    TurnEndings endings,
     TimeProvider time) : IJobHandler
 {
     public const string Kind = "assistant.turn";
@@ -43,7 +44,8 @@ internal sealed class TurnRunner(
             conversationId = turn.ConversationId;
             messages = await conversations.ReadMessagesAsync(messageId, MaxMessages, cancellationToken);
 
-            // Before anything can discard the turn, and before any model.
+            // Before anything can discard the turn, and before any model. Ingestion has normally recorded a hazard
+            // already (ADR 0007); this remains for a message it could not classify in time, and is harmless otherwise.
             if (Handoffs.BeforeModel(messages[^1].Text) is { } hazard)
             {
                 return ct => EndWithHazardAsync(messageId, hazard, ct);
@@ -197,57 +199,17 @@ internal sealed class TurnRunner(
         await HandOffAsync(turn, Handoffs.General(reason), cancellationToken);
     }
 
-    /// <summary>
-    /// A newer message does not stop a hazard. Anything else that would stop a reply stops the text, but staff still see it,
-    /// once, unless the shop's switch is off. Who handles the conversation changes only in the period of the message: staff
-    /// who handle it, or handed it back since, keep their decision.
-    /// </summary>
-    private async Task EndWithHazardAsync(Guid messageId, Handoff hazard, CancellationToken cancellationToken)
-    {
-        var turn = await LockAsync(messageId, cancellationToken);
-        if (turn.EndedAt is not null)
-        {
-            return; // recorded before, and perhaps acknowledged since
-        }
+    private async Task EndWithHazardAsync(Guid messageId, Handoff hazard, CancellationToken cancellationToken) =>
+        await endings.EndWithHazardAsync(await LockAsync(messageId, cancellationToken), hazard, cancellationToken);
 
-        if (await ReadSettingsAsync(cancellationToken) is not { Enabled: true } settings)
-        {
-            await EndAsync(turn, TurnOutcome.Discarded, null, cancellationToken);
-            return;
-        }
-
-        if (await IsInItsStateAsync(turn, settings, cancellationToken))
-        {
-            await conversations.ReportHazardAsync(turn.ConversationId, cancellationToken);
-            await HandOffAsync(turn, hazard, cancellationToken);
-            return;
-        }
-
-        var state = await conversations.ReadStateAsync(turn.ConversationId, cancellationToken);
-        await conversations.ReportHazardAsync(turn.ConversationId, cancellationToken);
-        if (!state.IsHandledByStaff && state.HandlingPeriod == turn.HandlingPeriod)
-        {
-            await conversations.HandToStaffAsync(turn.ConversationId, cancellationToken);
-        }
-
-        await EndAsync(turn, TurnOutcome.HandedOff, hazard.Reason, cancellationToken);
-    }
-
-    private async Task HandOffAsync(AssistantTurn turn, Handoff handoff, CancellationToken cancellationToken)
-    {
-        await conversations.QueueReplyAsync(turn.ConversationId, handoff.Text, cancellationToken);
-        await conversations.HandToStaffAsync(turn.ConversationId, cancellationToken);
-        await EndAsync(turn, TurnOutcome.HandedOff, handoff.Reason, cancellationToken);
-    }
+    private Task HandOffAsync(AssistantTurn turn, Handoff handoff, CancellationToken cancellationToken) =>
+        endings.HandOffAsync(turn, handoff, cancellationToken);
 
     private async Task DiscardAsync(Guid messageId, CancellationToken cancellationToken) =>
         await EndAsync(await ReadAsync(messageId, cancellationToken), TurnOutcome.Discarded, null, cancellationToken);
 
-    private async Task EndAsync(AssistantTurn turn, TurnOutcome outcome, HandoffReason? reason, CancellationToken cancellationToken)
-    {
-        turn.End(outcome, reason, time.GetUtcNow());
-        await db.SaveChangesAsync(cancellationToken);
-    }
+    private Task EndAsync(AssistantTurn turn, TurnOutcome outcome, HandoffReason? reason, CancellationToken cancellationToken) =>
+        endings.EndAsync(turn, outcome, reason, cancellationToken);
 
     private async Task RecordIntakeAsync(Guid conversationId, TurnDraft draft, CancellationToken cancellationToken)
     {
@@ -265,17 +227,11 @@ internal sealed class TurnRunner(
         && !await db.Set<AssistantTurn>().AnyAsync(
             t => t.ConversationId == turn.ConversationId && t.Sequence > turn.Sequence, cancellationToken);
 
-    /// <summary>The same handling period, consent and switch as when the message was stored, not just equal ones again.</summary>
-    private async Task<bool> IsInItsStateAsync(AssistantTurn turn, AssistantSettings settings, CancellationToken cancellationToken)
-    {
-        var state = await conversations.ReadStateAsync(turn.ConversationId, cancellationToken);
-        return settings.Version == turn.SettingsVersion
-            && !state.IsHandledByStaff && state.HandlingPeriod == turn.HandlingPeriod
-            && !state.IsOptedOut && state.ConsentSequence == turn.ConsentSequence;
-    }
+    private Task<bool> IsInItsStateAsync(AssistantTurn turn, AssistantSettings settings, CancellationToken cancellationToken) =>
+        endings.IsInItsStateAsync(turn, settings, cancellationToken);
 
     private Task<AssistantSettings?> ReadSettingsAsync(CancellationToken cancellationToken) =>
-        db.Set<AssistantSettings>().AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        endings.ReadSettingsAsync(cancellationToken);
 
     /// <summary>Reads the turn with its conversation locked, so that messages, STOP and staff come before or after.</summary>
     private async Task<AssistantTurn> LockAsync(Guid messageId, CancellationToken cancellationToken)

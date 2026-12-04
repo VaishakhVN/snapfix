@@ -285,6 +285,34 @@ public sealed class JobRunnerTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Each_lane_claims_only_its_own_kinds_with_its_own_timing()
+    {
+        await using var jobs = await JobHarness.CreateAsync(
+            fixture,
+            o => o.Assistant = new LaneOptions { HandlerTimeout = TimeSpan.FromMilliseconds(200), Lease = TimeSpan.FromSeconds(7), Slots = 1 },
+            (services, kind) => services
+                .AddJobHandler<ProbeHandler>(kind, JobLane.Assistant)
+                .AddJobHandler<ProbeHandler>($"{kind}-delivery"));
+        var id = await jobs.EnqueueAsync();
+        var leaseSeconds = 0.0;
+        jobs.Probe.OnHandle = async (_, db, ct) =>
+        {
+            leaseSeconds = await db.Database.SqlQuery<double>(
+                $"SELECT extract(epoch FROM lease_expires_at - clock_timestamp())::float8 AS \"Value\" FROM jobs WHERE id = {id}")
+                .SingleAsync(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+
+        Assert.False(await jobs.Runner.RunNextAsync(JobLane.Delivery, Ct));
+        Assert.Equal(("Pending", 0), ((await jobs.ReadAsync(id)).Status, (await jobs.ReadAsync(id)).Attempts));
+
+        Assert.True(await jobs.Runner.RunNextAsync(JobLane.Assistant, Ct));
+        Assert.InRange(leaseSeconds, 5, 7); // the lane's lease, not the delivery lane's 60 s
+        var row = await jobs.ReadAsync(id);
+        Assert.Equal(("Pending", 1), (row.Status, row.Attempts)); // stopped after the lane's 200 ms, not 30 s
+    }
+
+    [Fact]
     public async Task A_handler_that_respects_its_timeout_is_not_reported()
     {
         await using var jobs = await JobHarness.CreateAsync(fixture);

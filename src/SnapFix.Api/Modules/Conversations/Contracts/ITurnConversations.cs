@@ -3,8 +3,11 @@ namespace SnapFix.Api.Modules.Conversations.Contracts;
 /// <summary>Told about every ordinary customer message, in the transaction that stores it.</summary>
 public interface IInboundMessageListener
 {
-    /// <summary>The contact and the conversation are locked. Not called for STOP, START or a duplicate.</summary>
-    Task OnStoredAsync(Guid conversationId, Guid messageId, CancellationToken cancellationToken);
+    /// <summary>
+    /// The contact and the conversation are locked. Not called for STOP, START or a duplicate. Whatever it writes commits
+    /// or rolls back with the message.
+    /// </summary>
+    Task OnStoredAsync(Guid conversationId, Guid messageId, string text, CancellationToken cancellationToken);
 }
 
 /// <param name="ContactId">The customer's contact.</param>

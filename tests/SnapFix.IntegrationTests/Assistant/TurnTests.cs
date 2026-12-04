@@ -13,6 +13,7 @@ using SnapFix.Api.Modules.Assistant.Domain;
 using SnapFix.Api.Modules.Assistant.Model;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Contracts;
+using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Domain;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Scheduling;
@@ -244,10 +245,10 @@ public sealed class TurnTests(IntegrationFixture fixture)
     [InlineData("staff", "Staff/StaffReply/true")]
     [InlineData("staff,resume", "Assistant//true")] // staff's decision stays, and the hazard is visible
     [InlineData("off", "Assistant//false")]
-    public async Task A_hazard_that_may_not_be_answered_still_calls_staff_unless_the_shop_is_off(string before, string expected)
+    public async Task A_hazard_that_was_not_checked_at_ingestion_still_calls_staff_unless_the_shop_is_off(string before, string expected)
     {
         await using var turns = await StartAsync();
-        await turns.ReceiveAsync("it's smoking");
+        await turns.ReceiveUncheckedAsync("it's smoking");
         foreach (var step in before.Split(','))
         {
             await turns.DoAsync(step);
@@ -264,7 +265,7 @@ public sealed class TurnTests(IntegrationFixture fixture)
     public async Task A_stale_hazard_is_recorded_once_and_stays_acknowledged_when_its_job_runs_again()
     {
         await using var turns = await StartAsync();
-        await turns.ReceiveAsync("it's smoking");
+        await turns.ReceiveUncheckedAsync("it's smoking");
         await turns.DoAsync("staff");
         await turns.DoAsync("resume");
         await turns.RunAllAsync();
@@ -294,6 +295,168 @@ public sealed class TurnTests(IntegrationFixture fixture)
         Assert.Single(await turns.RepliesAsync());
         Assert.Equal("Staff/StaffReply/true", await turns.HandlingAsync());
         Assert.Equal(1, turns.Model.Calls);
+    }
+
+    // --- At ingestion (ADR 0007) ---
+
+    [Theory]
+    [InlineData("", "Staff/Handoff/true", true)]
+    [InlineData("STOP", "Staff/Handoff/true", false)] // staff are called, the customer is not written to
+    [InlineData("STOP,START", "Staff/Handoff/true", true)]
+    [InlineData("staff", "Staff/StaffReply/true", false)] // staff keep the conversation and see the hazard
+    [InlineData("staff,resume", "Staff/Handoff/true", true)]
+    [InlineData("off", "Assistant//false", false)]
+    public async Task A_hazard_is_dealt_with_in_the_transaction_that_stores_it(string before, string expected, bool warned)
+    {
+        await using var turns = await StartAsync();
+        await turns.ReceiveAsync("Hello"); // its turn waits, and is never run here
+        foreach (var step in before.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            await turns.DoAsync(step);
+        }
+
+        await turns.ReceiveAsync("it's smoking");
+        const string Hazard = "(SELECT id FROM messages WHERE text = 'it''s smoking')";
+
+        // No job has run: everything below was committed with the message.
+        Assert.Equal(expected, await turns.HandlingAsync());
+        Assert.Equal(warned ? [Handoffs.UrgentText] : [], await turns.RepliesAsync());
+        Assert.Equal(warned ? DeliverReply.Kind : "", await turns.WarningJobsAsync());
+        Assert.Equal("0", await turns.ReadAsync($"SELECT count(*)::text FROM jobs WHERE subject_id = {Hazard}")); // no turn job
+        Assert.Equal(
+            before == "off" ? "" : "HandedOff/UrgentHazard",
+            await turns.ReadAsync($"SELECT coalesce(string_agg(outcome || '/' || handoff_reason, ','), '') FROM assistant_turns WHERE message_id = {Hazard}"));
+
+        Assert.Equal(0, turns.Model.Calls);
+    }
+
+    [Fact]
+    public async Task A_hazard_is_flagged_at_once_while_an_older_turn_waits_to_retry()
+    {
+        await using var turns = await StartAsync();
+        turns.Model.Script = (_, _) => throw new InvalidOperationException("no model");
+        await turns.ReceiveAsync("Hello");
+        Assert.True(await turns.RunOneAsync());
+        Assert.Equal(
+            "Pending/1", await turns.ReadAsync($"SELECT status || '/' || attempts FROM jobs WHERE kind = '{turns.Kind}'"));
+
+        await turns.ReceiveAsync("it's smoking");
+
+        // Before the older turn's retry is due, and without running any job.
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+        Assert.True((await HazardAsync(turns)).NeedsAttention);
+        Assert.Equal([Handoffs.UrgentText], await turns.RepliesAsync());
+        Assert.Equal(DeliverReply.Kind, await turns.WarningJobsAsync());
+        Assert.Equal("HandedOff/UrgentHazard", await turns.OutcomesAsync(2));
+
+        // The older turn no longer applies when its retry comes.
+        await turns.Shop.SqlAsync($"UPDATE jobs SET available_at = clock_timestamp() WHERE kind = '{turns.Kind}'");
+        await turns.RunAllAsync();
+        Assert.Equal(1, turns.Model.Calls);
+        Assert.Equal("Discarded", await turns.OutcomesAsync(1));
+        Assert.Equal([Handoffs.UrgentText], await turns.RepliesAsync());
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+    }
+
+    [Fact]
+    public async Task A_duplicate_hazard_creates_no_second_alert_or_warning()
+    {
+        await using var turns = await StartAsync();
+        var providerId = $"{Guid.NewGuid()}";
+        Assert.Equal(IngestOutcome.Stored, await turns.IngestAsync("it's smoking", providerId));
+        var reported = (await HazardAsync(turns)).ReportedAt;
+        Assert.NotNull(reported);
+
+        Assert.Equal(IngestOutcome.Duplicate, await turns.IngestAsync("it's smoking", providerId));
+
+        Assert.Equal((reported, true), await HazardAsync(turns));
+        await AssertOnceAsync(turns);
+    }
+
+    [Fact]
+    public async Task A_hazard_delivered_twice_at_the_same_time_is_dealt_with_once()
+    {
+        await using var turns = await StartAsync();
+        var providerId = $"{Guid.NewGuid()}";
+
+        var outcomes = await Task.WhenAll(
+            turns.IngestAsync("it's smoking", providerId), turns.IngestAsync("it's smoking", providerId));
+
+        Assert.Equal([IngestOutcome.Stored, IngestOutcome.Duplicate], outcomes.Order());
+        Assert.True((await HazardAsync(turns)).NeedsAttention);
+        await AssertOnceAsync(turns);
+    }
+
+    [Fact]
+    public async Task A_model_that_never_answers_does_not_hold_back_a_delivery()
+    {
+        var deliverKind = $"deliver-{Guid.NewGuid():N}";
+        await using var turns = await StartAsync(deliverKind: deliverKind);
+        var called = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        turns.Model.Script = async (_, _) =>
+        {
+            called.TrySetResult();
+            await release.Task; // ignores its cancellation, as a stuck call might
+            return Say("ask-device");
+        };
+        await turns.ReceiveAsync("Hello");
+
+        // The host's own loops, as in production, but taking only this test's kinds.
+        var runner = await turns.Shop.InScopeAsync(s => Task.FromResult(ActivatorUtilities.CreateInstance<JobRunnerService>(s)));
+        await runner.StartAsync(Ct);
+        try
+        {
+            await called.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            var reply = await turns.QueueStaffReplyAsync("staff here", deliverKind);
+
+            var status = "";
+            for (var waited = 0; waited < 100 && status != "Sent"; waited++)
+            {
+                await Task.Delay(100, Ct);
+                status = await turns.ReadAsync($"SELECT status FROM messages WHERE id = '{reply}'");
+            }
+
+            Assert.Equal("Sent", status);
+            Assert.False(release.Task.IsCompleted);
+            Assert.Equal(
+                "Running", await turns.ReadAsync($"SELECT status FROM jobs WHERE kind = '{turns.Kind}'"));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await runner.StopAsync(CancellationToken.None);
+            runner.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Each_kind_of_job_runs_in_its_lane()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture, configure: builder =>
+        {
+            builder.UseSetting(AssistantModule.ProviderKey, AssistantModule.FakeProvider);
+
+            // Registrations only: this host must not take other tests' turns.
+            builder.ConfigureTestServices(services => services.Remove(services.Single(
+                d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobRunnerService))));
+        });
+        var registry = await shop.InScopeAsync(s => Task.FromResult(s.GetRequiredService<JobHandlerRegistry>()));
+
+        Assert.Equal([TurnRunner.Kind], registry.KindsIn(JobLane.Assistant));
+        Assert.Contains(DeliverReply.Kind, registry.KindsIn(JobLane.Delivery));
+        Assert.Equal(registry.Kinds.Count, registry.KindsIn(JobLane.Delivery).Count + 1);
+    }
+
+    private static async Task AssertOnceAsync(Turns turns)
+    {
+        Assert.Equal("1/HandedOff/UrgentHazard", await turns.ReadAsync("SELECT count(*)::text FROM assistant_turns")
+            + "/" + await turns.OutcomesAsync(1));
+        Assert.Equal("1", await turns.ReadAsync("SELECT count(*)::text FROM messages WHERE direction = 'Inbound'"));
+        Assert.Equal([Handoffs.UrgentText], await turns.RepliesAsync());
+        Assert.Equal(DeliverReply.Kind, await turns.WarningJobsAsync());
+        Assert.Equal("0", await turns.ReadAsync($"SELECT count(*)::text FROM jobs WHERE kind IN ('{turns.Kind}', '{TurnRunner.Kind}')"));
+        Assert.Equal(0, turns.Model.Calls);
     }
 
     // --- Races ---
@@ -609,9 +772,7 @@ public sealed class TurnTests(IntegrationFixture fixture)
     {
         await using var turns = await StartAsync();
         await turns.ReceiveAsync("it's smoking");
-        Assert.Equal((null, false), await HazardAsync(turns));
-        await turns.RunAllAsync();
-        var (reported, needsAttention) = await HazardAsync(turns);
+        var (reported, needsAttention) = await HazardAsync(turns); // at once, with no job run
         Assert.NotNull(reported);
         Assert.True(needsAttention);
 
@@ -667,7 +828,9 @@ public sealed class TurnTests(IntegrationFixture fixture)
         return [.. json.RootElement.EnumerateArray().Select(o => o.GetProperty("offerId").GetString()!)];
     }
 
-    private async Task<Turns> StartAsync(bool on = true)
+    /// <param name="on">Whether the shop's switch is turned on.</param>
+    /// <param name="deliverKind">If given, this test's own runner also delivers jobs of this kind, in the delivery lane.</param>
+    private async Task<Turns> StartAsync(bool on = true, string? deliverKind = null)
     {
         var kind = $"turn-{Guid.NewGuid():N}";
         var model = new ScriptedModel();
@@ -685,7 +848,11 @@ public sealed class TurnTests(IntegrationFixture fixture)
                 // Only this test runs its turns, and nothing else.
                 services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobRunnerService)));
                 services.RemoveAll<JobHandlerRegistration>();
-                services.AddSingleton(new JobHandlerRegistration(kind, typeof(TurnRunner)));
+                services.AddSingleton(new JobHandlerRegistration(kind, typeof(TurnRunner), JobLane.Assistant));
+                if (deliverKind is not null)
+                {
+                    services.AddJobHandler<DeliverReply>(deliverKind);
+                }
             });
         });
         var turns = new Turns(fixture, shop, model, kind);
@@ -727,12 +894,52 @@ public sealed class TurnTests(IntegrationFixture fixture)
 
         public async Task ReceiveAsync(string text)
         {
-            var result = await shop.InScopeAsync(s => s.GetRequiredService<IngestInboundMessage>().HandleAsync(
-                new InboundMessage(ChannelType.Simulated, $"{Guid.NewGuid()}", Customer, $"sim-{shop.TenantId}", text, DateTimeOffset.UtcNow, []),
-                Ct));
-            Assert.Equal(IngestOutcome.Stored, result.Outcome);
-            await shop.SqlAsync($"UPDATE jobs SET kind = '{kind}' WHERE tenant_id = '{shop.TenantId}' AND kind = '{TurnRunner.Kind}'");
+            Assert.Equal(IngestOutcome.Stored, await IngestAsync(text, $"{Guid.NewGuid()}"));
+            await TakeTurnJobsAsync();
         }
+
+        /// <summary>Without asserting the outcome, and without taking the turn jobs.</summary>
+        public async Task<IngestOutcome> IngestAsync(string text, string providerId) =>
+            (await shop.InScopeAsync(s => s.GetRequiredService<IngestInboundMessage>().HandleAsync(
+                new InboundMessage(ChannelType.Simulated, providerId, Customer, $"sim-{shop.TenantId}", text, DateTimeOffset.UtcNow, []),
+                Ct))).Outcome;
+
+        /// <summary>So that only this test's runner takes them.</summary>
+        public Task TakeTurnJobsAsync() =>
+            shop.SqlAsync($"UPDATE jobs SET kind = '{kind}' WHERE tenant_id = '{shop.TenantId}' AND kind = '{TurnRunner.Kind}'");
+
+        /// <summary>
+        /// As if the hazard check at ingestion had run out of time: the message gets an ordinary turn, whose job is
+        /// left to find the hazard.
+        /// </summary>
+        public async Task ReceiveUncheckedAsync(string text)
+        {
+            await ReceiveAsync("(not checked yet)");
+            await shop.SqlAsync($"""
+                UPDATE messages SET text = '{text.Replace("'", "''", StringComparison.Ordinal)}'
+                WHERE id = (SELECT id FROM messages WHERE direction = 'Inbound' ORDER BY sequence DESC LIMIT 1)
+                """);
+        }
+
+        /// <summary>As saving a reply does, but with a job of the given kind.</summary>
+        public async Task<Guid> QueueStaffReplyAsync(string text, string deliverKind)
+        {
+            var id = Guid.NewGuid();
+            var conversation = Guid.Parse(await ReadAsync($"SELECT {TheConversation}::text"));
+            await shop.SqlAsync($"""
+                INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, origin, client_message_id, sender_user_id, status, text, received_at)
+                VALUES ('{id}', '{shop.TenantId}', '{conversation}', 'Simulated', 'Outbound', 'Staff', gen_random_uuid(), gen_random_uuid(), 'Queued', '{text}', now())
+                """);
+            await shop.RunAsync(s => s.GetRequiredService<JobEnqueuer>().EnqueueAsync(deliverKind, id, conversation, TimeSpan.Zero, Ct));
+            return id;
+        }
+
+        /// <summary>The assistant's messages that have a delivery job, of any status, by kind.</summary>
+        public Task<string> WarningJobsAsync() => ReadAsync(
+            """
+            SELECT coalesce(string_agg(j.kind, ','), '') FROM jobs j JOIN messages m ON m.id = j.subject_id
+            WHERE m.origin = 'Assistant'
+            """);
 
         public Task<bool> RunOneAsync() => shop.InScopeAsync(s => s.GetRequiredService<JobRunner>().RunNextAsync(Ct));
 
