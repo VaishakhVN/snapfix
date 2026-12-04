@@ -30,6 +30,9 @@ public sealed record ServiceEstimate
 
     public string? Currency { get; private init; }
 
+    /// <summary>An amount at its currency's precision, with a period.</summary>
+    public static string Format(decimal amount, string currency) => Domain.ServiceRules.Format(amount, currency);
+
     public static ServiceEstimate Priced(decimal min, decimal max, string currency) =>
         new(EstimateKind.Priced, min, max, currency);
 }

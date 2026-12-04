@@ -194,6 +194,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the proposals that staff have not decided, oldest first. */
+        get: operations["GetProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/proposals/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Books what staff selected, and queues its confirmation. Confirming the same again returns the original. */
+        post: operations["ConfirmProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/proposals/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turns a proposal down. No message is sent. Repeating it changes nothing. */
+        post: operations["RejectProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/appointments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns the confirmed appointments that have not ended, earliest first, with what changed since. */
+        get: operations["GetAppointments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/appointments/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancels an appointment and frees its bench. No message is sent. Repeating it changes nothing. */
+        post: operations["CancelAppointment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -239,6 +324,23 @@ export interface paths {
         put?: never;
         /** Queues a reply. Sending the same one again returns the original. */
         post: operations["CreateReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lets the assistant handle the conversation again. Repeating it changes nothing. */
+        post: operations["ResumeAssistant"];
         delete?: never;
         options?: never;
         head?: never;
@@ -341,6 +443,39 @@ export interface components {
             token: string;
             headerName: string;
         };
+        AppointmentList: {
+            /** @description Confirmed appointments that have not ended, earliest first. */
+            items: components["schemas"]["AppointmentResponse"][];
+            /** @description There are more than these 200. */
+            hasMore: boolean;
+        };
+        AppointmentResponse: {
+            /**
+             * Format: uuid
+             * @description The appointment.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The customer's conversation.
+             */
+            conversationId: string;
+            /** @description The customer's address, E.164. */
+            contactAddress: string;
+            /**
+             * Format: uuid
+             * @description What was booked.
+             */
+            serviceId: string;
+            /** @description As booked. */
+            time: components["schemas"]["BookingInterval"];
+            /** @description As staff accepted them. */
+            terms: components["schemas"]["BookingTerms"];
+            /** @description None, Queued, MayBeDelivered, Sent or NotSent. */
+            confirmation: string;
+            /** @description What changed since: OutsideHours, Closed, OverCapacity, TimeZoneChanged, OffsetChanged, ServiceArchived, ServiceChanged. The appointment stays until staff cancel it. */
+            warnings: string[];
+        };
         /** @description Possible starts for one service. They reflect opening hours, closures, the service's duration and confirmed appointments. Each slot is an alternative, not part of a set to book together. */
         AvailabilityResponse: {
             /** Format: uuid */
@@ -386,6 +521,43 @@ export interface components {
             /** @description The end's local time happens twice, so show its offset. Independent of the start. */
             endIsAmbiguous: boolean;
         };
+        BookingInterval: {
+            /**
+             * Format: date-time
+             * @description With the offset the shop's clock had when it was recorded.
+             */
+            startsAt: string;
+            /**
+             * Format: date-time
+             * @description With the offset the shop's clock had when it was recorded.
+             */
+            endsAt: string;
+            /** @description The shop's zone when it was recorded. */
+            timeZone: string;
+        };
+        BookingTerms: {
+            /** @description The service's name. */
+            name: string;
+            /**
+             * Format: int32
+             * @description Minutes one bench is occupied.
+             */
+            durationMinutes: number;
+            /** @description Unpriced (price on request, no amounts) or Priced. Free is Priced, "0" to "0". */
+            estimateKind: string;
+            /** @description Decimal string, or null if unpriced. */
+            estimateMin: null | string;
+            /** @description Decimal string, or null if unpriced. */
+            estimateMax: null | string;
+            /** @description ISO 4217, or null if unpriced. */
+            estimateCurrency: null | string;
+        };
+        CancelAppointmentResponse: {
+            /** @description What became of the confirmation: None, MayBeDelivered, Sent or NotSent. */
+            confirmation: string;
+            /** @description Staff need to contact the customer directly, because no message tells them about the cancellation. */
+            customerMayHaveConfirmation: boolean;
+        };
         /** @description Time the shop is closed, exactly as entered. Closures may overlap and are independent records. */
         ClosureResponse: {
             /** Format: uuid */
@@ -415,6 +587,38 @@ export interface components {
             /** @description Internal note. Never shown to customers. */
             reason: null | string;
         };
+        /** @description What staff selected and saw. The server judges all of it again. */
+        ConfirmProposalRequest: {
+            /** Format: uuid */
+            serviceId: string;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            /** @description The service's current terms, as shown to staff. */
+            terms: components["schemas"]["BookingTerms"];
+            /** @description Staff accepted that this differs from what the customer saw. */
+            acceptsChanges: boolean;
+            /** @description Staff accepted that the customer gets no confirmation message. None is sent then. */
+            acknowledgesNoMessage: boolean;
+        };
+        ConfirmProposalResponse: {
+            /**
+             * Format: uuid
+             * @description The appointment. Confirming again returns the same.
+             */
+            appointmentId: string;
+            /** @description Whether a confirmation was queued with it. Stays as it was when it was booked. */
+            messageQueued: boolean;
+        };
+        ConversationHandling: {
+            /** @description Assistant or Staff. The assistant answers nothing while the shop's switch is off. */
+            handledBy: string;
+            /** @description Why staff do: StaffReply, Handoff or ProposalRejected. Null for the assistant. */
+            reason: null | string;
+            /** @description The customer is waiting for staff. */
+            needsAttention: boolean;
+        };
         ConversationPage: {
             /** @description Newest activity first. A conversation can move while pages are read, so it may repeat. */
             items: components["schemas"]["ConversationSummary"][];
@@ -437,6 +641,8 @@ export interface components {
              */
             lastActivityAt: string;
             latestMessage: null | components["schemas"]["MessagePreview"];
+            /** @description Who answers the customer. */
+            handling: components["schemas"]["ConversationHandling"];
         };
         /** @description A new closure. Dates and minutes must be present: both minutes null means all day, so leaving them out by mistake must not close the shop for longer than intended. The reason may be left out. */
         CreateClosureRequest: {
@@ -502,6 +708,8 @@ export interface components {
             contactAddress: string;
             /** @description Whether the shop may not reply. */
             isOptedOut: boolean;
+            /** @description Who answers the customer. */
+            handling: components["schemas"]["ConversationHandling"];
             /** @description Newest first. */
             items: components["schemas"]["MessageResponse"][];
             /** @description For the next, older page. Null on the last one. */
@@ -517,7 +725,7 @@ export interface components {
              * @description How many photos it has.
              */
             photoCount: number | string;
-            /** @description Of a reply: Queued, Sent, Failed or Blocked. */
+            /** @description Of a reply: Queued, Sent, Failed, Blocked or Cancelled. */
             status: null | string;
         };
         MessageResponse: {
@@ -535,13 +743,15 @@ export interface components {
              * @description When it arrived or was written.
              */
             at: string;
-            /** @description Of a reply: Queued, Sent, Failed or Blocked. */
+            /** @description Of a reply: Queued, Sent, Failed, Blocked or Cancelled. */
             status: null | string;
             /**
              * Format: uuid
-             * @description Of a reply: the ID its client chose.
+             * @description Of a staff reply: the ID its client chose.
              */
             clientMessageId: null | string;
+            /** @description Of an outbound message: Staff, Assistant or Confirmation. */
+            origin: null | string;
             /** @description In the order sent. */
             photos: components["schemas"]["PhotoResponse"][];
         };
@@ -567,6 +777,43 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+        };
+        ProposalList: {
+            /** @description Pending proposals, oldest first. They hold no bench. */
+            items: components["schemas"]["ProposalResponse"][];
+            /** @description There are more than these 100. */
+            hasMore: boolean;
+        };
+        ProposalResponse: {
+            /**
+             * Format: uuid
+             * @description The proposal.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Where the customer asked.
+             */
+            conversationId: string;
+            /** @description The customer's address, E.164. */
+            contactAddress: string;
+            /** @description Confirming then needs the no-message acknowledgement. */
+            isOptedOut: boolean;
+            /**
+             * Format: uuid
+             * @description What the customer asked for.
+             */
+            serviceId: string;
+            /** @description What the customer saw. */
+            time: components["schemas"]["BookingInterval"];
+            /** @description What the customer saw. */
+            terms: components["schemas"]["BookingTerms"];
+            currentTerms: null | components["schemas"]["BookingTerms"];
+            /**
+             * Format: date-time
+             * @description When the customer asked.
+             */
+            createdAt: string;
         };
         ReplyRequest: {
             /**
@@ -1652,6 +1899,285 @@ export interface operations {
             };
         };
     };
+    GetProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConfirmProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmProposalResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmProposalResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RejectProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetAppointments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppointmentList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelAppointment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelAppointmentResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     GetConversations: {
         parameters: {
             query?: {
@@ -1832,6 +2358,53 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ResumeAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

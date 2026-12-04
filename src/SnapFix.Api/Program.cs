@@ -132,6 +132,7 @@ var api = app.MapGroup("/api").AddEndpointFilter<AntiforgeryValidationFilter>();
 api.MapAuthEndpoints();
 api.MapShopEndpoints();
 api.MapAvailabilityEndpoints();
+api.MapBookingEndpoints();
 api.MapConversationEndpoints();
 api.MapPhotoEndpoints();
 if (app.Configuration.GetValue<bool>($"{SimulatorOptions.SectionName}:{nameof(SimulatorOptions.Enabled)}"))

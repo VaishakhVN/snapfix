@@ -18,7 +18,7 @@ risks are **double booking**, **an assistant that invents or books something**, 
 | 5 | Staff may confirm another service or time, after accepting explicitly that it differs from what the customer saw |
 | 6 | The instant decides. The zone and both offsets are kept to show the local times seen |
 | 7 | Changed hours, closures, capacity or zone cancel nothing. Affected appointments are found when read (PR 2) |
-| 8 | Staff can cancel: it releases the bench, records who and when, and tolerates a retry. **No message is sent**, and the UI says so. No rescheduling |
+| 8 | Staff can cancel: it releases the bench, records who and when, and tolerates a retry. **No message is sent**, and the UI says so. A confirmation that is not being handed over yet is stopped (section 4a). No rescheduling |
 | 9 | Services are archived, never deleted, and archiving clears the live price |
 | 10 | Closures stay Owner-only (ADR 0004, obligation 10). Staff can reject and cancel. Revisit with the audit trail (M6) |
 | 11 | The assistant is switched per shop by the Owner and is off by default. A staff reply, a handoff or a rejected proposal stops it for that conversation until staff resume it |
@@ -77,8 +77,8 @@ and refuses an interval whose peak use would exceed it. Cancelling needs no book
 either sees the bench free or refuses, and both are safe.
 
 **Repeats.** Confirming again with the same selection returns the first appointment and writes nothing; another selection is
-refused. The unique key is the backstop. PR 2 writes the confirmation message in the same transaction as the appointment,
-so one appointment has at most one.
+refused. The unique key is the backstop. The confirmation message is written in the same transaction as the appointment
+(section 4a).
 
 Not locked: requesting a proposal. It holds no bench, and confirming judges everything again.
 
@@ -104,6 +104,31 @@ Staff screens (PR 5) must show both: what the customer saw and what staff select
 be restored. Its price is cleared, because the currency key would otherwise let a service that nobody can see block a
 currency change. Snapshots have no such key. Migrating down makes archived services visible again, without their prices.
 
+## 4a. Confirmation messages
+- **Origin.** An outbound message is from `Staff`, the `Assistant` or a `Confirmation`. The database checks what each must
+  have. Only staff replies have a client ID. A confirmation has its **appointment's ID**, unique per shop, so no client's ID
+  can stand for it or block it.
+- **Text.** English, and only from the appointment's snapshot. Both local times show their UTC offset.
+- **Repeats** are answered before the opt-out is read, from what the appointment stored: whether a message was queued.
+- **Opt-out.** Confirming is refused for an opted-out customer unless staff acknowledge that no message is sent. `no_message`
+  is stored, and no later `START` changes it. The contact lock puts `STOP` before or after the booking; after it, the
+  delivery check blocks the message and the appointment stays.
+- **Cancelling** separates what was tried from what may still be tried:
+
+| On the message | Meaning |
+|---|---|
+| `delivery_attempted_at` | Committed by the delivery handler before its first hand-over. From then on the customer may have it |
+| `withdrawn_at` | Set by cancelling. No further hand-over begins. It says nothing about earlier ones |
+
+  Both update the message's row, so whichever commits first is seen by the other: the attempt is stopped, or the cancellation
+  learns of it and staff are told that the customer may have the confirmation. An attempt in progress finishes, within ADR
+  0005's guarantee and its accepted gap. A stopped message still asks the channel first: it becomes Sent if an earlier
+  attempt reached the customer, and otherwise `Cancelled`.
+
+- **Handling.** A conversation is handled by the assistant or by staff, with a reason and whether the customer is waiting. A
+  staff reply sets staff; a rejection sets staff, waiting. Resuming sets the assistant. Existing conversations start with the
+  assistant, which does nothing while its shop's switch is off.
+
 ## 5. Assistant (PRs 3 and 4)
 - **D11.** The model chooses approved customer-facing templates and gives typed references to services, prices, slots and
   troubleshooting steps. The server validates each and renders the facts. An unknown or mismatched reference causes a
@@ -122,7 +147,7 @@ currency change. Snapshots have no such key. Migrating down makes archived servi
 | 1, 2 | Section 2; the whole interval is judged under the lock |
 | 3 | Stored offers |
 | 4 | Notice stays elapsed time, not opening hours |
-| 5 | Computed warnings (PR 2) |
+| 5 | Computed warnings on `GET /api/appointments` |
 | 6 | Both: the instant decides, the zone and offsets are kept |
 | 7, 8 | Sections 3 and 4 |
 | 9 | Unpriced is a distinct kind with no number |

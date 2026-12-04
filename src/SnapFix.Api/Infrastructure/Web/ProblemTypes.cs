@@ -18,6 +18,21 @@ public static class ProblemTypes
     /// <summary>The client's ID for a reply was used for a different one.</summary>
     public const string ReplyIdReused = "urn:snapfix:problem:reply-id-reused";
 
+    /// <summary>The proposal was already decided another way.</summary>
+    public const string ProposalDecided = "urn:snapfix:problem:proposal-decided";
+
+    /// <summary>The selected service is archived or unknown. Select another.</summary>
+    public const string ServiceUnavailable = "urn:snapfix:problem:service-unavailable";
+
+    /// <summary>The selected interval is not available now. Select another.</summary>
+    public const string SlotUnavailable = "urn:snapfix:problem:slot-unavailable";
+
+    /// <summary>The service is no longer as staff saw it. <c>currentTerms</c> has what it is.</summary>
+    public const string TermsChanged = "urn:snapfix:problem:terms-changed";
+
+    /// <summary>The selection differs from what the customer saw and needs explicit acceptance.</summary>
+    public const string ChangesNotAccepted = "urn:snapfix:problem:changes-not-accepted";
+
     /// <summary>The shop's stored configuration is faulty. A server-side data problem, never "closed".</summary>
     public const string ShopConfiguration = "urn:snapfix:problem:shop-configuration";
 }

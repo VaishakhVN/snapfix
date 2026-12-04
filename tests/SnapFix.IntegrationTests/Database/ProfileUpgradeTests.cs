@@ -139,6 +139,53 @@ public sealed class ProfileUpgradeTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Existing_replies_become_staffs_and_existing_conversations_stay_with_the_assistant()
+    {
+        const string before = "20261204010245_Appointments";
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, before);
+        var sender = Guid.NewGuid();
+        Guid[] tenants = [await InsertShopAsync(app, "America/Chicago", "USD"), await InsertShopAsync(app, "Europe/London", "GBP")];
+        foreach (var tenant in tenants)
+        {
+            await using var connection = await OpenAsync(app, tenant);
+            await using var insert = new NpgsqlCommand(
+                $"""
+                INSERT INTO customers (id, tenant_id, created_at) VALUES ('{tenant}', '{tenant}', now());
+                INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
+                VALUES ('{tenant}', '{tenant}', '{tenant}', 'Simulated', '+15550100');
+                INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at) VALUES ('{tenant}', '{tenant}', '{tenant}', now());
+                INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, client_message_id, sender_user_id, status, text, received_at) VALUES
+                  ('{Guid.NewGuid()}', '{tenant}', '{tenant}', 'Simulated', 'Inbound', 'p1', NULL, NULL, NULL, '1', now()),
+                  ('{Guid.NewGuid()}', '{tenant}', '{tenant}', 'Simulated', 'Outbound', NULL, gen_random_uuid(), '{sender}', 'Sent', '2', now()),
+                  ('{Guid.NewGuid()}', '{tenant}', '{tenant}', 'Simulated', 'Inbound', 'p2', NULL, NULL, NULL, '3', now()),
+                  ('{Guid.NewGuid()}', '{tenant}', '{tenant}', 'Simulated', 'Outbound', NULL, gen_random_uuid(), '{sender}', 'Queued', '4', now());
+                COMMIT;
+                """, connection);
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        // Everything the old schema had, as it was.
+        const string old = "SELECT string_agg((to_jsonb(m) - 'origin' - 'appointment_id' - 'delivery_attempted_at' - 'withdrawn_at')::text, ',' ORDER BY sequence) FROM messages m";
+        var rows = new[] { await ScalarAsync(app, tenants[0], old), await ScalarAsync(app, tenants[1], old) };
+        for (var round = 0; round < 2; round++)
+        {
+            await MigrateAsync(migrator, target: null);
+            for (var i = 0; i < tenants.Length; i++)
+            {
+                Assert.Equal(rows[i], await ScalarAsync(app, tenants[i], old));
+                Assert.Equal($"-/-,Staff/{sender},-/-,Staff/{sender}", await ScalarAsync(app, tenants[i], """
+                    SELECT string_agg(coalesce(origin, '-') || '/' || coalesce(sender_user_id::text, '-'), ',' ORDER BY sequence) FROM messages
+                    """));
+                Assert.Equal("Assistant/true/false", await ScalarAsync(
+                    app, tenants[i], "SELECT handled_by || '/' || (handling_reason IS NULL) || '/' || needs_attention FROM conversations"));
+            }
+
+            await MigrateAsync(migrator, before);
+        }
+    }
+
+    [Fact]
     public async Task Migrating_gives_every_existing_shop_a_simulated_endpoint_and_can_be_undone()
     {
         const string before = "20261203162022_Jobs";

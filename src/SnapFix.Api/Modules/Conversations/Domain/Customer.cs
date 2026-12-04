@@ -1,4 +1,5 @@
 using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.Conversations.Contracts;
 
 namespace SnapFix.Api.Modules.Conversations.Domain;
 
@@ -49,6 +50,31 @@ public sealed class Conversation : ITenantOwned
     public Guid ContactId { get; private set; }
 
     public DateTimeOffset LastActivityAt { get; private set; }
+
+    public ConversationHandler HandledBy { get; private set; }
+
+    /// <summary>Why staff handle it. Null while the assistant does.</summary>
+    public HandlingReason? HandlingReason { get; private set; }
+
+    /// <summary>The customer is waiting for staff. A staff reply or resuming clears it.</summary>
+    public bool NeedsAttention { get; private set; }
+}
+
+/// <summary>Who answers. The assistant answers nothing while its shop's switch is off (ADR 0006).</summary>
+public enum ConversationHandler
+{
+    Assistant,
+    Staff,
+}
+
+/// <summary>Who an outbound message is from.</summary>
+public enum MessageOrigin
+{
+    Staff,
+    Assistant,
+
+    /// <summary>Written by the server when staff confirm an appointment.</summary>
+    Confirmation,
 }
 
 public enum MessageDirection
@@ -68,9 +94,12 @@ public enum DeliveryStatus
 
     /// <summary>The customer opted out before it was handed over.</summary>
     Blocked,
+
+    /// <summary>Its appointment was cancelled before it was handed over.</summary>
+    Cancelled,
 }
 
-/// <summary>A customer's message, or a reply by staff. The database checks which values each has.</summary>
+/// <summary>A customer's message, or the shop's. The database checks which values each has.</summary>
 public sealed class Message : ITenantOwned
 {
     private Message()
@@ -93,10 +122,22 @@ public sealed class Message : ITenantOwned
     /// <summary>Inbound only.</summary>
     public string? ProviderMessageId { get; private set; }
 
-    /// <summary>Outbound only. The client's ID for a reply, so that it can be sent again safely. Unique per shop.</summary>
+    /// <summary>Outbound only.</summary>
+    public MessageOrigin? Origin { get; private set; }
+
+    /// <summary>The appointment that a confirmation is about. Unique, so an appointment has at most one.</summary>
+    public Guid? AppointmentId { get; private set; }
+
+    /// <summary>Outbound only. Set before the first hand-over is tried: from then on the customer may have it.</summary>
+    public DateTimeOffset? DeliveryAttemptedAt { get; private set; }
+
+    /// <summary>Outbound only. Once set, no further hand-over is tried. It says nothing about earlier ones.</summary>
+    public DateTimeOffset? WithdrawnAt { get; private set; }
+
+    /// <summary>Staff replies only. The client's ID for a reply, so that it can be sent again safely. Unique per shop.</summary>
     public Guid? ClientMessageId { get; private set; }
 
-    /// <summary>Outbound only: who wrote it.</summary>
+    /// <summary>Who wrote a staff reply, or confirmed the appointment. Null for the assistant.</summary>
     public Guid? SenderUserId { get; private set; }
 
     /// <summary>Outbound only.</summary>

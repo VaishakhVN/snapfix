@@ -77,6 +77,8 @@ export function describeStatus(status: string | null): string | null {
       return "Failed: not delivered";
     case "Blocked":
       return "Blocked: the customer opted out";
+    case "Cancelled":
+      return "Not sent: the appointment was cancelled";
     default:
       return status;
   }

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Shops.Contracts;
+using SnapFix.Api.Modules.Shops.Domain;
 
 namespace SnapFix.Api.Modules.Shops;
 
@@ -28,14 +29,7 @@ internal sealed class ShopConfigurationReader(AppDbContext db, ITenantContext te
 
         var service = await db.ShopServices.AsNoTracking()
             .SingleOrDefaultAsync(s => s.Id == serviceId && s.ArchivedAt == null, cancellationToken);
-        var terms = service is null ? null : new ServiceTerms(
-            service.Name,
-            service.DurationMinutes,
-            service is { PriceMin: { } min, PriceMax: { } max, PriceCurrency: { } currency }
-                ? ServiceEstimate.Priced(min, max, currency)
-                : ServiceEstimate.Unpriced);
-
-        return new ShopConfiguration(profile, hasSchedule ? hours : null, closures, terms);
+        return new ShopConfiguration(profile, hasSchedule ? hours : null, closures, service is null ? null : ToTerms(service));
     }
 
     public async Task<ShopConfiguration> ReadForBookingAsync(
@@ -59,4 +53,17 @@ internal sealed class ShopConfigurationReader(AppDbContext db, ITenantContext te
 
         return await ReadAsync(serviceId, closuresFrom, cancellationToken);
     }
+
+    public async Task<IReadOnlyDictionary<Guid, ServiceTerms>> ReadServicesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+        (await db.ShopServices.AsNoTracking()
+            .Where(s => ids.Contains(s.Id) && s.ArchivedAt == null)
+            .ToListAsync(cancellationToken)).ToDictionary(s => s.Id, ToTerms);
+
+    private static ServiceTerms ToTerms(ShopService service) => new(
+        service.Name,
+        service.DurationMinutes,
+        service is { PriceMin: { } min, PriceMax: { } max, PriceCurrency: { } currency }
+            ? ServiceEstimate.Priced(min, max, currency)
+            : ServiceEstimate.Unpriced);
 }

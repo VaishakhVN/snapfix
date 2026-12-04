@@ -97,7 +97,8 @@ Agreed on 2026-12-03, before PR 3:
 text returns the original; with different text it is a 409. This check comes before the opt-out check. The
 request locks the contact, then the conversation, and inserts the message and its job in one transaction.
 
-**Statuses.** Queued, Sent, Failed, Blocked.
+**Statuses.** Queued, Sent, Failed, Blocked. M4 adds Cancelled, and the check below also records that an attempt begins
+(ADR 0006, section 4a).
 
 **Delivering**, with the message ID as the idempotency key:
 1. Tenant transaction: check opt-out. Commit.

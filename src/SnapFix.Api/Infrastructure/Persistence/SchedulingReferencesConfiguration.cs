@@ -11,7 +11,7 @@ namespace SnapFix.Api.Infrastructure.Persistence;
 /// are archived and never deleted.
 /// </summary>
 internal sealed class SchedulingReferencesConfiguration
-    : IEntityTypeConfiguration<OfferedSlot>, IEntityTypeConfiguration<Appointment>
+    : IEntityTypeConfiguration<OfferedSlot>, IEntityTypeConfiguration<Appointment>, IEntityTypeConfiguration<Message>
 {
     public void Configure(EntityTypeBuilder<OfferedSlot> builder)
     {
@@ -20,6 +20,13 @@ internal sealed class SchedulingReferencesConfiguration
         builder.HasOne<ShopService>().WithMany()
             .HasForeignKey(o => new { o.TenantId, o.ServiceId }).OnDelete(DeleteBehavior.Restrict);
     }
+
+    // A confirmation is sent in its appointment's own conversation.
+    public void Configure(EntityTypeBuilder<Message> builder) =>
+        builder.HasOne<Appointment>().WithMany()
+            .HasForeignKey(m => new { m.TenantId, m.AppointmentId, m.ConversationId })
+            .HasPrincipalKey(a => new { a.TenantId, a.Id, a.ConversationId })
+            .OnDelete(DeleteBehavior.Restrict);
 
     // Its conversation is tied through its proposal.
     public void Configure(EntityTypeBuilder<Appointment> builder) =>

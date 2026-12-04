@@ -10,9 +10,12 @@ namespace SnapFix.Api.Modules.Scheduling;
 internal sealed class ShopConfigurationFaultException(string reason) : Exception(reason);
 
 /// <summary>One moment's configuration and bookings, from which slots are calculated.</summary>
-internal sealed record CalendarView(
-    DateTimeZone Zone, ServiceTerms Service, WeeklyHours Hours, IReadOnlyCollection<Closure> Closures, int Capacity,
-    IReadOnlyCollection<Interval> Occupied, Instant Now)
+internal record ShopView(
+    DateTimeZone Zone, WeeklyHours Hours, IReadOnlyCollection<Closure> Closures, int Capacity,
+    IReadOnlyCollection<Interval> Occupied, Instant Now);
+
+/// <summary>The same, for one service.</summary>
+internal sealed record CalendarView(ShopView Shop, ServiceTerms Service) : ShopView(Shop)
 {
     public IReadOnlyList<Slot> Slots(LocalDate from, LocalDate to)
     {
@@ -67,6 +70,14 @@ internal sealed class ShopCalendar(AppDbContext db, IShopConfigurationReader sho
         return await ToViewAsync(shop, now, cancellationToken);
     }
 
+    /// <summary>For no service in particular.</summary>
+    public async Task<ShopView> ReadShopAsync(CancellationToken cancellationToken)
+    {
+        var now = clock.GetCurrentInstant();
+        return await ToShopViewAsync(
+            await shops.ReadAsync(Guid.Empty, ClosuresFrom(now), cancellationToken), now, cancellationToken);
+    }
+
     /// <summary>The same, holding the shop's booking lock until the caller's transaction ends.</summary>
     public async Task<CalendarView?> ReadForBookingAsync(Guid serviceId, CancellationToken cancellationToken)
     {
@@ -76,13 +87,13 @@ internal sealed class ShopCalendar(AppDbContext db, IShopConfigurationReader sho
         return await ToViewAsync(shop, clock.GetCurrentInstant(), cancellationToken);
     }
 
-    private async Task<CalendarView?> ToViewAsync(ShopConfiguration shop, Instant now, CancellationToken cancellationToken)
-    {
-        if (shop.Service is not { } service)
-        {
-            return null;
-        }
+    private async Task<CalendarView?> ToViewAsync(ShopConfiguration shop, Instant now, CancellationToken cancellationToken) =>
+        shop.Service is { } service
+            ? new CalendarView(await ToShopViewAsync(shop, now, cancellationToken), service)
+            : null;
 
+    private async Task<ShopView> ToShopViewAsync(ShopConfiguration shop, Instant now, CancellationToken cancellationToken)
+    {
         if (shop is not { Profile: { } profile, Hours: { } hours })
         {
             throw new ShopConfigurationFaultException("the profile or schedule header is missing");
@@ -103,9 +114,8 @@ internal sealed class ShopCalendar(AppDbContext db, IShopConfigurationReader sho
 
         try
         {
-            return new CalendarView(
+            return new ShopView(
                 DateTimeZoneProviders.Tzdb[profile.TimeZone],
-                service,
                 WeeklyHours.Create(hours.Select(
                     p => new OpeningPeriod((IsoDayOfWeek)p.Weekday, p.OpensMinute, p.ClosesMinute))),
                 [.. shop.Closures.Select(ToClosure)],

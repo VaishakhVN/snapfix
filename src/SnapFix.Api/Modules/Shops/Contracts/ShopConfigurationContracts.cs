@@ -17,6 +17,10 @@ public interface IShopConfigurationReader
     /// later statement sees what the previous holder committed (ADR 0006).
     /// </summary>
     Task<ShopConfiguration> ReadForBookingAsync(Guid serviceId, DateOnly closuresFrom, CancellationToken cancellationToken);
+
+    /// <summary>The current terms of those of these services that exist and are not archived.</summary>
+    Task<IReadOnlyDictionary<Guid, ServiceTerms>> ReadServicesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 }
 
 /// <summary>A shop's saved configuration, exactly as stored. Null means the part does not exist.</summary>

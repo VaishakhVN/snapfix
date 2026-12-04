@@ -193,7 +193,7 @@ public sealed class BookingTests(IntegrationFixture fixture)
         await fixture.WaitUntilBlockedByAsync(first.Connection, waiting, Ct);
         await first.EndAsync(commit: true);
 
-        Assert.Equal(new ConfirmResult(ConfirmOutcome.Repeated, confirmed.AppointmentId), await waiting);
+        Assert.Equal(new ConfirmResult(ConfirmOutcome.Repeated, confirmed.AppointmentId, MessageQueued: true), await waiting);
         Assert.Equal(
             ConfirmOutcome.AlreadyDecided,
             (await shop.ConfirmAsync(proposal, selection with { StartsAt = selection.StartsAt.AddHours(1), EndsAt = selection.EndsAt.AddHours(1) })).Outcome);
@@ -476,7 +476,9 @@ public sealed class BookingTests(IntegrationFixture fixture)
 
     // --- A shop with a movable clock ---
 
-    private async Task<BookingShop> StartAsync(int capacity = 1)
+    private Task<BookingShop> StartAsync(int capacity = 1) => StartAsync(fixture, capacity);
+
+    internal static async Task<BookingShop> StartAsync(IntegrationFixture fixture, int capacity = 1)
     {
         var clock = new MovableClock { Now = Monday7Am };
         var host = fixture.Api.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IClock>(clock)));
@@ -490,27 +492,31 @@ public sealed class BookingTests(IntegrationFixture fixture)
         return shop;
     }
 
-    private sealed class MovableClock : IClock
+    internal sealed class MovableClock : IClock
     {
         public Instant Now { get; set; }
 
         public Instant GetCurrentInstant() => Now;
     }
 
-    private sealed class BookingShop(
+    internal sealed class BookingShop(
         IntegrationFixture fixture, WebApplicationFactory<Program> host, MovableClock clock, TestShop shop) : IAsyncDisposable
     {
         public Guid TenantId => shop.TenantId;
 
         public MovableClock Clock => clock;
 
+        public TestShop Account => shop;
+
         public Guid Conversation { get; set; }
 
-        public async Task<ApiClient> SignInAsync()
+        public Task<ApiClient> SignInAsync() => SignInAsync(shop.OwnerEmail);
+
+        public async Task<ApiClient> SignInAsync(string email)
         {
             var client = new ApiClient(host.CreateClient(
                 new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false }));
-            await client.SignInAsync(shop, Ct);
+            await client.SignInAsync(email, shop.OwnerPassword, Ct);
             return client;
         }
 
@@ -602,7 +608,9 @@ public sealed class BookingTests(IntegrationFixture fixture)
         public Task<RejectOutcome> RejectAsync(Guid proposal) =>
             RunAsync(s => s.GetRequiredService<RejectProposal>().HandleAsync(proposal, Staff, Ct));
 
-        public Task<CancelOutcome> CancelAsync(Guid appointment, Guid user) =>
+        public async Task<CancelOutcome> CancelAsync(Guid appointment, Guid user) => (await CancelWithResultAsync(appointment, user)).Outcome;
+
+        public Task<CancelResult> CancelWithResultAsync(Guid appointment, Guid user) =>
             RunAsync(s => s.GetRequiredService<CancelAppointment>().HandleAsync(appointment, user, Ct));
 
         public Task<AppointmentProposal> ProposalAsync(Guid id) =>
@@ -633,10 +641,12 @@ public sealed class BookingTests(IntegrationFixture fixture)
     }
 
     /// <summary>A transaction that the test ends.</summary>
-    private sealed class OpenBooking(AsyncServiceScope scope, IDbContextTransaction transaction) : IAsyncDisposable
+    internal sealed class OpenBooking(AsyncServiceScope scope, IDbContextTransaction transaction) : IAsyncDisposable
     {
         public NpgsqlConnection Connection =>
             (NpgsqlConnection)scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetDbConnection();
+
+        public AsyncServiceScope Scope => scope;
 
         public Task<ConfirmResult> ConfirmAsync(Guid proposal, StaffSelection selection) =>
             scope.ServiceProvider.GetRequiredService<ConfirmProposal>().HandleAsync(proposal, selection, Staff, Ct);

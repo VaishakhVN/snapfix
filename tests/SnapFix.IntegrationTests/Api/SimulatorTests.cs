@@ -366,7 +366,10 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
         const string bodyForAll = """
             {"email":"nobody@example.test","password":"x","name":"","timeZone":"","currency":null,"locale":"","capacity":1,
              "version":1,"periods":[],"firstDate":"2026-12-03","lastDate":"2026-12-03","startMinute":null,"endMinute":null,
-             "durationMinutes":30,"priceMin":null,"priceMax":null,"clientMessageId":"00000000-0000-0000-0000-000000000000","text":""}
+             "durationMinutes":30,"priceMin":null,"priceMax":null,"clientMessageId":"00000000-0000-0000-0000-000000000000","text":"",
+             "serviceId":"00000000-0000-0000-0000-000000000000","startsAt":"2026-12-03T10:00:00Z","endsAt":"2026-12-03T11:00:00Z",
+             "terms":{"name":"","durationMinutes":1,"estimateKind":"","estimateMin":null,"estimateMax":null,"estimateCurrency":null},
+             "acceptsChanges":false,"acknowledgesNoMessage":false}
             """;
         foreach (var withHeader in new[] { false, true })
         {
