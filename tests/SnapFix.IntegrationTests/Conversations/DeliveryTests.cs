@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SnapFix.Api.Infrastructure.Jobs;
+using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Domain;
@@ -182,6 +184,24 @@ public sealed class DeliveryTests(IntegrationFixture fixture)
         Assert.Equal(("Pending", 1), ((await delivery.Jobs.ReadAsync(reply.JobId)).Status, (await delivery.Jobs.ReadAsync(reply.JobId)).Attempts));
     }
 
+    /// <summary>The handler and the channel share a scope, so this is the connection the handler would hold.</summary>
+    [Fact]
+    public async Task The_channel_is_called_with_no_transaction_and_no_connection_open()
+    {
+        var calls = new List<string>();
+        await using var delivery = await Delivery.CreateAsync(fixture, addChannel: services =>
+            services.AddScoped<IOutboundChannel>(p => new ProbingChannel(p.GetRequiredService<AppDbContext>(), calls)));
+        var reply = await delivery.QueueAsync("a");
+        await delivery.RunAsync(); // hands over
+
+        await delivery.ReceiveAsync("STOP");
+        await delivery.QueueAsync("b");
+        await delivery.RunAsync(); // asks, before Blocked
+
+        Assert.Equal("Sent", await delivery.StatusAsync(reply));
+        Assert.Equal(["HandOver: none, Closed", "WasHandedOver: none, Closed"], calls);
+    }
+
     [Fact]
     public async Task Deliveries_are_isolated_by_row_level_security_and_keys()
     {
@@ -199,6 +219,28 @@ public sealed class DeliveryTests(IntegrationFixture fixture)
     }
 
     internal sealed record Queued(Guid Id, Guid JobId);
+
+    private sealed class ProbingChannel(AppDbContext db, List<string> calls) : IOutboundChannel
+    {
+        public ChannelType Channel => ChannelType.Simulated;
+
+        public ChannelCapabilities Capabilities { get; } = new(false, 2000, false);
+
+        public Task HandOverAsync(OutboundMessage message, CancellationToken cancellationToken)
+        {
+            Record("HandOver");
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> WasHandedOverAsync(Guid messageId, CancellationToken cancellationToken)
+        {
+            Record("WasHandedOver");
+            return Task.FromResult(false);
+        }
+
+        private void Record(string call) =>
+            calls.Add($"{call}: {(db.Database.CurrentTransaction is null ? "none" : "open")}, {db.Database.GetDbConnection().State}");
+    }
 
     internal sealed class ScriptedChannel : IOutboundChannel
     {
@@ -237,13 +279,18 @@ public sealed class DeliveryTests(IntegrationFixture fixture)
 
         public ScriptedChannel Channel => channel;
 
-        public static async Task<Delivery> CreateAsync(IntegrationFixture fixture, bool simulator = false)
+        public static async Task<Delivery> CreateAsync(
+            IntegrationFixture fixture, bool simulator = false, Action<IServiceCollection>? addChannel = null)
         {
             var channel = new ScriptedChannel();
             var jobs = await JobHarness.CreateAsync(fixture, addHandler: (services, kind) =>
             {
                 services.AddScoped<ContactConsent>();
-                if (simulator)
+                if (addChannel is not null)
+                {
+                    addChannel(services);
+                }
+                else if (simulator)
                 {
                     services.AddScoped<IOutboundChannel, SimulatedChannel>();
                 }
