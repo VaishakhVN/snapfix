@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-04 (M6 Part A merged; Part B PR 1 open). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-04 (M6 Part A and Part B PR 1 merged). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) ยง11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -10,7 +10,7 @@ history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) ย
 - **Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.** Migrate neither without approval. Never run a
   bare `docker compose down -v`. For E2E use `COMPOSE_PROJECT_NAME=snapfix-e2e`.
 - **Preserve the parked local commit `7d18b60` on `m5-pr7-live-smoke`.** It was never pushed. Do not merge it.
-- Focused PRs. Merge only with the owner's approval and all three checks green on the final head, then verify `main`.
+- Focused PRs. Merge only with the owner's approval and all four checks green on the final head, then verify `main`.
   Dependabot PRs stay separate.
 
 ## M5: real AI provider: offline work complete, live acceptance deferred (open)
@@ -25,7 +25,7 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 |---|---|---|
 | A1 | Counter backend, [#69](https://github.com/VaishakhVN/snapfix/pull/69) | **Merged** as `187c301` |
 | A2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70) | **Merged** as `38d5b5c`. Part A is complete |
-| B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Open for review**. Do not merge without the owner |
+| B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Merged** as `31eb364` |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -69,12 +69,18 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
-1. The owner reviews Part B PR 1. Merge only with the owner's approval and all checks green on the final head, including the
-   new Production smoke. Then verify `main`.
-   - `main` has no required status checks: GitHub offers branch protection and rulesets for a private repository only on a
-     paid plan, which the $0 rule excludes. Until that changes, "all four checks green on the final head" is checked by hand
-     before every merge: Frontend, Backend, End-to-end and Production smoke.
-2. Then propose the next Part B PR.
+1. **Publication.** The owner decided to make the repository public. A pre-publication audit was reported on 2026-12-04;
+   nothing changes (history, visibility) until the owner approves its results. After publication, apply
+   [`github-settings.md`](github-settings.md): the ruleset on `main` with the four required checks, and the free security
+   features. Until then `main` has no required checks (a private repository on the free plan cannot have them), so "all four
+   checks green on the final head" is checked by hand before every merge: Frontend, Backend, End-to-end and Production smoke.
+2. **The next Part B PR** was proposed on 2026-12-04 (backups and a tested restore) and awaits the owner's approval.
+
+## Minor development issues
+- **`KEEP_SMOKE_STACK=1` loses the smoke certificate.** With it, `scripts/production-smoke.mjs` keeps the stack running but
+  still deletes its working directory, which holds the bind-mounted throwaway certificate. A kept stack then cannot restart
+  its API with HTTPS. Only local debugging uses the option; CI never sets it. Fix: keep the working directory too when the
+  stack is kept, and print its path.
 
 ## Carried forward
 Mapped by subject in plan section 7:
