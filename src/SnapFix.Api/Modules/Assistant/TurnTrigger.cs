@@ -21,6 +21,7 @@ internal sealed class TurnTrigger(
     ITenantContext tenant,
     ITurnConversations conversations,
     TurnEndings endings,
+    IHazardCheck hazards,
     JobEnqueuer jobs,
     TimeProvider time,
     ILogger<TurnTrigger> logger) : IInboundMessageListener
@@ -52,13 +53,13 @@ internal sealed class TurnTrigger(
 
     /// <summary>
     /// The hazard in the text, or null. A detector that runs out of time must not lose the message: the turn's job
-    /// checks again, before any model.
+    /// checks again, before any model, and calls staff if that runs out of time too.
     /// </summary>
     private Handoff? Classify(Guid messageId, string text)
     {
         try
         {
-            return Handoffs.BeforeModel(text);
+            return hazards.BeforeModel(text);
         }
         catch (RegexMatchTimeoutException)
         {

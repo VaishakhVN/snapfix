@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
@@ -26,6 +27,7 @@ internal sealed class TurnRunner(
     IntakeLog intake,
     ReplyComposer composer,
     TurnEndings endings,
+    IHazardCheck hazards,
     TimeProvider time) : IJobHandler
 {
     public const string Kind = "assistant.turn";
@@ -46,7 +48,7 @@ internal sealed class TurnRunner(
 
             // Before anything can discard the turn, and before any model. Ingestion has normally recorded a hazard
             // already (ADR 0007); this remains for a message it could not classify in time, and is harmless otherwise.
-            if (Handoffs.BeforeModel(messages[^1].Text) is { } hazard)
+            if (Classify(messages[^1].Text) is { } hazard)
             {
                 return ct => EndWithHazardAsync(messageId, hazard, ct);
             }
@@ -109,9 +111,25 @@ internal sealed class TurnRunner(
             messages = await conversations.ReadMessagesAsync(messageId, 1, cancellationToken);
         }
 
-        return Handoffs.BeforeModel(messages[^1].Text) is { } hazard
+        return Classify(messages[^1].Text) is { } hazard
             ? ct => EndWithHazardAsync(messageId, hazard, ct)
             : ct => EndWithHandoffAsync(messageId, HandoffReason.Failed, ct);
+    }
+
+    /// <summary>
+    /// The hazard that the message needs, or null. A check that runs out of time here too is treated as a hazard of unknown
+    /// kind: retrying would most likely time out again, and the message must reach neither a model nor an endless retry.
+    /// </summary>
+    private Handoff? Classify(string? text)
+    {
+        try
+        {
+            return hazards.BeforeModel(text);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return Handoffs.Unchecked;
+        }
     }
 
     // --- Final writes, in the job's completion ---

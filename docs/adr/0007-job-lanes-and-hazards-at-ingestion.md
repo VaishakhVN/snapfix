@@ -51,7 +51,16 @@ separate decision.
 - **Duplicates.** A duplicate inbound event changes nothing. Ingestion recognises it before any listener runs, or loses on the
   unique key and rolls back everything, so there is no second turn, flag or warning.
 - **Fallback.** If the check runs out of time (`RegexMatchTimeoutException`), the message gets an ordinary turn job. That job
-  checks again before any model, as before. The log names only the message ID, never its text.
+  checks again before any model. The log names only the message ID, never its text.
+- **Two timeouts.** If the job's check also runs out of time, the job does not throw. A retry would most likely time out again,
+  and a dead-letter step that throws is retried without limit (ADR 0005). Instead, the message is treated as a hazard of
+  unknown kind (`UncheckedHazard`), in the same attempt and with no model call:
+  - it goes through the same code as any hazard, so consent, staff handling and the switch apply as above;
+  - staff are flagged;
+  - the customer gets the general handoff text, because no hazard's text fits an unknown kind.
+
+  The dead-letter step does the same. `IHazardCheck` is the seam that lets a test make the check time out
+  (`A_message_whose_hazard_check_times_out_twice_goes_to_staff_once_without_the_model`).
 - The turn's own check stays as that backstop. A repeated job for an ended turn changes nothing (ADR 0006).
 
 ### 3. Flagging staff versus delivering the warning

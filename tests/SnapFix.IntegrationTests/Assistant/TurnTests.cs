@@ -448,6 +448,28 @@ public sealed class TurnTests(IntegrationFixture fixture)
         Assert.Equal(registry.Kinds.Count, registry.KindsIn(JobLane.Delivery).Count + 1);
     }
 
+    [Fact]
+    public async Task A_message_whose_hazard_check_times_out_twice_goes_to_staff_once_without_the_model()
+    {
+        var hazards = new TimingOutHazardCheck();
+        await using var turns = await StartAsync(hazards: hazards);
+        turns.Model.Reply(Say("ask-device"));
+
+        await turns.ReceiveAsync("Hello");
+        Assert.Equal(1, hazards.Calls); // at ingestion, which leaves it to the turn's job
+        Assert.Equal("Pending/0", await turns.ReadAsync($"SELECT status || '/' || attempts FROM jobs WHERE kind = '{turns.Kind}'"));
+
+        await turns.RunAllAsync(); // and nothing is left to retry
+
+        Assert.Equal(2, hazards.Calls);
+        Assert.Equal(0, turns.Model.Calls);
+        Assert.Equal("Succeeded/1", await turns.ReadAsync($"SELECT status || '/' || attempts FROM jobs WHERE kind = '{turns.Kind}'"));
+        Assert.Equal("HandedOff/UncheckedHazard", await turns.OutcomesAsync(1));
+        Assert.Equal([General], await turns.RepliesAsync()); // no hazard's text: its kind is unknown
+        Assert.Equal("Staff/Handoff/true", await turns.HandlingAsync());
+        Assert.True((await HazardAsync(turns)).NeedsAttention);
+    }
+
     private static async Task AssertOnceAsync(Turns turns)
     {
         Assert.Equal("1/HandedOff/UrgentHazard", await turns.ReadAsync("SELECT count(*)::text FROM assistant_turns")
@@ -830,7 +852,8 @@ public sealed class TurnTests(IntegrationFixture fixture)
 
     /// <param name="on">Whether the shop's switch is turned on.</param>
     /// <param name="deliverKind">If given, this test's own runner also delivers jobs of this kind, in the delivery lane.</param>
-    private async Task<Turns> StartAsync(bool on = true, string? deliverKind = null)
+    /// <param name="hazards">Replaces the hazard check, at ingestion and in the turn's job.</param>
+    private async Task<Turns> StartAsync(bool on = true, string? deliverKind = null, IHazardCheck? hazards = null)
     {
         var kind = $"turn-{Guid.NewGuid():N}";
         var model = new ScriptedModel();
@@ -853,6 +876,11 @@ public sealed class TurnTests(IntegrationFixture fixture)
                 {
                     services.AddJobHandler<DeliverReply>(deliverKind);
                 }
+
+                if (hazards is not null)
+                {
+                    services.Replace(ServiceDescriptor.Singleton(hazards));
+                }
             });
         });
         var turns = new Turns(fixture, shop, model, kind);
@@ -862,6 +890,19 @@ public sealed class TurnTests(IntegrationFixture fixture)
         }
 
         return turns;
+    }
+
+    private sealed class TimingOutHazardCheck : IHazardCheck
+    {
+        private int _calls;
+
+        public int Calls => _calls;
+
+        public Handoff? BeforeModel(string? customerText)
+        {
+            Interlocked.Increment(ref _calls);
+            throw new System.Text.RegularExpressions.RegexMatchTimeoutException();
+        }
     }
 
     private sealed class ScriptedModel : IAssistantModel
