@@ -273,6 +273,69 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.IntakeRevision", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Author")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("author");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("field");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Sequence"));
+
+                    b.Property<Guid?>("StaffUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_user_id");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("value");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_intake_revisions");
+
+                    b.HasIndex("TenantId", "ConversationId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("ix_intake_revisions_tenant_id_conversation_id_sequence");
+
+                    b.ToTable("intake_revisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_intake_revisions_author", "(author = 'Assistant' AND staff_user_id IS NULL AND value IS NOT NULL) OR (author = 'Staff' AND staff_user_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_intake_revisions_field", "field IN ('Device', 'Symptoms', 'PhotoObservation')");
+
+                            t.HasCheckConstraint("ck_intake_revisions_value", "value <> ''");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.ChannelEndpoint", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1448,6 +1511,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_jobs_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Assistant.Domain.IntakeRevision", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ConversationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_intake_revisions_conversations_tenant_id_conversation_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Conversations.Domain.ChannelEndpoint", b =>

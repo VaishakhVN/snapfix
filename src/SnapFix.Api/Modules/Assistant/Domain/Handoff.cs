@@ -1,0 +1,53 @@
+namespace SnapFix.Api.Modules.Assistant.Domain;
+
+public enum HandoffReason
+{
+    UrgentHazard,
+    BatteryHazard,
+    LiquidHazard,
+
+    /// <summary>A reply had an unknown, mismatched, missing or extra reference.</summary>
+    Policy,
+
+    /// <summary>The model gave up, or the customer asked for a person.</summary>
+    Requested,
+}
+
+/// <summary>What a customer is told when staff take over. It ends the turn: nothing else is sent or written with it.</summary>
+public sealed record Handoff(HandoffReason Reason, string Text);
+
+/// <summary>
+/// Fixed texts, which no model chooses or changes. The hazard texts are approved for the simulator only; a qualified person
+/// must review them before a real customer sees one (ADR 0006).
+/// </summary>
+public static class Handoffs
+{
+    public const string UrgentText =
+        "Leave the area now and call your local emergency number from a safe place. "
+        + "This automated assistant is also passing your message to the shop’s staff.";
+
+    public const string BatteryText =
+        "Please stop using or charging the device. If it is swelling, hissing, extremely hot, smoking, or giving off a burning "
+        + "smell, leave the area and call your local emergency number from a safe place. "
+        + "This automated assistant is passing your message to the shop’s staff.";
+
+    public const string LiquidText =
+        "Please stop using or charging the device. Avoid touching wet electrical equipment or cables. "
+        + "This automated assistant is passing your message to the shop’s staff.";
+
+    public const string GeneralText = "This automated assistant is passing your message to the shop’s staff.";
+
+    /// <summary>The handoff that a message needs before any model is called, or null.</summary>
+    public static Handoff? BeforeModel(string? customerText) =>
+        HazardDetector.Detect(customerText) is { } hazard ? For(hazard) : null;
+
+    public static Handoff For(Hazard hazard) => hazard switch
+    {
+        Hazard.Urgent => new Handoff(HandoffReason.UrgentHazard, UrgentText),
+        Hazard.Battery => new Handoff(HandoffReason.BatteryHazard, BatteryText),
+        Hazard.Liquid => new Handoff(HandoffReason.LiquidHazard, LiquidText),
+        _ => throw new ArgumentOutOfRangeException(nameof(hazard)),
+    };
+
+    public static Handoff General(HandoffReason reason) => new(reason, GeneralText);
+}
