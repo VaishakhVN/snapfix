@@ -135,3 +135,4 @@ Nothing enforces this order yet; automated deployments must (Milestone 7).
 - [ADR 0010: Photos for the model](docs/adr/0010-photos-for-the-model.md)
 - [ADR 0011: The Anthropic provider adapter](docs/adr/0011-anthropic-provider-adapter.md)
 - [ADR 0012: The evaluation harness, offline](docs/adr/0012-evaluation-harness.md)
+- [ADR 0013: The counter channel](docs/adr/0013-counter-channel.md)

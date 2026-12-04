@@ -51,8 +51,8 @@ internal sealed class CustomerContactConfiguration : IEntityTypeConfiguration<Cu
             table.HasCheckConstraint("ck_customer_contacts_channel", SupportedChannels.ContactCheck);
             table.HasCheckConstraint(
                 "ck_customer_contacts_address",
-                $"(channel = 'Simulated' AND address ~ '{InboundMessageRules.ContactAddressPattern}') "
-                + $"OR (channel = 'Counter' AND address ~ '{CounterReference.Pattern}')");
+                $"(channel <> 'Simulated' OR address ~ '{InboundMessageRules.ContactAddressPattern}') "
+                + $"AND (channel <> 'Counter' OR address ~ '{CounterReference.Pattern}')");
         });
         builder.HasKey(c => new { c.TenantId, c.Id });
         builder.Property(c => c.Id).ValueGeneratedNever();

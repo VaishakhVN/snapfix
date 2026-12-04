@@ -972,7 +972,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.ToTable("customer_contacts", null, t =>
                         {
-                            t.HasCheckConstraint("ck_customer_contacts_address", "(channel = 'Simulated' AND address ~ '^\\+[1-9][0-9]{1,14}$') OR (channel = 'Counter' AND address ~ '^K-[0-9A-Z]{8}$')");
+                            t.HasCheckConstraint("ck_customer_contacts_address", "(channel <> 'Simulated' OR address ~ '^\\+[1-9][0-9]{1,14}$') AND (channel <> 'Counter' OR address ~ '^K-[0-9A-Z]{8}$')");
 
                             t.HasCheckConstraint("ck_customer_contacts_channel", "channel IN ('Simulated', 'Counter')");
                         });

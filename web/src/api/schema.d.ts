@@ -504,6 +504,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/counter/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts a customer's session. The device's previous session ends now, whatever its state. */
+        post: operations["StartCounterSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The services a customer can choose from. */
+        get: operations["GetCounterServices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The session's stage and, once submitted, what staff decided. Reading does not keep it open. */
+        get: operations["GetCounterSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/sessions/{id}/intake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Records the device, the problem and the safety answers, once. A hazard, or a check that could not finish, hands the customer to staff with a fixed text; nothing can be requested then. Sending it again returns the session as it is. */
+        post: operations["RecordCounterIntake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/sessions/{id}/times": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Offers times for a service. Only after an intake without a handoff, and before a request. */
+        post: operations["FindCounterTimes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/sessions/{id}/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Asks staff for an offered time, once per session. Sending the same submission again returns the session as it is; a time that can no longer be requested is a conflict, and the customer chooses again. Nothing is booked until staff confirm. */
+        post: operations["RequestCounterAppointment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/sessions/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ends the session. The shop keeps the request or booking. Closing it again changes nothing. */
+        post: operations["CloseCounterSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -529,7 +648,7 @@ export interface components {
              * @description The customer's conversation.
              */
             conversationId: string;
-            /** @description The customer's address, E.164. */
+            /** @description The customer's address: E.164, or a counter reference (ADR 0013). */
             contactAddress: string;
             /**
              * Format: uuid
@@ -736,6 +855,116 @@ export interface components {
             /** @description 1-1000 characters; surrounding spaces are removed. Null clears the field. */
             value: null | string;
         };
+        CounterBooking: {
+            /**
+             * Format: uuid
+             * @description The service.
+             */
+            serviceId: string;
+            /** @description Start and end in the shop's time zone. */
+            time: components["schemas"]["BookingInterval"];
+            /** @description Name, duration and estimate. */
+            terms: components["schemas"]["BookingTerms"];
+            /** @description The time, written for the customer. */
+            timeText: string;
+            /** @description The estimate, written for the customer. */
+            estimateText: string;
+        };
+        /** @description What the customer typed and answered. Every answer is required: there is no default for a safety question. */
+        CounterIntakeRequest: {
+            /** @description The device, 1-1000 characters. */
+            device: string;
+            /** @description What is wrong, 1-1000 characters. */
+            problem: string;
+            /** @description Smoke, fire, sparks, a burning smell, hissing or extreme heat now. */
+            urgentSigns: boolean;
+            /** @description A swollen, damaged or overheating battery. */
+            batteryProblem: boolean;
+            /** @description The device got wet or had liquid on it. */
+            liquidContact: boolean;
+        };
+        CounterOffer: {
+            /**
+             * Format: uuid
+             * @description Choose it with this ID.
+             */
+            offerId: string;
+            /** @description The time and terms offered. */
+            booking: components["schemas"]["CounterBooking"];
+        };
+        CounterOfferList: {
+            /** @description Times that can be requested now, earliest first. Empty if none. */
+            items: components["schemas"]["CounterOffer"][];
+        };
+        CounterOutcome: {
+            /** @description Pending (staff have not decided), Confirmed, Rejected, Cancelled (after it was confirmed) or Withdrawn. */
+            status: string;
+            /** @description What the customer asked for, as they saw it. */
+            requested: components["schemas"]["CounterBooking"];
+            booked: null | components["schemas"]["CounterBooking"];
+        };
+        /** @description Asks staff for an offered time. Staff confirm or reject it; nothing is booked yet. */
+        CounterRequestRequest: {
+            /**
+             * Format: uuid
+             * @description The device's ID for this request. Sending it again returns the same result.
+             */
+            submissionId: string;
+            /** Format: uuid */
+            offerId: string;
+            /** @description The customer's name, 1-100 characters. */
+            name: string;
+            /** @description A phone number staff can call: 5-30 characters of digits, spaces, +, -, ( and ). */
+            phone: string;
+        };
+        CounterServiceList: {
+            /** @description The shop's services that are not archived, by name. */
+            items: components["schemas"]["CounterServiceResponse"][];
+        };
+        CounterServiceResponse: {
+            /**
+             * Format: uuid
+             * @description The service.
+             */
+            id: string;
+            /** @description Name, duration and estimate. */
+            terms: components["schemas"]["BookingTerms"];
+            /** @description The estimate, written for the customer. */
+            estimateText: string;
+        };
+        CounterSessionResponse: {
+            /**
+             * Format: uuid
+             * @description Names the session in every later call, together with this device's sign-in.
+             */
+            sessionId: string;
+            /** @description For the customer and staff to recognize the request, such as K-7Q2M9XKD. It authorizes nothing. */
+            reference: string;
+            /** @description Intake, ChooseTime, HandedToStaff or Submitted. */
+            stage: string;
+            /** @description When staff took over: the fixed text to show the customer. Never a model's. */
+            handoffText: null | string;
+            outcome: null | components["schemas"]["CounterOutcome"];
+            /**
+             * Format: date-time
+             * @description When the session ends unless the device changes something before.
+             */
+            idleExpiresAt: string;
+            /**
+             * Format: date-time
+             * @description When the session ends at the latest.
+             */
+            expiresAt: string;
+        };
+        CounterTimesRequest: {
+            /** Format: uuid */
+            serviceId: string;
+            /**
+             * Format: date
+             * @description First shop-local date to look at; today if absent. Up to a week is shown.
+             */
+            from: null | string;
+        };
         /** @description A new closure. Dates and minutes must be present: both minutes null means all day, so leaving them out by mistake must not close the shop for longer than intended. The reason may be left out. */
         CreateClosureRequest: {
             /**
@@ -796,7 +1025,7 @@ export interface components {
             field: string;
             /** @description What counts now. Null if nothing was recorded or staff cleared it. */
             value: null | string;
-            /** @description Who that is from: Assistant or Staff. Null if nothing was recorded. */
+            /** @description Who that is from: Assistant, Customer (at the counter) or Staff. Null if nothing was recorded. */
             author: null | string;
             /** @description What the assistant recorded first. Null if it recorded nothing. */
             assistantValue: null | string;
@@ -812,7 +1041,7 @@ export interface components {
         IntakeRevisionResponse: {
             /** @description Null if staff cleared the field. */
             value: null | string;
-            /** @description Assistant or Staff. */
+            /** @description Assistant, Customer or Staff. */
             author: string;
             /** @description Who of the staff. Null for the assistant, or if the account is gone. */
             staffEmail: null | string;
@@ -918,7 +1147,7 @@ export interface components {
              * @description Where the customer asked.
              */
             conversationId: string;
-            /** @description The customer's address, E.164. */
+            /** @description The customer's address: E.164, or a counter reference such as K-7Q2M9XKD (ADR 0013). */
             contactAddress: string;
             /** @description Confirming then needs the no-message acknowledgement. */
             isOptedOut: boolean;
@@ -3079,6 +3308,373 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    StartCounterSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterSessionResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetCounterServices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterServiceList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetCounterSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterSessionResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RecordCounterIntake: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterIntakeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterSessionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    FindCounterTimes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterTimesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterOfferList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RequestCounterAppointment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterSessionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CloseCounterSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -106,7 +106,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
             migrationBuilder.AddCheckConstraint(
                 name: "ck_customer_contacts_address",
                 table: "customer_contacts",
-                sql: "(channel = 'Simulated' AND address ~ '^\\+[1-9][0-9]{1,14}$') OR (channel = 'Counter' AND address ~ '^K-[0-9A-Z]{8}$')");
+                sql: "(channel <> 'Simulated' OR address ~ '^\\+[1-9][0-9]{1,14}$') AND (channel <> 'Counter' OR address ~ '^K-[0-9A-Z]{8}$')");
 
             migrationBuilder.AddCheckConstraint(
                 name: "ck_customer_contacts_channel",

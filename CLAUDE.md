@@ -83,3 +83,5 @@ Requirements: docs/plan.md.
 - Evals (ADR 0012): fixtures are versioned; never tune a prompt on `heldout` cases. Keep model behaviour and application
   enforcement graded apart, and incomplete evidence never a pass. CI runs offline replay only: no credential, no provider
   request. A model-reported hazard (`hand_off` with `hazard`) ends through `TurnEndings` with the approved text.
+- Counter (ADR 0013): a `Counter` account reaches `/api/counter` only; the default policy admits owners and staff only.
+  A session is found by its ID and the signed-in device, never by its reference. No model runs on counter messages.

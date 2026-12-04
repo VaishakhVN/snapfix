@@ -170,8 +170,8 @@ public static class ConversationEndpoints
         ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
-        // Every conversation is on the simulated channel until M8.
-        var maxLength = channels.Single().Capabilities.MaxTextLength;
+        // The strictest channel's limit, so that a reply fits whichever channel its conversation uses (ADR 0013).
+        var maxLength = channels.Min(c => c.Capabilities.MaxTextLength);
         var errors = ReplyRules.Validate(request.ClientMessageId, request.Text, maxLength);
         if (errors.Count > 0)
         {

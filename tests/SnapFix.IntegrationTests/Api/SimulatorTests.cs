@@ -353,6 +353,8 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
     {
         var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
         using var client = await SignInAsync(shop);
+        using var device = fixture.Api.CreateApiClient(); // only a counter device gets as far as the counter's check
+        await device.SignInAsync(await shop.AddCounterDeviceAsync(fixture.Api.Services), shop.OwnerPassword, Ct);
         var routes = fixture.Api.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.Metadata.GetMetadata<WriteClassification>() is not null
                 && e.Metadata.GetMetadata<IHttpMethodMetadata>() is { HttpMethods.Count: > 0 })
@@ -361,6 +363,7 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
         Assert.True(routes.Count > 10);
 
         client.RemoveAntiforgeryToken();
+        device.RemoveAntiforgeryToken();
 
         // Binds for every route, so that each gets as far as the check.
         const string bodyForAll = """
@@ -369,7 +372,9 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
              "durationMinutes":30,"priceMin":null,"priceMax":null,"clientMessageId":"00000000-0000-0000-0000-000000000000","text":"",
              "serviceId":"00000000-0000-0000-0000-000000000000","startsAt":"2026-12-03T10:00:00Z","endsAt":"2026-12-03T11:00:00Z",
              "terms":{"name":"","durationMinutes":1,"estimateKind":"","estimateMin":null,"estimateMax":null,"estimateCurrency":null},
-             "acceptsChanges":false,"acknowledgesNoMessage":false,"enabled":false,"value":null}
+             "acceptsChanges":false,"acknowledgesNoMessage":false,"enabled":false,"value":null,
+             "device":"","problem":"","urgentSigns":false,"batteryProblem":false,"liquidContact":false,"from":null,"phone":"",
+             "submissionId":"00000000-0000-0000-0000-000000000000","offerId":"00000000-0000-0000-0000-000000000000"}
             """;
         foreach (var withHeader in new[] { false, true })
         {
@@ -381,7 +386,8 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
                 request.Content = route.RoutePattern.RawText!.Contains("simulator", StringComparison.Ordinal)
                     ? Form(shop, "1", "")
                     : new StringContent(bodyForAll, Encoding.UTF8, "application/json");
-                using var response = await client.Http.SendAsync(request, Ct);
+                var sender = route.RoutePattern.RawText!.StartsWith("/api/counter", StringComparison.Ordinal) ? device : client;
+                using var response = await sender.Http.SendAsync(request, Ct);
                 var text = await response.Content.ReadAsStringAsync(Ct);
                 Assert.NotEqual(HttpStatusCode.InternalServerError, response.StatusCode);
                 Assert.True(
@@ -391,6 +397,7 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
             }
 
             await client.RefreshAntiforgeryTokenAsync(Ct);
+            await device.RefreshAntiforgeryTokenAsync(Ct);
         }
     }
 
