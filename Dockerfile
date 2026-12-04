@@ -44,7 +44,7 @@ ENTRYPOINT ["dotnet", "SnapFix.Api.dll"]
 # migrations this version knows, so that a restore can refuse a backup from a newer version.
 FROM postgres:17-bookworm AS backup
 RUN apt-get update \
- && apt-get install -y --no-install-recommends age \
+ && apt-get install -y --no-install-recommends age tini \
  && rm -rf /var/lib/apt/lists/*
 COPY src/SnapFix.Api/Infrastructure/Persistence/Migrations/ /tmp/migrations/
 RUN mkdir -p /usr/local/share/snapfix /usr/local/lib/snapfix \
@@ -53,4 +53,5 @@ RUN mkdir -p /usr/local/share/snapfix /usr/local/lib/snapfix \
  && rm -rf /tmp/migrations
 COPY --chmod=0755 scripts/backup/snapfix-backup.sh /usr/local/bin/snapfix-backup
 COPY --chmod=0755 scripts/backup/entry.sh /usr/local/lib/snapfix/entry.sh
-ENTRYPOINT ["snapfix-backup"]
+# tini, with -g, passes Ctrl+C and stop signals to the whole tool (pg_restore, age, tar), so that it ends promptly.
+ENTRYPOINT ["tini", "-g", "--", "snapfix-backup"]

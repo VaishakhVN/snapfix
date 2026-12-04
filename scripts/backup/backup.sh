@@ -40,11 +40,10 @@ recover() {
   exit "$status"
 }
 trap recover EXIT
-trap 'status=130; exit' INT TERM
+trap 'exit' INT TERM
 
 log "Stopping the API and the photo store"
 if compose stop api azurite; then
   log "Taking the backup"
-  compose run --rm -T backup create
-  status=$?
+  compose run --rm -T backup create && status=0
 fi

@@ -28,7 +28,7 @@ import { Browser, checks, expect, makeCertificate, run, strongPassword } from ".
 
 const LIVE = "snapfix-backup-test";
 const restored = (n) => `${LIVE}-restored-${n}`;
-const PROJECTS = [LIVE, restored(1), restored(2), restored(3), restored(4)];
+const PROJECTS = [LIVE, restored(1), restored(2), restored(3), restored(4), restored(5)];
 const TOOL_IMAGE = "snapfix/backup:local";
 const NAME_RE = /^snapfix-\d{8}T\d{6}Z\.age$/;
 
@@ -485,7 +485,7 @@ async function main() {
   }
 
   for (const [n, shell] of shells.entries()) {
-    const target = restored(4 - n);
+    const target = restored(4 + n);
     await check(`a restore through ${shell.name} brings back the data, its protection, the photos and the accounts`, async () => {
       try {
         await restoreAndCompare(shell, target);

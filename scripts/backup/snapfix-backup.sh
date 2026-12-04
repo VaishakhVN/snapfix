@@ -16,6 +16,8 @@
 # customer's data.
 set -Eeuo pipefail
 umask 077
+# Ctrl+C or a stop ends the tool through its EXIT traps (tini passes the signal on, ADR 0015).
+trap 'exit 130' INT TERM
 
 readonly FORMAT=1
 readonly DB=snapfix
