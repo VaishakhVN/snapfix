@@ -19,8 +19,9 @@ separate decisions** by the owner, and none has been made.
 | 2 | Model session: IDs, whole-round validation, input limits, deadline ([ADR 0008](adr/0008-model-session.md)) | Merged (#64, `8a0fa16`) |
 | 3 | Usage ledger: reservations, settlement, recovery, metadata audit, owner usage endpoint ([ADR 0009](adr/0009-model-usage-ledger.md)) | Merged (#65, `154ec86`) |
 | 4 | Photos for the model: exchange selection, RLS-checked reads, bounded preparation, observation gate ([ADR 0010](adr/0010-photos-for-the-model.md)) | Merged (#66, `25c58fe`) |
-| 5 | Anthropic adapter, offline: live-access switch, background readiness, zero SDK retries, sanitized failures, bound analysis ([ADR 0011](adr/0011-anthropic-provider-adapter.md)) | See the pull requests |
-| 6 | Evaluation harness | Plan to be reviewed before any code |
+| 5 | Anthropic adapter, offline: live-access switch, background readiness, zero SDK retries, sanitized failures, bound analysis ([ADR 0011](adr/0011-anthropic-provider-adapter.md)) | Merged (#67, `2d46bd1`) |
+| 6 | Evaluation harness, offline replay: versioned fixtures, two grades, thresholds, controls, model-reported hazards ([ADR 0012](adr/0012-evaluation-harness.md)) | See the pull requests |
+| 7 | First live smoke test | Decision to be brought back: bound, reservation, budget, what is sent |
 
 | M4 PR | Content | Status |
 |---|---|---|
@@ -43,7 +44,7 @@ Migrations of M4: archived services through `ConversationHazard`. All ran on tes
 | Photos for the assistant | `SendImages` is off (ADR 0011). Sending photos to a provider is a separate data-sharing decision |
 | **A defensible input bound** | ADR 0011, section 4: only the model's context window is documented. Accept it, with allowances to match, or find a tighter documented bound. Until then every inference is denied before HTTP |
 | Live access, key, prices, spend ceiling | Separate decisions (ADR 0011). The ceiling is zero |
-| An evaluation of prompt, tools and templates | M5 PR 6 |
+| A live evaluation against the configured model | The harness exists (ADR 0012); live acceptance is pending: 100% hard-policy, ≥ 90% quality |
 
 ## Carried forward
 
@@ -80,6 +81,6 @@ The audit's "Known limits" lists what nobody has verified.
 ## To resume
 
 > SnapFix Milestone 5 is in progress; check which of its PRs are merged. Read `CLAUDE.md`, `docs/session-handoff.md` and
-> ADRs 0006 to 0011, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
+> ADRs 0006 to 0012, then compare them with the live Git, CI, PR and Docker state and report any differences. Do not start
 > another PR, merge one, or make a provider, credential, data-sharing, live-call or spending decision until I approve it.
 > Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.

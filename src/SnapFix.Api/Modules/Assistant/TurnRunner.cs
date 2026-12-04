@@ -144,6 +144,10 @@ internal sealed class TurnRunner(
                 case SessionStep.Answered { Output: AssistantModelOutput.Reply reply }:
                     return ct => EndWithReplyAsync(messageId, reply.Value, draft, ct);
 
+                // A hazard the check before the model could not see: the approved text, and staff alerted (ADR 0012).
+                case SessionStep.Answered { Output: AssistantModelOutput.HandOff { Hazard: { } seen } }:
+                    return ct => EndWithReportedHazardAsync(messageId, Handoffs.For(seen), draft, ct);
+
                 case SessionStep.Answered { Output: AssistantModelOutput.HandOff }:
                     return ct => EndWithHandoffAsync(messageId, HandoffReason.Requested, ct, draft);
 
@@ -285,6 +289,22 @@ internal sealed class TurnRunner(
         }
 
         await HandOffAsync(turn, Handoffs.General(reason), cancellationToken);
+    }
+
+    /// <summary>
+    /// As a hazard found before the model: a newer message does not stop it. What the turn noted is kept only while the turn
+    /// still applies, as with any handoff; a request is dropped.
+    /// </summary>
+    private async Task EndWithReportedHazardAsync(
+        Guid messageId, Handoff hazard, TurnDraft draft, CancellationToken cancellationToken)
+    {
+        var turn = await LockAsync(messageId, cancellationToken);
+        if (await AppliesAsync(turn, cancellationToken))
+        {
+            await RecordIntakeAsync(turn.ConversationId, draft, cancellationToken);
+        }
+
+        await endings.EndWithHazardAsync(turn, hazard, cancellationToken);
     }
 
     private async Task EndWithHazardAsync(Guid messageId, Handoff hazard, CancellationToken cancellationToken) =>

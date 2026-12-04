@@ -281,6 +281,31 @@ public sealed class AnthropicModelTests
     }
 
     [Theory]
+    [InlineData("Urgent", Hazard.Urgent)]
+    [InlineData("Battery", Hazard.Battery)]
+    [InlineData("Liquid", Hazard.Liquid)]
+    public async Task A_handoff_may_name_a_hazard_the_model_saw(string name, Hazard hazard)
+    {
+        var answer = await AnswerAsync(MessageJson(
+            "tool_use", $$$"""{"type":"tool_use","id":"toolu_h","name":"hand_off","input":{"hazard":"{{{name}}}"} }"""));
+
+        Assert.Equal(new AssistantModelOutput.HandOff(hazard), answer.Output);
+    }
+
+    [Theory]
+    [InlineData("""{"hazard":"Fire"}""")]
+    [InlineData("""{"hazard":"0"}""")]
+    [InlineData("""{"hazard":1}""")]
+    [InlineData("""{"hazard":"Liquid","note":"x"}""")]
+    public async Task A_handoff_with_anything_else_is_rejected(string input)
+    {
+        var answer = await AnswerAsync(MessageJson(
+            "tool_use", $$$"""{"type":"tool_use","id":"toolu_h","name":"hand_off","input":{{{input}}} }"""));
+
+        Assert.Equal(new AssistantModelOutput.Rejected("invalid-handoff"), answer.Output);
+    }
+
+    [Theory]
     [InlineData("max_tokens")]
     [InlineData("pause_turn")]
     [InlineData("model_context_window_exceeded")]

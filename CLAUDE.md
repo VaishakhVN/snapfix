@@ -80,3 +80,6 @@ Requirements: docs/plan.md.
 - Anthropic (ADR 0011): nothing leaves the process unless `Assistant:Anthropic:LiveAccess` is set, whatever else is configured;
   `LiveAccessGate` stays directly above the network. SDK retries stay zero. Keep the explicit key, base URL and telemetry off.
   Failures reach the session only through `AnthropicErrors.Sanitize`. No inference without a defensible bound (section 4).
+- Evals (ADR 0012): fixtures are versioned; never tune a prompt on `heldout` cases. Keep model behaviour and application
+  enforcement graded apart, and incomplete evidence never a pass. CI runs offline replay only: no credential, no provider
+  request. A model-reported hazard (`hand_off` with `hazard`) ends through `TurnEndings` with the approved text.

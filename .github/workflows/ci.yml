@@ -27,6 +27,14 @@ jobs:
       - run: dotnet build SnapFix.slnx -c Release
       # Integration tests start PostgreSQL through Testcontainers (Docker is preinstalled on the runner).
       - run: dotnet test SnapFix.slnx -c Release --no-build
+      # Offline replay only (ADR 0012): no credential, no provider request. Not evidence of a live model's behaviour.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: eval-offline-replay
+          path: tests/SnapFix.IntegrationTests/bin/Release/net10.0/eval-reports
+          if-no-files-found: warn
+          retention-days: 30
 
   frontend:
     name: Frontend (lint, typecheck, unit tests, API types)

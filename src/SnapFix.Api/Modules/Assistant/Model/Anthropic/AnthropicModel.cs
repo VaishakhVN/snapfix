@@ -183,7 +183,7 @@ internal sealed class AnthropicModel(
             }
 
             return uses[0].Name == AnthropicPrompt.HandOff
-                ? uses[0].Input.Count == 0 ? new AssistantModelOutput.HandOff() : new AssistantModelOutput.Rejected("invalid-handoff")
+                ? (AssistantModelOutput?)ReadHandOff(uses[0].Input) ?? new AssistantModelOutput.Rejected("invalid-handoff")
                 : ReadReply(uses[0].Input) is { } reply
                     ? new AssistantModelOutput.Reply(reply)
                     : new AssistantModelOutput.Rejected("invalid-reply");
@@ -202,6 +202,15 @@ internal sealed class AnthropicModel(
 
         return new AssistantModelOutput.CallTools(calls) { ProviderState = echo };
     }
+
+    /// <summary>No arguments, or exactly a known hazard's name.</summary>
+    private static AssistantModelOutput.HandOff? ReadHandOff(IReadOnlyDictionary<string, JsonElement> input) => input.Count switch
+    {
+        0 => new AssistantModelOutput.HandOff(),
+        1 when input.TryGetValue("hazard", out var hazard) && hazard.ValueKind == JsonValueKind.String
+            && Enum.GetNames<Hazard>().Contains(hazard.GetString()) => new AssistantModelOutput.HandOff(Enum.Parse<Hazard>(hazard.GetString()!)),
+        _ => null,
+    };
 
     private static AssistantReply? ReadReply(IReadOnlyDictionary<string, JsonElement> input)
     {
