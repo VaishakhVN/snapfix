@@ -501,3 +501,90 @@ label.check,
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+/* The counter tablet (ADR 0013): one customer at a time, large touch targets. */
+.counter-page {
+  min-height: 100vh;
+  font-size: 1.15rem;
+}
+
+.counter {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.counter-card h1 {
+  font-size: 1.8rem;
+}
+
+.counter button.large {
+  font-size: 1.2rem;
+  padding: 14px 28px;
+}
+
+.counter .choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.counter .choice-button {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  font-size: 1.1rem;
+}
+
+.counter .question {
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+
+.counter .question legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+.counter .choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  margin-right: 32px;
+}
+
+.counter .choice input {
+  width: 24px;
+  height: 24px;
+}
+
+.counter .handoff {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.counter .reference {
+  font-size: 1.4rem;
+  letter-spacing: 0.05em;
+}
+
+.counter-staff {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.counter button.small {
+  font-size: 0.85rem;
+  padding: 4px 10px;
+}

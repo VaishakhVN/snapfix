@@ -10,12 +10,14 @@ export interface DisposableShop {
   readonly name: string;
   readonly ownerEmail: string;
   readonly staffEmail: string;
+  /** The shop's counter tablet: an account that reaches the counter only (ADR 0013). */
+  readonly counterEmail: string;
 }
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
- * A new, unconfigured shop in Chicago with an owner and a staff member, for one test that writes. The
+ * A new, unconfigured shop in Chicago with an owner, a staff member and a counter device, for one test that writes. The
  * seeded shops stay as they are, and tests can run in parallel or again.
  *
  * It goes straight into the database because no onboarding endpoint exists yet. The accounts exist only in
@@ -28,6 +30,7 @@ export function createDisposableShop(): DisposableShop {
     name: `E2E ${id}`,
     ownerEmail: `owner-${id}@e2e.test`,
     staffEmail: `staff-${id}@e2e.test`,
+    counterEmail: `counter-${id}@e2e.test`,
   };
   // Every value is generated here, so there is nothing to escape.
   const account = (email: string, role: string) => `
@@ -51,10 +54,11 @@ export function createDisposableShop(): DisposableShop {
     VALUES (gen_random_uuid(), '${id}', 'Simulated', 'sim-${id}');
     ${account(shop.ownerEmail, "Owner")}
     ${account(shop.staffEmail, "Staff")}
+    ${account(shop.counterEmail, "Counter")}
     COMMIT;
     SELECT count(*) FROM users JOIN user_roles ON user_id = users.id WHERE tenant_id = '${id}';`);
-  if (output !== "2") {
-    throw new Error(`Expected 2 accounts in the disposable shop but found "${output}". Is the stack seeded?`);
+  if (output !== "3") {
+    throw new Error(`Expected 3 accounts in the disposable shop but found "${output}". Is the stack seeded?`);
   }
   return shop;
 }

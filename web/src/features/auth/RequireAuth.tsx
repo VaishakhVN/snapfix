@@ -1,7 +1,10 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useSession } from "./session";
 
-/** Renders nested routes only for a signed-in user; otherwise redirects to the login page. */
+/**
+ * Renders nested routes only for a signed-in owner or staff member; otherwise redirects to the login page. A counter device
+ * reaches nothing else (ADR 0013), so it goes to the counter before any staff page asks the server for anything.
+ */
 export function RequireAuth() {
   const session = useSession();
   const location = useLocation();
@@ -17,6 +20,10 @@ export function RequireAuth() {
 
   if (!session.data) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+
+  if (session.data.roles.includes("Counter")) {
+    return <Navigate to="/counter" replace />;
   }
 
   return <Outlet />;

@@ -37,6 +37,9 @@ Open http://localhost:8080 and sign in with a seeded owner. The password for bot
 | Northside Phone Repair | `owner@northside.test` | America/Chicago, USD |
 | Harbour Device Clinic | `owner@harbour.test` | Europe/London, GBP |
 
+Each shop also has a counter device, `counter@northside.test` and `counter@harbour.test`, with the same password. It reaches
+the counter tablet only (ADR 0013).
+
 Reset everything (including the database) with `docker compose down -v`.
 
 ### Try the assistant
@@ -46,6 +49,13 @@ in every shop. As the owner: add weekly hours and a service, then **Assistant** 
 **Simulator**, write as a customer, waiting for each answer: `Hello`, the device (`A Pixel 7 phone`), the problem (`It is
 slow`), `No`, the service's name, and the number of a time. Then decide the request under **Requests** or in the conversation.
 Any other answer, or `person`, hands over to staff. After staff let the assistant answer again, `Hello` starts over.
+
+### Try the counter tablet
+
+Sign in as a counter device: the page goes to `/counter`. As the owner, first add weekly hours and a service. A customer gives the
+device and problem, answers three safety questions, chooses a time and leaves a name and phone number. Staff decide the request
+under **Requests**, where it is listed by its `K-…` reference; the tablet shows the outcome. **Finish** starts over for the next
+customer, and so do 3 minutes without a touch.
 
 ### Inner-loop development
 

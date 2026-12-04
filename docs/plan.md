@@ -205,7 +205,7 @@ snapfix/
 │  │  ├─ Tenant.cs (platform), ShopProfile.cs (tenant-owned: name, timeZone, currency, locale)
 │  │  ├─ Contracts/
 │  │  └─ Endpoints: GET /api/shop
-│  └─ Development/DevSeeder.cs       # Development only: 2 shops, 1 owner each; values in appsettings.Development.json
+│  └─ Development/DevSeeder.cs       # Development only: 2 shops, 1 owner and 1 counter device each; values in appsettings.Development.json
 ├─ tests/SnapFix.UnitTests/         # xUnit
 ├─ tests/SnapFix.IntegrationTests/  # xUnit + Testcontainers Postgres + WebApplicationFactory
 │  └─ Fixtures/PostgresFixture.cs   # creates roles, applies migrations as migrator, app connects as snapfix_app

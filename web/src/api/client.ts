@@ -49,6 +49,15 @@ export type Handling = components["schemas"]["ConversationHandling"];
 export type AssistantSettings = components["schemas"]["AssistantSettingsResponse"];
 export type Intake = components["schemas"]["IntakeResponse"];
 export type IntakeField = components["schemas"]["IntakeFieldResponse"];
+export type CounterSession = components["schemas"]["CounterSessionResponse"];
+export type CounterOutcome = components["schemas"]["CounterOutcome"];
+export type CounterBooking = components["schemas"]["CounterBooking"];
+export type CounterService = components["schemas"]["CounterServiceResponse"];
+export type CounterServiceList = components["schemas"]["CounterServiceList"];
+export type CounterOffer = components["schemas"]["CounterOffer"];
+export type CounterOfferList = components["schemas"]["CounterOfferList"];
+export type CounterIntakeRequest = components["schemas"]["CounterIntakeRequest"];
+export type CounterRequestRequest = components["schemas"]["CounterRequestRequest"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 
