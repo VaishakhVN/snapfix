@@ -91,6 +91,10 @@ warning. Only TLS 1.2 and 1.3 are accepted.
     whatever a port rule says. `scripts/https/windows-firewall.ps1` checks this; with `-Apply` (as administrator) it limits
     Docker's rules to the Private profile and the local subnet, and adds a SnapFix rule for the port alone. It refuses
     unless the shop's network is Private. Docker Desktop may restore its rules on update: run the check after each update.
+  - That limit applies to **every** port Docker Desktop publishes on the computer, not only SnapFix's. Other workloads
+    become reachable from the local subnet of a Private network only. The script prints each rule's current values and
+    the command that restores them before it changes anything, and `-Apply -WhatIf` changes nothing. The README gives the
+    review and reversal steps.
   - On Linux, Docker writes its own iptables rules, ahead of ufw. The documented setup uses the `DOCKER-USER` chain to admit
     the HTTPS port from the local subnet only.
 
