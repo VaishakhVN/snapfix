@@ -10,7 +10,7 @@
 //
 // It checks that:
 // - `up` never migrates: on a new installation and after the next version is built, the API refuses to start and the
-//   database is unchanged. The upgrade script installs a new installation, and does nothing when run again;
+//   database is unchanged. The upgrade script installs a new installation; run again, it backs up and changes no data;
 // - while an upgrade runs, a backup, a restore and another upgrade are refused (bash and PowerShell exclude each other);
 // - interrupted with Ctrl+C before or after its backup, or during the migration (through every shell), or with a failing
 //   migration, an upgrade leaves the database as it was and the previous version running, with the same sign-ins;
@@ -216,6 +216,11 @@ async function previousRunsAsBefore(before) {
   expect(await signedIn(), "The owner's sign-in from before does not work.");
 }
 
+/** "This version" is the images this version's upgrade script installed: two builds of one source may differ. */
+function thisVersionIsLocal() {
+  for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:local`, `snapfix/${image}:${CURRENT_TAG}`]);
+}
+
 /** Brings the installation back to this version, as it was after installation, for the next check. Test only. */
 function backToThisVersion() {
   setFault(null);
@@ -270,10 +275,8 @@ async function main() {
     const result = thisVersion(shell);
     expect(result.status === 0 && /Installed/.test(result.stderr), describe(result));
     expect(latest() === currentLatest, `The database is at ${latest()}.`);
-    const describeImage = (ref) => run("docker", ["image", "inspect", "-f", "{{.Id}} {{.Created}} {{len .RootFS.Layers}}", ref]).stdout.trim();
-    expect(apiRunning() && apiImage() === imageId(`snapfix/api:${CURRENT_TAG}`),
-      `The API does not run this version: it runs ${apiImage()}; this version is ${describeImage(`snapfix/api:${CURRENT_TAG}`)}, `
-      + `snapfix/api:local is ${describeImage("snapfix/api:local")}.`);
+    expect(apiRunning() && apiImage() === imageId("snapfix/api:local"), "The API does not run snapfix/api:local.");
+    thisVersionIsLocal();
   });
 
   // A shop: its owner signed in, staff, a service.
@@ -295,11 +298,15 @@ async function main() {
   const envHash = sha256(envFile);
   const tlsHash = ["server.crt", "server.key", "ca.crt"].map((file) => tool(`sha256sum /w/tls/${file}`)).join("");
 
-  await check("the upgrade script run again at the same version changes nothing", async () => {
-    const started = startedAt();
+  await check("the upgrade script run again at the same version takes a backup, and changes no data or sign-in", async () => {
+    const taken = backupFiles().length;
     const result = thisVersion(shell);
-    expect(result.status === 0 && /Already at this version/.test(result.stderr), describe(result));
-    expect(startedAt() === started, "The API was restarted.");
+    expect(result.status === 0 && /Upgraded/.test(result.stderr), describe(result));
+    expect(backupFiles().length === taken + 1, "No backup was taken.");
+    expect(apiRunning() && apiImage() === imageId("snapfix/api:local"), "The API does not run snapfix/api:local.");
+    expect(latest() === currentLatest && data() === before && !appBlocked(), "The database changed.");
+    expect(await signedIn(), "The owner's sign-in from before does not work.");
+    thisVersionIsLocal();
   });
 
   await check("an ordinary start of the next version refuses, and does not migrate", async () => {

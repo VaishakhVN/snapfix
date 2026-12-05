@@ -21,7 +21,7 @@ name: ${SNAPFIX_PROJECT:-snapfix-prod}
 x-photo-store: &photo-store mcr.microsoft.com/azure-storage/azurite:3.38.0
 
 # The backup tool (Dockerfile target "backup", ADR 0015). Never started by `up`: the host scripts run it. Only the backup
-# service builds its image: several builds of one tag would race, and give it a different ID each time (ADR 0017).
+# service builds its image: several builds of one tag would race for it (ADR 0017).
 x-backup-tool: &backup-tool
   image: snapfix/backup:${SNAPFIX_IMAGE_TAG:-local}
   profiles: [tools]
@@ -66,11 +66,6 @@ services:
     image: snapfix/migrator:${SNAPFIX_IMAGE_TAG:-local}
     build:
       context: .
-      # The same source must give the same image ID, because the upgrade script compares image IDs (ADR 0017): no build
-      # attestations, and a fixed time in the image's metadata. Both would otherwise carry the time of the build.
-      provenance: false
-      args:
-        SOURCE_DATE_EPOCH: "0"
       target: migrator
     profiles: [tools]
     command:
@@ -100,11 +95,6 @@ services:
     image: snapfix/api:${SNAPFIX_IMAGE_TAG:-local}
     build:
       context: .
-      # The same source must give the same image ID, because the upgrade script compares image IDs (ADR 0017): no build
-      # attestations, and a fixed time in the image's metadata. Both would otherwise carry the time of the build.
-      provenance: false
-      args:
-        SOURCE_DATE_EPOCH: "0"
       target: app
     environment:
       ASPNETCORE_ENVIRONMENT: Production
@@ -156,9 +146,6 @@ services:
     build:
       context: .
       target: backup
-      provenance: false # see the API's build
-      args:
-        SOURCE_DATE_EPOCH: "0"
     volumes:
       - blobdata:/photos:ro
       # Unset, this is an empty volume without the destination marker, and every backup is refused.

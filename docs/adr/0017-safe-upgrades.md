@@ -54,16 +54,17 @@ running API's ID after starting it. `snapfix/*:local` is moved to the pinned ima
 version. A re-tag of `local` during an upgrade changes nothing (tested). The images that ran before are tagged
 `before-upgrade-<time>`, for a rollback.
 
-The same source must build to the same image ID: that is how a repeated run recognises the version already running.
-Compose builds without attestations, and with `SOURCE_DATE_EPOCH=0`, so no build time goes into an image. `docker images`
-shows them as created in 1970. Only the backup service builds the tool's image: four services building one tag would race.
+Two builds of the same source need not give the same image ID (they did not on CI's Linux runner), so the script never
+decides from image IDs that a version is already running. Only the backup service builds the tool's image: four services
+building one tag would race for it.
 
 ### 4. The procedure
 Before any downtime, while SnapFix runs:
 1. take the lock; build and pin;
 2. read the database's version with the new tool (`version-status`), using the same comparison as the API:
    - `fresh`: an empty database, installed without a backup;
-   - `current`: already at this version; a run that changes nothing ends here;
+   - `current`: already at this version. The same procedure runs, with a migration that has nothing to do: a repeated run
+     costs a backup and a restart, and changes no data;
    - `behind`: upgraded;
    - `newer` or `mismatch`: refused (safeguard 7);
 3. run the profile preflight with the new API, and `backup check`.
@@ -118,7 +119,7 @@ because the API no longer starts on an older database. The restore's own checks 
 Windows). It makes the "next version" from a copy of the repository with two extra SQL-only migrations. Each adds a column,
 and fails or waits (`pg_sleep`) when the migrator's role carries a test setting. The test covers:
 - a fresh install;
-- a run that changes nothing;
+- a repeated run, which keeps the data and the sign-ins;
 - `up` refusing;
 - the lock refusing a backup, a restore and an upgrade, in both shells;
 - interruptions before and after the backup, during the migration (every shell) and after it;

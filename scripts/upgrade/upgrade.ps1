@@ -10,7 +10,7 @@
 # change between the backup and the migration. A new installation (an empty database) is installed without a backup.
 #
 # Exit codes:
-#   0  installed, upgraded, or already at this version: SnapFix runs this version
+#   0  installed or upgraded (also when the database was at this version already): SnapFix runs this version
 #   1  refused or failed, and nothing in the database changed: the version that ran before runs again
 #   2  not configured
 #   4  stopped for attention: SnapFix is NOT running. The printed instructions say what to do (README "Upgrades").
@@ -130,17 +130,13 @@ if ($version -eq 'fresh') {
     Write-Step "Installed. Create the shop and its owner next (README `"Production on the shop's computer`")."
     exit 0
 }
-elseif ($version -like 'current *') {
-    if ($running -eq $pinned['api'] -and "$(Get-At local ps -q --status running api)".Trim()) {
-        Write-Step 'Already at this version. Nothing was changed.'
-        exit 0
-    }
-}
+# At this version already, the same procedure runs: a backup, a migration with nothing to do, and this build started. Two
+# builds of one source need not give the same image ID, so the script does not guess that nothing changed.
 elseif ($version -like 'newer *') {
     Write-Step "REFUSED: the database was upgraded by a newer SnapFix ($($version.Substring(6))). This version must never run against it; nothing was changed. Use that newer version, or restore the backup taken before it (README `"Upgrades`")."
     exit 1
 }
-elseif ($version -notlike 'behind *') {
+elseif ($version -notlike 'behind *' -and $version -notlike 'current *') {
     Write-Step "REFUSED: the database's version is not one this SnapFix knows ($version). Nothing was changed (README `"Upgrades`")."
     exit 1
 }
