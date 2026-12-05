@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-04 (M6 Part A and Part B PRs 1–2 merged; the repository is public; Part B PR 3 proposed, not started). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-04 (M6 Part A and Part B PRs 1–2 merged; the repository is public; Part B PR 3 implemented, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -21,7 +21,7 @@ stays open until a live evaluation is separately approved.
 
 ## M6: in-store counter intake, shop-hosted
 Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-production-run-mode.md) (production mode),
-[ADR 0015](adr/0015-backup-and-restore.md) (backups).
+[ADR 0015](adr/0015-backup-and-restore.md) (backups), [ADR 0016](adr/0016-https-on-the-shop-network.md) (HTTPS).
 
 | M6 PR | Content | Status |
 |---|---|---|
@@ -29,7 +29,7 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 | A2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70) | **Merged** as `38d5b5c`. Part A is complete |
 | B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Merged** as `31eb364` |
 | B2 | Encrypted backups and a tested restore, [#74](https://github.com/VaishakhVN/snapfix/pull/74) | **Merged** as `822f79a` |
-| B3 | HTTPS on the shop's network (proposed, see Next action) | **Not started**. Needs the owner's approval of its design |
+| B3 | HTTPS on the shop's network (branch `m6b-pr3-https`) | **In review**. Design approved 2026-12-04; do not merge without the owner's approval |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -64,7 +64,12 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
   one.
 - **Owner-managed staff and device accounts** in the app (add, disable, reset). Today only the admin commands add them, and
   nothing removes them.
-- HTTPS on the shop's network for staff devices and the tablet. Until then, production listens on `127.0.0.1` only.
+- HTTPS on the shop's network: built in B3 (ADR 0016). What remains after it needs the shop's hardware:
+  - installing the CA on the shop's actual iPad or Android devices, and which of them enforce the CA's name constraints;
+  - the client address Kestrel sees on the shop's own computer. On Docker Desktop it is the bridge gateway for every
+    device (measured), so the sign-in rate limit is one bucket for the whole shop;
+  - the firewall on the shop's real network (`scripts/https/windows-firewall.ps1 -Apply`, run by the owner as
+    administrator), and the router's local DNS for `snapfix.home.arpa`.
 - **Backups and a tested restore**: built in B2 (open, ADR 0015). What remains after it:
   - the **restore drill on the shop's computer**, which the owner runs and records (README "Backups");
   - restoring a backup made by an older **release**. The test restores a backup from the previous database version (one
@@ -103,8 +108,11 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
    - Ctrl+C during a backup and during a restore works through bash, PowerShell 7 and Windows PowerShell 5.1 (locally:
      24/24);
    - the photos-left-out mutation is caught by the restored-photo comparison itself.
-3. **Next: Part B PR 3, HTTPS on the shop's network.** Proposed to the owner on 2026-12-04 with its design decisions,
-   security considerations and acceptance criteria. **Do not start it before the owner approves the design.**
+3. **Part B PR 3, HTTPS on the shop's network: in review** (design approved 2026-12-04). Kestrel serves HTTPS with a
+   certificate from the shop's own CA (cert tool `scripts/https/snapfix-cert.sh`); the API refuses a missing, expired,
+   mismatched or foreign certificate; HTTPS is published on `SNAPFIX_LAN_IP` only. `docker-compose.prod-smoke.yml` is gone:
+   the smoke test uses the real certificate path. **Do not merge without the owner's approval.** Production photo storage
+   stays a separate decision.
 
 ## Minor development issues
 - **Intermittent backend failure: a counter test reads the job before it completes (test race, to fix separately).**
@@ -129,10 +137,6 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
   - **Investigate, without weakening the test or simply raising the timeout.** Log `pg_locks` and `pg_stat_activity` when
     it times out. Look for a transaction held open longer than it should be. Consider a fault-injection point that needs
     no DDL on a shared table during the run, for example a per-test table or a seam in the code.
-- **`KEEP_SMOKE_STACK=1` loses the smoke certificate.** With it, `scripts/production-smoke.mjs` keeps the stack running but
-  still deletes its working directory, which holds the bind-mounted throwaway certificate. A kept stack then cannot restart
-  its API with HTTPS. Only local debugging uses the option; CI never sets it. Fix: keep the working directory too when the
-  stack is kept, and print its path.
 
 ## Carried forward
 Mapped by subject in plan section 7:

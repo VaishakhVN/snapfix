@@ -1,51 +1,69 @@
-// Shared by the production tests (scripts/production-smoke.mjs, scripts/backup-restore-test.mjs): random secrets, a throwaway
-// HTTPS certificate, a client that signs in the way a browser does, and the check/expect reporting.
-import { execFileSync, spawnSync } from "node:child_process";
+// Shared by the production tests (scripts/production-smoke.mjs, scripts/backup-restore-test.mjs): random secrets, the shop's
+// HTTPS name and folders, a client that signs in the way a browser does, and the check/expect reporting.
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync } from "node:fs";
+import { createSocket } from "node:dgram";
+import { chmodSync, mkdirSync } from "node:fs";
 import https from "node:https";
 import { join } from "node:path";
 
 // Identity requires a digit, which random base64url text lacks about once in sixty: the trailing 7 guarantees one.
 export const strongPassword = () => `Smoke-${randomBytes(18).toString("base64url")}-7`;
 
+/** The shop's host name in the tests: the default a shop gets (ADR 0016). */
+export const SHOP_HOST = "snapfix.home.arpa";
+
 /**
- * A throwaway certificate for localhost, in a directory of its own that is mounted into the API's container. The API runs
- * there as a user that is not this one, so the directory and both files must be readable by others. The parent (a mkdtemp
- * directory) stays private to this user.
+ * This computer's private IPv4 address on its network, as a shop's LAN address: the one its default route uses (a UDP
+ * "connect" picks the route and sends nothing). SNAPFIX_TEST_LAN_IP overrides it. The production tests publish their
+ * throwaway stack's HTTPS port there for the length of the run, as a shop would.
  */
-export function makeCertificate(work) {
-  const dir = join(work, "certs");
-  mkdirSync(dir);
-  chmodSync(dir, 0o755);
-  const certificate = join(dir, "tls.crt");
-  const key = join(dir, "tls.key");
-  execFileSync("openssl", [
-    "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
-    "-keyout", key, "-out", certificate,
-    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
-  ], { stdio: "ignore" });
-  chmodSync(certificate, 0o644);
-  chmodSync(key, 0o644); // throwaway: the API's user in the container must read it
-  return { dir, ca: readFileSync(certificate) };
+export async function lanAddress() {
+  if (process.env.SNAPFIX_TEST_LAN_IP) return process.env.SNAPFIX_TEST_LAN_IP;
+  const socket = createSocket("udp4");
+  try {
+    await new Promise((resolve, reject) => socket.connect(9, "192.0.2.1", (error) => (error ? reject(error) : resolve())));
+    const { address } = socket.address();
+    if (!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address)) {
+      throw new Error(`This computer's address ${address} is not private: set SNAPFIX_TEST_LAN_IP.`);
+    }
+    return address;
+  } finally {
+    socket.close();
+  }
 }
 
-/** HTTPS to the API on 127.0.0.1, as a browser does it: a cookie jar, and antiforgery for every write. */
+/**
+ * The folders the cert tool uses: "ca" stands in for the shop's offline CA disk, "tls" for SNAPFIX_TLS_DIR. The API's user
+ * in its container is not this one, so "tls" must be readable by others; the files in it are the tool's.
+ */
+export function certificateFolders(work) {
+  const folders = { ca: join(work, "ca"), tls: join(work, "tls") };
+  for (const dir of Object.values(folders)) {
+    mkdirSync(dir);
+    chmodSync(dir, 0o755);
+  }
+  return folders;
+}
+
+/**
+ * HTTPS to the API as a browser does it: a cookie jar, and antiforgery for every write. It connects to `address` but checks
+ * the certificate against `host` and the CA it is given, and sends that host name.
+ */
 export class Browser {
   jar = new Map();
 
-  constructor({ port, ca }) {
-    this.port = port;
-    this.ca = ca;
+  constructor({ port, ca, host = SHOP_HOST, address = "127.0.0.1" }) {
+    Object.assign(this, { port, ca, host, address });
   }
 
   request(method, path, { body, headers = {} } = {}) {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     return new Promise((resolve, reject) => {
       const request = https.request({
-        host: "127.0.0.1", port: this.port, servername: "localhost", ca: this.ca, method, path,
+        host: this.address, port: this.port, servername: this.host, ca: this.ca, method, path, agent: false,
         headers: {
-          Host: `localhost:${this.port}`,
+          Host: `${this.host}:${this.port}`,
           Accept: "application/json",
           ...(payload ? { "Content-Type": "application/json" } : {}),
           ...(this.jar.size ? { Cookie: [...this.jar].map(([name, value]) => `${name}=${value}`).join("; ") } : {}),
@@ -57,13 +75,14 @@ export class Browser {
           const at = pair.indexOf("=");
           this.jar.set(pair.slice(0, at), pair.slice(at + 1));
         }
+        const fingerprint = response.socket.getPeerCertificate?.()?.fingerprint256;
         let text = "";
         response.setEncoding("utf8");
         response.on("data", (chunk) => (text += chunk));
         response.on("end", () => {
           let json;
           try { json = text ? JSON.parse(text) : undefined; } catch { json = undefined; }
-          resolve({ status: response.statusCode, json });
+          resolve({ status: response.statusCode, json, headers: response.headers, fingerprint });
         });
       });
       request.on("error", reject);

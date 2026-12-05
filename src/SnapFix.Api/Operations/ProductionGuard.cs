@@ -16,8 +16,8 @@ public static class ProductionGuard
     public static bool Applies(IHostEnvironment environment) =>
         !environment.IsDevelopment() && !environment.IsEnvironment("Testing");
 
-    /// <summary>What is wrong, one sentence each. Empty if nothing is.</summary>
-    public static IReadOnlyList<string> Check(IConfiguration configuration)
+    /// <summary>What is wrong, one sentence each. Empty if nothing is. HTTPS is checked too (TlsCertificateCheck).</summary>
+    public static IReadOnlyList<string> Check(IConfiguration configuration, DateTimeOffset now)
     {
         var problems = new List<string>();
         void MustBeOff(string key, string reason)
@@ -57,6 +57,7 @@ public static class ProductionGuard
             problems.Add("Storage:AccountKey must not be Azurite's published development key.");
         }
 
+        problems.AddRange(TlsCertificateCheck.Check(configuration, now));
         return problems;
     }
 

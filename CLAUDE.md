@@ -88,3 +88,7 @@ Requirements: docs/plan.md.
 - Backups (ADR 0015): encrypted with age to public keys only; plaintext only in the tool's tmpfs. A restore goes only into a
   new project and checks the whole backup first. Retention runs only after a verified backup. No Data Protection keys or
   `.env.production` in a backup. The host scripts always reopen the database and restart SnapFix.
+- HTTPS (ADR 0016): Kestrel serves it with a certificate from the shop's own CA; `TlsCertificateCheck` refuses to start on a
+  missing, expired, mismatched or foreign one. Publish HTTPS on `SNAPFIX_LAN_IP` only, plain HTTP on 127.0.0.1 only, and
+  never the database or storage. The CA key lives only on its disk: never in a backup, a log or the repo. Never trust
+  forwarded headers; on Docker Desktop every device shares one client address. Never tell anyone to bypass a certificate warning.

@@ -28,7 +28,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Browser, checks, expect, makeCertificate, run, strongPassword } from "./lib/production-test.mjs";
+import { Browser, certificateFolders, checks, expect, run, SHOP_HOST, strongPassword } from "./lib/production-test.mjs";
 
 const LIVE = "snapfix-backup-test";
 const restored = (n) => `${LIVE}-restored-${n}`;
@@ -51,12 +51,14 @@ const ports = {
 };
 const account = "backuptestphotos";
 const accountKey = randomBytes(64).toString("base64");
-const composeFile = ["docker-compose.prod.yml", "docker-compose.prod-smoke.yml", "docker-compose.backup-test.yml"]
+const composeFile = ["docker-compose.prod.yml", "docker-compose.backup-test.yml"]
   .map((file) => join(root, file)).join(delimiter);
 
 // ---- Setup: the shop's secrets, a destination, and keys ----------------------------------------------------------------
 
-const { dir: certs, ca } = makeCertificate(work);
+// The shop's CA and HTTPS certificate, made by the real cert tool once the image is built. This computer only (127.0.0.1).
+const folders = certificateFolders(work);
+let ca;
 const backups = join(work, "backups");
 const elsewhere = join(work, "not-a-destination");
 const bad = join(work, "bad");
@@ -69,14 +71,15 @@ const writeEnv = (recipients) => writeFileSync(envFile, [
   `POSTGRES_PASSWORD=${strongPassword()}`,
   `SNAPFIX_MIGRATOR_PASSWORD=${appPasswords.migrator}`,
   `SNAPFIX_APP_PASSWORD=${appPasswords.app}`,
-  "SNAPFIX_ALLOWED_HOSTS=localhost",
+  `SNAPFIX_HOSTNAME=${SHOP_HOST}`,
+  "SNAPFIX_LAN_IP=127.0.0.1",
   `STORAGE_ACCOUNT_NAME=${account}`,
   `STORAGE_ACCOUNT_KEY=${accountKey}`,
   `STORAGE_PUBLIC_ENDPOINT=https://localhost:10443/${account}`,
   `SNAPFIX_HTTP_PORT=${ports.live.http}`,
-  `SMOKE_HTTPS_PORT=${ports.live.https}`,
+  `SNAPFIX_HTTPS_PORT=${ports.live.https}`,
   `BACKUP_TEST_AZURITE_PORT=${ports.live.azurite}`,
-  `SMOKE_CERT_DIR=${slash(certs)}`,
+  `SNAPFIX_TLS_DIR=${slash(folders.tls)}`,
   `SNAPFIX_BACKUP_DIR=${slash(backups)}`,
   `SNAPFIX_BACKUP_RECIPIENTS=${recipients}`,
   "",
@@ -171,8 +174,9 @@ function startScript(shell, script, { options, env } = {}) {
   return { done, interrupt: () => process.kill(-child.pid, "SIGINT") };
 }
 
-const restoreOptions = (backup, key, project, port) => ({ backup, identity: key, project, "http-port": port });
-const restoreEnv = { SMOKE_HTTPS_PORT: String(ports.restored.https), BACKUP_TEST_AZURITE_PORT: String(ports.restored.azurite) };
+const restoreOptions = (backup, key, project, port) =>
+  ({ backup, identity: key, project, "http-port": port, "https-port": ports.restored.https });
+const restoreEnv = { BACKUP_TEST_AZURITE_PORT: String(ports.restored.azurite) };
 
 // ---- Observations -----------------------------------------------------------------------------------------------------
 
@@ -309,6 +313,10 @@ async function main() {
   writeEnv(`${a} ${b}`);
 
   console.log("Starting the production stack…");
+  for (const command of ["init-ca", "issue"]) {
+    mustCompose(LIVE, ["run", "--rm", "-T", "cert", command], { env: { SNAPFIX_CA_DIR: slash(folders.ca) } });
+  }
+  ca = readFileSync(join(folders.tls, "ca.crt"));
   mustCompose(LIVE, ["run", "--rm", "-T", "backup", "init-destination"]);
   mustCompose(LIVE, ["up", "-d", "--wait"]);
 
@@ -608,7 +616,8 @@ async function main() {
 
   async function restoreOlder() {
     // The older installation uses the restored ports: no restored project is running now.
-    const env = { ...restoreEnv, SNAPFIX_HTTP_PORT: String(ports.restored.http), SNAPFIX_BACKUP_DIR: slash(olderBackups) };
+    const env = { ...restoreEnv, SNAPFIX_HTTP_PORT: String(ports.restored.http), SNAPFIX_HTTPS_PORT: String(ports.restored.https),
+      SNAPFIX_BACKUP_DIR: slash(olderBackups) };
     mustCompose(OLDER, ["up", "-d", "--wait", "postgres", "azurite"], { env });
     mustCompose(OLDER, ["run", "--rm", "-T", "--no-deps", "migrate", previous, "--connection",
       `Host=postgres;Database=snapfix;Username=snapfix_migrator;Password=${appPasswords.migrator};GSS Encryption Mode=Disable`],
@@ -671,7 +680,7 @@ try {
   }
   if (process.env.KEEP_BACKUP_TEST !== "1") {
     for (const project of PROJECTS) compose(project, ["--profile", "tools", "down", "-v", "--remove-orphans"]);
-    try { tool("rm -rf /w/backups/* /w/bad/* /w/key-a/* /w/key-b/* /w/key-c/*"); } catch { /* the image may not exist */ }
+    try { tool("rm -rf /w/backups/* /w/bad/* /w/key-a/* /w/key-b/* /w/key-c/* /w/ca/* /w/tls/* /w/tls/.issue.*"); } catch { /* the image may not exist */ }
     rmSync(work, { recursive: true, force: true });
   }
 }

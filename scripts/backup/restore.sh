@@ -2,7 +2,7 @@
 # Restores an encrypted backup into a NEW Compose project (README "Backups", ADR 0015). Linux and macOS; restore.ps1 does the
 # same on Windows.
 #
-#   scripts/backup/restore.sh --backup FILE --identity FILE --project NAME [--http-port PORT]
+#   scripts/backup/restore.sh --backup FILE --identity FILE --project NAME [--http-port PORT] [--https-port PORT]
 #
 # The whole backup is decrypted and checked before anything is created. The project must not exist: a restore never writes
 # into an existing installation, so a failed restore cannot damage one. If the restore fails or is interrupted, the new project
@@ -12,15 +12,16 @@ set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
 
 log() { printf '[%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
-usage() { echo "Usage: $0 --backup FILE --identity FILE --project NAME [--http-port PORT]" >&2; exit 2; }
+usage() { echo "Usage: $0 --backup FILE --identity FILE --project NAME [--http-port PORT] [--https-port PORT]" >&2; exit 2; }
 
-backup="" identity="" project="" port=""
+backup="" identity="" project="" port="" https_port=""
 while (($#)); do
   case "$1" in
     --backup) backup=${2:-}; shift 2 || usage ;;
     --identity) identity=${2:-}; shift 2 || usage ;;
     --project) project=${2:-}; shift 2 || usage ;;
     --http-port) port=${2:-}; shift 2 || usage ;;
+    --https-port) https_port=${2:-}; shift 2 || usage ;;
     *) usage ;;
   esac
 done
@@ -31,6 +32,9 @@ case "$project" in
 esac
 [[ -z "$port" || "$port" =~ ^[0-9]+$ ]] || usage
 [[ -n "$port" ]] && export SNAPFIX_HTTP_PORT="$port"
+# While the old installation still runs, the restored one needs ports of its own.
+[[ -z "$https_port" || "$https_port" =~ ^[0-9]+$ ]] || usage
+[[ -n "$https_port" ]] && export SNAPFIX_HTTPS_PORT="$https_port"
 
 env_file="${SNAPFIX_ENV_FILE:-.env.production}"
 [[ -f "$env_file" ]] || { log "ERROR: $env_file not found."; exit 2; }

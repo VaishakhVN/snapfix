@@ -7,8 +7,10 @@
 #
 # Backups: scripts/backup/backup.ps1 (Windows) or backup.sh (Linux), and restore.ps1 or restore.sh; see README "Backups".
 #
-# Not yet: HTTPS on the shop's network (a later M6 Part B PR). Until then the API listens on this computer only, where a
-# browser accepts the Secure sign-in cookie on http://localhost. The counter stays off until the hazard wording is reviewed.
+# HTTPS (ADR 0016): staff devices and the tablet use https://SNAPFIX_HOSTNAME or https://SNAPFIX_LAN_IP, with a certificate from
+# the shop's own CA (the "cert" tool below; README "HTTPS on the shop's network"). Only that port is published on the shop's
+# network, on that one address. Plain HTTP is published on this computer only (127.0.0.1). The database and the photo store
+# publish nothing. The counter stays off until the hazard wording is reviewed.
 name: ${SNAPFIX_PROJECT:-snapfix-prod}
 
 # The photo store's image, also recorded in every backup: a backup's photo section restores only into the same store.
@@ -34,6 +36,9 @@ x-backup-tool: &backup-tool
   # Plaintext (the database dump) exists only here, in memory, and only while the tool runs.
   tmpfs:
     - /work:mode=0700
+
+# Where the API finds its HTTPS certificate and key, and the CA's public certificate. Written by the cert tool only.
+x-tls-dir: &tls-dir ${SNAPFIX_TLS_DIR:?set in the env file (README "HTTPS on the shop's network")}
 
 services:
   postgres:
@@ -90,7 +95,17 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Database: Host=postgres;Database=snapfix;Username=snapfix_app;Password=${SNAPFIX_APP_PASSWORD};Maximum Pool Size=20;GSS Encryption Mode=Disable
-      AllowedHosts: ${SNAPFIX_ALLOWED_HOSTS:?set in the env file}
+      AllowedHosts: localhost;${SNAPFIX_HOSTNAME:?set in the env file};${SNAPFIX_LAN_IP:?set in the env file}
+      # HTTP stays for this computer and the health check; HTTPS is what the shop's devices use (ADR 0016).
+      Kestrel__Endpoints__Http__Url: http://+:8080
+      Kestrel__Endpoints__Https__Url: https://+:8443
+      Kestrel__Endpoints__Https__Certificate__Path: /var/lib/snapfix/tls/server.crt
+      Kestrel__Endpoints__Https__Certificate__KeyPath: /var/lib/snapfix/tls/server.key
+      Kestrel__Endpoints__Https__SslProtocols__0: Tls12
+      Kestrel__Endpoints__Https__SslProtocols__1: Tls13
+      Tls__HostName: ${SNAPFIX_HOSTNAME}
+      Tls__LanAddress: ${SNAPFIX_LAN_IP}
+      Tls__CaCertificatePath: /var/lib/snapfix/tls/ca.crt
       DataProtection__KeysPath: /var/lib/snapfix/keys
       Storage__ServiceEndpoint: http://azurite:10000/${STORAGE_ACCOUNT_NAME}
       Storage__PublicEndpoint: ${STORAGE_PUBLIC_ENDPOINT:?set in the env file}
@@ -100,8 +115,14 @@ services:
       Counter__Enabled: "false"
     volumes:
       - dpkeys:/var/lib/snapfix/keys
+      - type: bind
+        source: *tls-dir
+        target: /var/lib/snapfix/tls
+        read_only: true
     ports:
-      - "127.0.0.1:${SNAPFIX_HTTP_PORT:-8080}:8080" # this computer only, until the HTTPS PR
+      - "127.0.0.1:${SNAPFIX_HTTP_PORT:-8080}:8080" # plain HTTP: this computer only
+      # HTTPS on the shop's network: one explicit private address, never 0.0.0.0. Never forward this port on the router.
+      - "${SNAPFIX_LAN_IP}:${SNAPFIX_HTTPS_PORT:-443}:8443"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -125,6 +146,26 @@ services:
       postgres:
         condition: service_healthy
 
+  # The shop's CA and the API's HTTPS certificate (scripts/https/snapfix-cert.sh, ADR 0016). No network. The CA's disk is
+  # mounted only while it runs; unset, it is an empty volume and nothing can be issued.
+  cert:
+    image: snapfix/backup:local
+    build:
+      context: .
+      target: backup
+    profiles: [tools]
+    entrypoint: ["tini", "-g", "--", "snapfix-cert"]
+    network_mode: none
+    environment:
+      SNAPFIX_HOSTNAME: ${SNAPFIX_HOSTNAME}
+      SNAPFIX_LAN_IP: ${SNAPFIX_LAN_IP}
+      SNAPFIX_CA_CONNECTED: ${SNAPFIX_CA_DIR:+yes}
+    volumes:
+      - ${SNAPFIX_CA_DIR:-ca-not-connected}:/ca
+      - type: bind
+        source: *tls-dir
+        target: /tls
+
   # Checks a backup without touching any installation. The host script mounts the backup and the identity.
   restore-check:
     <<: *backup-tool
@@ -143,3 +184,4 @@ volumes:
   blobdata:
   dpkeys:
   backup-destination-unset:
+  ca-not-connected:

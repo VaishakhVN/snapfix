@@ -1,15 +1,35 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting.Internal;
 using SnapFix.Api.Operations;
+using SnapFix.TestSupport;
 
 namespace SnapFix.UnitTests.Operations;
 
 /// <summary>Outside Development and Testing, no development or test setting may be on (M6 Part B).</summary>
-public sealed class ProductionGuardTests
+public sealed class ProductionGuardTests : IClassFixture<ProductionGuardTests.Certificates>
 {
+    /// <summary>A valid installed certificate, shared by these tests (TlsCertificateCheckTests breaks it).</summary>
+    public sealed class Certificates : IDisposable
+    {
+        public TestCertificates Files { get; } = TestCertificates.Create();
+
+        public void Dispose() => Files.Dispose();
+    }
+
+    private readonly Dictionary<string, string?> _valid;
+
+    public ProductionGuardTests(Certificates certificates)
+    {
+        _valid = new Dictionary<string, string?>(Valid);
+        foreach (var (key, value) in certificates.Files.Settings())
+        {
+            _valid[key] = value;
+        }
+    }
+
     private static readonly Dictionary<string, string?> Valid = new()
     {
-        ["AllowedHosts"] = "localhost;snapfix.shop.lan",
+        ["AllowedHosts"] = $"localhost;{TestCertificates.HostName};{TestCertificates.LanAddress}",
         ["DataProtection:KeysPath"] = "/var/lib/snapfix/keys",
         ["Storage:AccountKey"] = Convert.ToBase64String(new byte[64]),
         ["Seed:Enabled"] = "false",
@@ -17,15 +37,15 @@ public sealed class ProductionGuardTests
         ["Assistant:Provider"] = "",
     };
 
-    private static IReadOnlyList<string> Check(params (string Key, string? Value)[] changes)
+    private IReadOnlyList<string> Check(params (string Key, string? Value)[] changes)
     {
-        var settings = new Dictionary<string, string?>(Valid);
+        var settings = new Dictionary<string, string?>(_valid);
         foreach (var (key, value) in changes)
         {
             settings[key] = value;
         }
 
-        return ProductionGuard.Check(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+        return ProductionGuard.Check(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), DateTimeOffset.UtcNow);
     }
 
     [Fact]

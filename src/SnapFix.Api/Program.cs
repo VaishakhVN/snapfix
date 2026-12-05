@@ -43,7 +43,8 @@ if (args is ["preflight"])
 }
 
 // Outside Development and Testing, no development or test setting may be on (see ProductionGuard).
-if (ProductionGuard.Applies(builder.Environment) && ProductionGuard.Check(builder.Configuration) is { Count: > 0 } problems)
+if (ProductionGuard.Applies(builder.Environment)
+    && ProductionGuard.Check(builder.Configuration, DateTimeOffset.UtcNow) is { Count: > 0 } problems)
 {
     throw new InvalidOperationException(
         $"SnapFix refuses to start in {builder.Environment.EnvironmentName}: {string.Join(" ", problems)}");
@@ -131,6 +132,14 @@ if (args is ["admin", .. var adminArgs])
 {
     return await AdminCommands.RunAsync(
         app.Services, adminArgs, new ConsolePasswordReader(), Console.Out, Console.Error, CancellationToken.None);
+}
+
+if (ProductionGuard.Applies(app.Environment) && TlsCertificateCheck.Expiry(app.Configuration) is { } expiry
+    && expiry - DateTimeOffset.UtcNow < TlsCertificateCheck.RenewalWarning)
+{
+    app.Logger.LogWarning(
+        "The HTTPS certificate expires on {Expiry:yyyy-MM-dd}. Renew it with the cert tool (README \"HTTPS on the shop's network\").",
+        expiry);
 }
 
 app.UseExceptionHandler();

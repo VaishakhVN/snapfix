@@ -1,5 +1,4 @@
-# For the backup and restore test only (scripts/backup-restore-test.mjs), on top of docker-compose.prod.yml and
-# docker-compose.prod-smoke.yml. Publishes the photo store on this computer, so that the test can put a photo in and read it
+# For the backup and restore test only (scripts/backup-restore-test.mjs), on top of docker-compose.prod.yml. Publishes the photo store on this computer, so that the test can put a photo in and read it
 # back after a restore. A shop never uses this file.
 services:
   azurite:

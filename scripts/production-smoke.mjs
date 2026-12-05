@@ -9,14 +9,23 @@
 // - there are no seeded accounts, and the simulator and counter routes do not exist;
 // - `admin` creates a shop with its owner, staff and a counter device. A failed run leaves nothing behind, and a repeated
 //   run changes nothing, passwords included;
-// - over HTTPS, a sign-in made before the API's container is recreated still works after it (persisted keys).
+// - over HTTPS, a sign-in made before the API's container is recreated still works after it (persisted keys);
+// - HTTPS on the shop's network (ADR 0016), with the shop's CA and certificate made by the real cert tool:
+//   - the tool makes a CA only on a CA disk, never twice, and never prints a private key;
+//   - the API refuses to start with a missing, expired, self-signed, mismatched or wrongly named certificate, without HTTPS,
+//     or with a public address;
+//   - a device on the network, trusting only the shop's CA, reaches it by name and by address; it is refused plain HTTP, the
+//     database and the photo store, TLS below 1.2, another name and another Host header;
+//   - only the API publishes ports: HTTP on 127.0.0.1, HTTPS on the one LAN address;
+//   - a renewed certificate is served after a restart, and earlier sign-ins still work.
+// The stack's HTTPS port is published on this computer's network address (SNAPFIX_TEST_LAN_IP overrides it) while it runs.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Browser, checks, expect, makeCertificate, strongPassword } from "./lib/production-test.mjs";
+import { Browser, certificateFolders, checks, expect, lanAddress, SHOP_HOST, strongPassword } from "./lib/production-test.mjs";
 
 const PROJECT = "snapfix-prod-smoke";
 if (["snapfix", "snapfix-demo", "snapfix-e2e", "snapfix-prod"].includes(PROJECT)) {
@@ -32,39 +41,44 @@ const publishedAzuriteKey =
 
 // ---- Setup ------------------------------------------------------------------------------------------------------------
 
-const { dir: certs, ca: trusted } = makeCertificate(work);
+const lan = await lanAddress();
+const folders = certificateFolders(work);
+const slash = (path) => path.replaceAll("\\", "/");
+const caDisk = { SNAPFIX_CA_DIR: slash(folders.ca) };
+let trusted; // the shop CA's public certificate, once the cert tool has made it
 
 const envFile = join(work, "smoke.env");
 writeFileSync(envFile, [
   `POSTGRES_PASSWORD=${strongPassword()}`,
   `SNAPFIX_MIGRATOR_PASSWORD=${strongPassword()}`,
   `SNAPFIX_APP_PASSWORD=${strongPassword()}`,
-  "SNAPFIX_ALLOWED_HOSTS=localhost",
+  `SNAPFIX_HOSTNAME=${SHOP_HOST}`,
+  `SNAPFIX_LAN_IP=${lan}`,
   "STORAGE_ACCOUNT_NAME=smokephotos",
   `STORAGE_ACCOUNT_KEY=${randomBytes(64).toString("base64")}`,
   "STORAGE_PUBLIC_ENDPOINT=https://localhost:10443/smokephotos",
   `SNAPFIX_HTTP_PORT=${httpPort}`,
-  `SMOKE_HTTPS_PORT=${httpsPort}`,
-  `SMOKE_CERT_DIR=${certs.replaceAll("\\", "/")}`,
+  `SNAPFIX_HTTPS_PORT=${httpsPort}`,
+  `SNAPFIX_TLS_DIR=${slash(folders.tls)}`,
   "",
 ].join("\n"));
 
 const composeArgs = (args) => [
   "compose", "-p", PROJECT,
-  "-f", join(root, "docker-compose.prod.yml"), "-f", join(root, "docker-compose.prod-smoke.yml"),
+  "-f", join(root, "docker-compose.prod.yml"),
   "--env-file", envFile, ...args,
 ];
 
 /** Runs a Compose command and returns what it did; never throws. */
-function compose(args, input) {
+function compose(args, input, env) {
   const result = spawnSync("docker", composeArgs(args), {
-    cwd: root, input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+    cwd: root, input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env },
   });
   return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
-function mustCompose(args, input) {
-  const result = compose(args, input);
+function mustCompose(args, input, env) {
+  const result = compose(args, input, env);
   if (result.status !== 0) {
     throw new Error(`docker compose ${args.join(" ")} failed (${result.status}):\n${result.stdout}\n${result.stderr}`);
   }
@@ -77,10 +91,32 @@ const sql = (query) =>
 /** One admin command in a one-off container of the API's image. The password is piped in, never an argument. */
 const admin = (args, password) => compose(["run", "--rm", "--no-deps", "-T", "api", "admin", ...args], `${password}\n`);
 
+/** A staff device on the shop's network: it connects to the LAN address and checks the certificate for the shop's name. */
 class SmokeBrowser extends Browser {
   constructor() {
-    super({ port: httpsPort, ca: trusted });
+    super({ port: httpsPort, ca: trusted, address: lan });
   }
+}
+
+/**
+ * A shell command in the tool image, with the CA disk at /ca and the TLS folder at /tls. For files that root owns. With
+ * `network`, it runs on Docker's default network, as another device on the shop's network.
+ */
+function tool(script, { network = false } = {}) {
+  const result = spawnSync("docker", ["run", "--rm", "--network", network ? "bridge" : "none", "-v", `${slash(folders.ca)}:/ca`,
+    "-v", `${slash(folders.tls)}:/tls`, "--entrypoint", "bash", "snapfix/backup:local", "-c", script], { encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`tool failed (${result.status}): ${result.stderr}`);
+  return result.stdout;
+}
+
+/** Probes from a separate container, as a device on the shop's network (scripts/lib/device-probe.mjs). */
+function fromDevice(probes) {
+  const result = spawnSync("docker", ["run", "--rm",
+    "--add-host", `${SHOP_HOST}:${lan}`, "--add-host", `other.home.arpa:${lan}`,
+    "-v", `${slash(folders.tls)}/ca.crt:/tls/ca.crt:ro`, "-v", `${slash(join(root, "scripts", "lib"))}:/probe:ro`,
+    "node:24-bookworm-slim", "node", "/probe/device-probe.mjs", JSON.stringify(probes)], { encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`The device probe failed (${result.status}): ${result.stderr}`);
+  return JSON.parse(result.stdout);
 }
 
 // ---- Checks -------------------------------------------------------------------------------------------------------------
@@ -89,9 +125,47 @@ const report = checks();
 const check = (name, body) => report.check(name, body);
 
 async function main() {
-  compose(["down", "-v", "--remove-orphans"]); // anything an earlier, interrupted run left
-  console.log("Building and starting the production stack…");
-  mustCompose(["up", "-d", "--build", "--wait"]);
+  compose(["--profile", "tools", "down", "-v", "--remove-orphans"]); // anything an earlier, interrupted run left
+  console.log("Building the images…");
+  mustCompose(["--profile", "tools", "build"]);
+
+  await check("the cert tool makes the shop's CA only on its disk, never twice, and installs a certificate", async () => {
+    const noDisk = compose(["run", "--rm", "-T", "cert", "init-ca"]);
+    expect(noDisk.status === 1 && /not connected/.test(noDisk.stderr), `Without a CA disk: exit ${noDisk.status}.`);
+    const made = compose(["run", "--rm", "-T", "cert", "init-ca"], undefined, caDisk);
+    expect(made.status === 0, `init-ca: exit ${made.status}: ${made.stderr}`);
+    const again = compose(["run", "--rm", "-T", "cert", "init-ca"], undefined, caDisk);
+    expect(again.status === 1 && /never overwritten/.test(again.stderr), "A second init-ca did not refuse.");
+    const issued = compose(["run", "--rm", "-T", "cert", "issue"], undefined, caDisk);
+    expect(issued.status === 0, `issue: exit ${issued.status}: ${issued.stderr}`);
+    const status = compose(["run", "--rm", "-T", "cert", "status"]);
+    expect(status.status === 0, `status: exit ${status.status}: ${status.stderr}`);
+    const fingerprint = /SHA-256: ([0-9A-F:]{95})/.exec(made.stdout + made.stderr)?.[1];
+    expect(fingerprint && status.stdout.includes(fingerprint), "status does not show the CA's fingerprint from init-ca.");
+    expect(status.stdout.includes(`DNS:${SHOP_HOST},IPAddress:${lan}`), `The certificate's names: ${status.stdout}`);
+    for (const output of [made, again, issued, status]) {
+      expect(!/PRIVATE KEY/.test(output.stdout + output.stderr), "The tool printed a private key.");
+    }
+    expect(tool("stat -c %a /ca/ca.key /tls/server.key").trim().split(/\s+/).every((mode) => mode === "400") || process.platform === "win32",
+      "A private key is readable by others.");
+  });
+  trusted = readFileSync(join(folders.tls, "ca.crt"));
+
+  await check("the CA's name constraints: a certificate it signs for another site fails verification", async () => {
+    // A thief does not use the cert tool: sign directly with the CA key, as one would (ADR 0016, section 2).
+    const output = tool(`cd /tmp && openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout bank.key \
+      -subj /CN=bank.example -addext subjectAltName=DNS:bank.example -out bank.csr 2>/dev/null \
+      && openssl x509 -req -in bank.csr -CA /ca/ca.crt -CAkey /ca/ca.key -set_serial 1 -days 30 -copy_extensions copy \
+         -out bank.crt 2>/dev/null \
+      && { openssl verify -x509_strict -CAfile /ca/ca.crt bank.crt 2>&1 || true; } \
+      && openssl x509 -in /ca/ca.crt -noout -ext nameConstraints`);
+    expect(/permitted subtree violation/.test(output), `A certificate for bank.example verified:\n${output}`);
+    expect(output.includes(`DNS:${SHOP_HOST}`) && /IP:\d+\.\d+\.\d+\.\d+\/255\.255\.255\.255/.test(output),
+      `The CA's constraints: ${output}`);
+  });
+
+  console.log("Starting the production stack…");
+  mustCompose(["up", "-d", "--wait"]);
 
   await check("no account exists before setup, and no demo account signs in", async () => {
     expect(sql("SELECT count(*) FROM users") === "0", "There are accounts already.");
@@ -118,6 +192,44 @@ async function main() {
       const result = compose(["run", "--rm", "--no-deps", "-e", setting, "api"]);
       expect(result.status !== 0, "It started.");
       expect(`${result.stdout}${result.stderr}`.includes(named), `The refusal does not name ${named}.`);
+    });
+  }
+
+  // Certificates that must be refused: self-signed, and expired although from the shop's CA. Readable by the API's user.
+  tool(`set -e; cd "$(mktemp -d)"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj /CN=${SHOP_HOST} \
+      -addext subjectAltName=DNS:${SHOP_HOST},IP:${lan} -addext extendedKeyUsage=serverAuth \
+      -keyout /tls/selfsigned.key -out /tls/selfsigned.crt 2>/dev/null
+    touch index.txt; echo 01 > serial
+    printf '%s\n' '[ca]' 'default_ca=shop' '[shop]' "database=$PWD/index.txt" "new_certs_dir=$PWD" "serial=$PWD/serial" \
+      default_md=sha256 policy=any unique_subject=no '[any]' commonName=supplied '[server]' \
+      'subjectAltName=DNS:${SHOP_HOST},IP:${lan}' extendedKeyUsage=serverAuth 'basicConstraints=critical,CA:FALSE' > ca.cnf
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=${SHOP_HOST} \
+      -keyout /tls/expired.key -out expired.csr 2>/dev/null
+    openssl ca -batch -config ca.cnf -cert /ca/ca.crt -keyfile /ca/ca.key -in expired.csr -out /tls/expired.crt \
+      -startdate 20240101000000Z -enddate 20240201000000Z -extensions server -notext 2>/dev/null
+    chmod 0444 /tls/selfsigned.key /tls/expired.key`);
+  const tlsFile = (name) => `/var/lib/snapfix/tls/${name}`;
+  const certificateRefusals = [
+    ["a missing certificate", [`Kestrel__Endpoints__Https__Certificate__Path=${tlsFile("missing.crt")}`], "was not found"],
+    ["an expired certificate from the shop's CA",
+      [`Kestrel__Endpoints__Https__Certificate__Path=${tlsFile("expired.crt")}`,
+        `Kestrel__Endpoints__Https__Certificate__KeyPath=${tlsFile("expired.key")}`], "has expired"],
+    ["a self-signed certificate",
+      [`Kestrel__Endpoints__Https__Certificate__Path=${tlsFile("selfsigned.crt")}`,
+        `Kestrel__Endpoints__Https__Certificate__KeyPath=${tlsFile("selfsigned.key")}`], "is not signed by the CA"],
+    ["a key that is not the certificate's", [`Kestrel__Endpoints__Https__Certificate__KeyPath=${tlsFile("selfsigned.key")}`],
+      "does not belong"],
+    ["a certificate for another name",
+      ["Tls__HostName=other.home.arpa", `AllowedHosts=localhost;other.home.arpa;${lan}`], "is not made for"],
+    ["a public address", ["Tls__LanAddress=8.8.8.8", `AllowedHosts=localhost;${SHOP_HOST};8.8.8.8`], "Tls:LanAddress"],
+    ["no HTTPS endpoint", ["Kestrel__Endpoints__Https__Url=http://+:8443"], "Kestrel:Endpoints:Https:Url"],
+  ];
+  for (const [label, settings, named] of certificateRefusals) {
+    await check(`refuses to start with ${label}`, async () => {
+      const result = compose(["run", "--rm", "--no-deps", ...settings.flatMap((setting) => ["-e", setting]), "api"]);
+      expect(result.status !== 0, "It started.");
+      expect(`${result.stdout}${result.stderr}`.includes(named), `The refusal does not say "${named}".`);
     });
   }
 
@@ -211,6 +323,81 @@ async function main() {
     const stranger = await new SmokeBrowser().request("GET", "/api/shop");
     expect(stranger.status === 401, `Without a sign-in, GET /api/shop returned ${stranger.status}.`);
   });
+
+  await check("only the API publishes ports: HTTP on 127.0.0.1, HTTPS on the shop's address", async () => {
+    const services = mustCompose(["ps", "--format", "json"]).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const published = services.flatMap((service) => (service.Publishers ?? [])
+      .filter((publisher) => publisher.PublishedPort > 0)
+      .map((publisher) => `${service.Service} ${publisher.URL}:${publisher.PublishedPort}->${publisher.TargetPort}`)).sort();
+    const want = [`api 127.0.0.1:${httpPort}->8080`, `api ${lan}:${httpsPort}->8443`].sort();
+    expect(JSON.stringify(published) === JSON.stringify(want), `Published: ${JSON.stringify(published)}.`);
+  });
+
+  await check("a device on the shop's network reaches SnapFix over HTTPS by name and by address, trusting the shop's CA", async () => {
+    const results = fromDevice([
+      { name: "byName", kind: "https", host: SHOP_HOST, port: httpsPort },
+      { name: "byAddress", kind: "https", host: lan, port: httpsPort },
+    ]);
+    for (const [name, result] of Object.entries(results)) {
+      expect(result.status === 200, `${name}: ${JSON.stringify(result)}`);
+      expect(["TLSv1.2", "TLSv1.3"].includes(result.protocol), `${name} used ${result.protocol}.`);
+    }
+    expect(/max-age=\d+/.test(results.byName.hsts ?? ""), `No HSTS by name: ${results.byName.hsts}.`);
+  });
+
+  await check("a device is refused without the CA, under another name or Host, over plain HTTP, and to the database and photos", async () => {
+    const results = fromDevice([
+      { name: "untrusted", kind: "https", host: SHOP_HOST, port: httpsPort, trust: false },
+      { name: "otherName", kind: "https", host: "other.home.arpa", port: httpsPort },
+      { name: "otherHost", kind: "https", host: lan, port: httpsPort, hostHeader: "intruder.example" },
+      { name: "plainHttp", kind: "tcp", host: lan, port: httpPort },
+      { name: "database", kind: "tcp", host: lan, port: 5432 },
+      { name: "photos", kind: "tcp", host: lan, port: 10000 },
+    ]);
+    expect(/SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(results.untrusted.error ?? ""),
+      `Without the CA: ${JSON.stringify(results.untrusted)}`);
+    expect(results.otherName.error === "ERR_TLS_CERT_ALTNAME_INVALID", `Another name: ${JSON.stringify(results.otherName)}`);
+    expect(results.otherHost.status === 400, `Another Host header: ${JSON.stringify(results.otherHost)}`);
+    for (const name of ["plainHttp", "database", "photos"]) {
+      expect(results[name].connected === false, `${name} is reachable on the shop's network.`);
+    }
+  });
+
+  await check("TLS 1.0 and 1.1 are refused by the server; 1.2 and 1.3 verify against the shop's CA", async () => {
+    const handshake = (version) => tool(`openssl s_client -connect ${lan}:${httpsPort} -servername ${SHOP_HOST} \
+      -verify_hostname ${SHOP_HOST} -CAfile /tls/ca.crt -${version} -cipher 'DEFAULT:@SECLEVEL=0' </dev/null 2>&1 || true`, { network: true });
+    for (const version of ["tls1", "tls1_1"]) {
+      const output = handshake(version);
+      // A refused handshake ends with no certificate from the server and no cipher.
+      expect(/no peer certificate available/.test(output) && /Cipher is \(NONE\)/.test(output),
+        `${version} was accepted:\n${output.slice(-600)}`);
+    }
+    for (const version of ["tls1_2", "tls1_3"]) {
+      const output = handshake(version);
+      expect(/Verify return code: 0 \(ok\)/.test(output), `${version} failed:\n${output.slice(-600)}`);
+    }
+  });
+
+  await check("sign-in cookies are Secure, HttpOnly and SameSite over HTTPS", async () => {
+    const fresh = new SmokeBrowser();
+    const response = await fresh.write("POST", "/api/auth/login", { email: owner.email, password: owner.password });
+    const cookies = response.headers["set-cookie"] ?? [];
+    expect(response.status === 200 && cookies.length > 0, `Sign-in returned ${response.status}.`);
+    for (const cookie of cookies) {
+      expect(/;\s*secure/i.test(cookie) && /;\s*httponly/i.test(cookie) && /;\s*samesite=/i.test(cookie),
+        `A cookie lacks Secure, HttpOnly or SameSite: ${cookie.split(";")[0].split("=")[0]}.`);
+    }
+  });
+
+  await check("a renewed certificate is served after a restart, and sign-ins made before it still work", async () => {
+    const before = await browser.request("GET", "/api/shop");
+    expect(before.status === 200 && before.fingerprint, `Before renewal: ${before.status}.`);
+    mustCompose(["run", "--rm", "-T", "cert", "issue"], undefined, caDisk);
+    mustCompose(["up", "-d", "--force-recreate", "--no-deps", "--wait", "api"]);
+    const after = await browser.request("GET", "/api/shop");
+    expect(after.status === 200, `With the earlier cookie after renewal, GET /api/shop returned ${after.status}.`);
+    expect(after.fingerprint && after.fingerprint !== before.fingerprint, "The old certificate is still served.");
+  });
 }
 
 try {
@@ -224,9 +411,13 @@ try {
     console.log(compose(["logs", "--no-color", "--tail", "200", "api"]).stdout);
   }
   if (process.env.KEEP_SMOKE_STACK !== "1") {
-    compose(["down", "-v", "--remove-orphans"]);
+    compose(["--profile", "tools", "down", "-v", "--remove-orphans"]);
+    // The CA's and the server's keys are root's on Linux: removed from inside the tool image.
+    try { tool("rm -rf /ca/* /ca/.init.* /tls/* /tls/.issue.*"); } catch { /* the image may not exist */ }
+    rmSync(work, { recursive: true, force: true });
+  } else {
+    console.log(`Kept the stack and its working folder: ${work}`);
   }
-  rmSync(work, { recursive: true, force: true });
 }
 
 console.log(report.failures === 0 ? "\nProduction smoke test passed." : `\n${report.failures} check(s) failed.`);
