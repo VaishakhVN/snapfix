@@ -38,7 +38,8 @@ public static class SecurityEvents
 
     /// <summary>
     /// The shop's owner changed a staff or counter device account (ADR 0019): created it, disabled it, enabled it, or reset its
-    /// password. Disabling and a reset end every sign-in of the account.
+    /// password. Disabling and a reset end every sign-in of the account. Logged inside the request's transaction, before it
+    /// commits: not proof that the change was committed. The account's row is the record.
     /// </summary>
     public static void AccountChange(ILogger logger, string securityEvent, Guid ownerId, Guid userId, Guid tenantId) =>
         logger.LogWarning(
