@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-04 (M6 Part A and Part B PRs 1–2 merged; the repository is public; Part B PR 3 implemented, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-04 (M6 Part A and Part B PRs 1–3 merged; the repository is public; the test-reliability PR #78 in review; Part B PR 4 proposed, not started). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -29,7 +29,8 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 | A2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70) | **Merged** as `38d5b5c`. Part A is complete |
 | B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Merged** as `31eb364` |
 | B2 | Encrypted backups and a tested restore, [#74](https://github.com/VaishakhVN/snapfix/pull/74) | **Merged** as `822f79a` |
-| B3 | HTTPS on the shop's network (branch `m6b-pr3-https`) | **In review**. Design approved 2026-12-04; do not merge without the owner's approval |
+| B3 | HTTPS on the shop's network, [#76](https://github.com/VaishakhVN/snapfix/pull/76) | **Merged** as `5b7b99b` |
+| B4 | Safe upgrades on the shop's computer (proposed, see Next action) | **Not started**. Needs the owner's approval of its design |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -64,12 +65,24 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
   one.
 - **Owner-managed staff and device accounts** in the app (add, disable, reset). Today only the admin commands add them, and
   nothing removes them.
-- HTTPS on the shop's network: built in B3 (ADR 0016). What remains after it needs the shop's hardware:
-  - installing the CA on the shop's actual iPad or Android devices, and which of them enforce the CA's name constraints;
-  - the client address Kestrel sees on the shop's own computer. On Docker Desktop it is the bridge gateway for every
-    device (measured), so the sign-in rate limit is one bucket for the whole shop;
-  - the firewall on the shop's real network (`scripts/https/windows-firewall.ps1 -Apply`, run by the owner as
-    administrator), and the router's local DNS for `snapfix.home.arpa`.
+- HTTPS on the shop's network: built in B3 (ADR 0016). **Device and shop-network verification remains** (owner,
+  2026-12-04; each needs the shop's own hardware):
+  - installing the CA on the shop's actual iPad or Android devices and browsers, with the fingerprint check;
+  - which of those clients enforce the CA's name constraints;
+  - the client address Kestrel sees on the shop's own computer and network;
+  - `scripts/https/windows-firewall.ps1 -Apply` on the shop's network, run by the owner as administrator. It has only
+    been run in check mode and with `-WhatIf`. Then check that another network or subnet is refused, and that SnapFix
+    and any other Docker workload still work;
+  - the router's local DNS entry for `snapfix.home.arpa`, and the DHCP reservation.
+- **Shared sign-in rate limit under Docker Desktop (open operational concern).** Docker Desktop replaces every device's
+  address with its bridge gateway (measured), so the sign-in limit (10 attempts a minute, `RateLimitPolicies`) is one
+  bucket for the whole shop. One device, or one person guessing, can use up the shop's allowance and keep every other
+  device from signing in for up to a minute, repeatedly. Per-account lockout still applies. Options to decide later:
+  - Linux Docker Engine, which normally keeps client addresses (to be confirmed on the shop's computer);
+  - a limit keyed on something a device cannot forge;
+  - a higher shop-wide limit with lockout as the main defence.
+
+  Forwarded headers stay untrusted.
 - **Backups and a tested restore**: built in B2 (open, ADR 0015). What remains after it:
   - the **restore drill on the shop's computer**, which the owner runs and records (README "Backups");
   - restoring a backup made by an older **release**. The test restores a backup from the previous database version (one
@@ -108,35 +121,34 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
    - Ctrl+C during a backup and during a restore works through bash, PowerShell 7 and Windows PowerShell 5.1 (locally:
      24/24);
    - the photos-left-out mutation is caught by the restored-photo comparison itself.
-3. **Part B PR 3, HTTPS on the shop's network: in review** (design approved 2026-12-04). Kestrel serves HTTPS with a
-   certificate from the shop's own CA (cert tool `scripts/https/snapfix-cert.sh`); the API refuses a missing, expired,
-   mismatched or foreign certificate; HTTPS is published on `SNAPFIX_LAN_IP` only. `docker-compose.prod-smoke.yml` is gone:
-   the smoke test uses the real certificate path. **Do not merge without the owner's approval.** Production photo storage
-   stays a separate decision.
+3. **Part B PR 3: merged** as `5b7b99b` (#76), at the reviewed head `baf4010` with all five required checks and CodeQL
+   green (owner's approval, 2026-12-04).
+   - Kestrel serves HTTPS with a certificate from the shop's own CA (`scripts/https/snapfix-cert.sh`).
+   - The API refuses a missing, expired, mismatched or foreign certificate.
+   - HTTPS is published on `SNAPFIX_LAN_IP` only.
+
+   `main` CI on `5b7b99b`: the counter flake below failed once; a rerun passed all five. A follow-up docs PR explains the
+   firewall script's effect on other Docker workloads, how to review its changes and how to reverse them. The script now
+   prints a restore command for each rule, and `-Apply` changes nothing on a non-Private network.
+4. **Test reliability: [#78](https://github.com/VaishakhVN/snapfix/pull/78), in review.** It fixes the three
+   intermittent backend failures below at their cause. Only tests change.
+5. **Next: Part B PR 4, safe upgrades on the shop's computer.** Proposed to the owner on 2026-12-04. **Do not start it
+   before the owner approves the design.**
 
 ## Minor development issues
-- **Intermittent backend failure: a counter test reads the job before it completes (test race, to fix separately).**
-  On PR #74, CI run 47445025451 (head `0361528`), `CounterTests.A_late_confirmation_after_the_device_moved_on_is_recorded_and_never_shown_to_the_next_customer`
-  expected the delivery job to be `Succeeded 1` but read `Pending 0` (`CounterTests.cs:460`). A rerun of the same head
-  passed. The test waits until the message is `Sent`, then reads the job at once. The handler sets `Sent` in its own
-  transaction, and the runner completes the job row only after the handler returns, so the read can come too early.
-  Delivery's own rule is unaffected: the attempt is recorded on the message (`DeliveryAttemptedAt`) and committed before
-  the hand-over. Fix by waiting for the job's final state as well; do not loosen what the test asserts.
-- **Intermittent backend failure: a DDL statement waits on a lock (to investigate separately).** On PR #74, CI run
-  47439293507 (head `de94131`), the integration test
-  `ConfirmationTests.If_the_message_cannot_be_saved_nothing_is_booked` failed once with `Npgsql.NpgsqlException: Exception
-  while reading from stream` (inner `TimeoutException`) after 30 s. A rerun of the same head passed. The PR changes no .NET
-  code, and the test had not failed in the earlier CI history searched (the last 15 failed runs).
-  - **What the test does.** As the migrator it runs `CREATE FUNCTION` and `CREATE TRIGGER ... ON messages` in
-    `AsMigratorAsync` (`ConfirmationTests.cs:205`, the statement at `:512`). Its `finally` drops them again.
-  - **Likely cause, unconfirmed.** `CREATE TRIGGER` takes a SHARE ROW EXCLUSIVE lock on `messages`. The integration tests
-    share one database and run in parallel, so any open transaction that has touched `messages` (another test, or a job
-    runner holding a transaction) makes it wait. The wait outlasts Npgsql's 30-second command timeout. If the timeout hit
-    the `finally`'s `DROP`, a trigger could be left behind for that tenant. It is scoped to one tenant, so other tests stay
-    unaffected.
-  - **Investigate, without weakening the test or simply raising the timeout.** Log `pg_locks` and `pg_stat_activity` when
-    it times out. Look for a transaction held open longer than it should be. Consider a fault-injection point that needs
-    no DDL on a shared table during the run, for example a per-test table or a seam in the code.
+- **Three intermittent backend failures: causes found, fixed in #78 (in review).** Each fix is evidenced and
+  mutation-checked in the PR.
+  - **Counter "race"** (`CounterTests.A_late_confirmation…`, `Pending 0`; seen on #74 and on `main` at `5b7b99b`). It was
+    not a race. The test read `jobs` by kind alone, and `jobs` has no row-level security, so it read other tests'
+    deliveries. Beside `ConfirmationTests`, which holds its deliveries back on purpose, it failed 5 of 5 times. The
+    earlier explanation here was wrong: `Sent` is written in the same transaction that finishes the job.
+  - **Lock timeout** (`ConfirmationTests.If_the_message_cannot_be_saved…`). `CREATE TRIGGER` on the shared `messages`
+    table, during the parallel run, waited behind other tests' open writes. A temporary 40-second writer reproduced CI's
+    exact error. The fault trigger is now installed once, before any test, and armed by a row.
+  - **"Ada" audit marker** (`TurnTests.The_audit_holds_metadata_only`). Random hex IDs can contain `ada`. The marker is
+    now "Ruth", and the test refuses hex-only markers.
+  - **Lesson for new tests:** filter `jobs` by tenant, subject or a per-test kind, and never run DDL on a shared table
+    during the run.
 
 ## Carried forward
 Mapped by subject in plan section 7:

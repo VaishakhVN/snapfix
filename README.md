@@ -103,21 +103,50 @@ address. Put it in `SNAPFIX_LAN_IP`. Keep `SNAPFIX_HOSTNAME=snapfix.home.arpa` u
 port to SnapFix on the router, and turn off UPnP if the router allows it.
 
 **2. The firewall.** HTTPS is published on `SNAPFIX_LAN_IP` only; the database and the photo store are not published.
-- **Windows.** The shop's network must have the *Private* profile. Docker Desktop installs rules that admit **any network**
-  to everything it publishes; the script limits them to the local subnet on Private networks and adds one rule for SnapFix.
-  Run the check, then, as administrator, `-Apply`, then the check again. Run the check after every Docker Desktop update.
+- **Windows.** Use `scripts\https\windows-firewall.ps1`. It never changes anything unless run with `-Apply`, as
+  administrator.
+  - **Why it is needed.** Docker Desktop's backend forwards every port that any container publishes. When Windows asks
+    whether to allow Docker Desktop on a network and someone accepts, Windows adds inbound rules for it, often on the
+    *Public* profile and from **any address** (the rule names start with `TCP Query User` and `UDP Query User`). They
+    admit every published port from every network the computer joins, whatever a port rule for SnapFix says.
+  - **What `-Apply` changes.**
+    1. Each of Docker Desktop's inbound allow rules is limited to the *Private* profile and the local subnet.
+    2. It adds one rule, *SnapFix HTTPS (shop network)*: TCP on `SNAPFIX_HTTPS_PORT`, to `SNAPFIX_LAN_IP` only, from the
+       local subnet, on the Private profile.
 
-  ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\https\windows-firewall.ps1
-  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\https\windows-firewall.ps1 -Apply
-  ```
-- **Linux.** Docker's published ports bypass ufw's own rules. Admit the HTTPS port from the shop's subnet only (replace the
-  subnet and the port), and make the rule persistent (for example with `iptables-persistent`):
+    It refuses, changing nothing, unless the shop's network is *Private*. Set that only on the shop's own network, never
+    on public Wi-Fi.
+  - **Other Docker workloads on this computer.** Step 1 applies to everything Docker Desktop publishes, not only SnapFix.
+    Afterwards, any other container you publish is reachable only from the local subnet of a Private network: not from
+    Public or Domain networks, not from other subnets (another VLAN or a VPN), and not from the internet. Connections from
+    this computer itself (`localhost`) are not affected. If another workload must be reachable from elsewhere, give it a
+    narrow rule of its own, for its port only. Do not widen Docker's rules again.
+  - **Review first.** Run the check, then the same with `-Apply -WhatIf`. Neither changes anything. Together they list
+    every rule that would change, its current profile and addresses, and the exact command that restores it. **Save that
+    output** (for example `> firewall-before.txt`) before applying.
 
-  ```bash
-  sudo iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 443 ! -s 192.168.1.0/24 -j DROP
-  ```
+    ```powershell
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\https\windows-firewall.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\https\windows-firewall.ps1 -Apply -WhatIf > firewall-before.txt
+    ```
+  - **Apply**, in a PowerShell window opened *as administrator*, then run the check again: it should end with *The
+    firewall admits SnapFix from the shop network only.* Then open SnapFix on this computer and on a tablet. This
+    change has not yet been tried on a shop computer: if SnapFix or another Docker workload stops working, reverse it as
+    below.
 
+    ```powershell
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\https\windows-firewall.ps1 -Apply
+    ```
+  - **Reverse it**, as administrator.
+    1. Remove the SnapFix rule: `Remove-NetFirewallRule -DisplayName 'SnapFix HTTPS (shop network)'`.
+    2. Restore each Docker rule with its *To restore it* line from the saved output, for example
+       `Set-NetFirewallRule -Name '<its name>' -Profile Public -RemoteAddress 'Any'`.
+
+    Without the saved output, *Windows Defender Firewall with Advanced Security*, *Inbound Rules*, *Docker Desktop
+    Backend*, lets you set *Advanced: Profiles* and *Scope: Remote IP address* by hand. Removing Docker's rules instead
+    makes Windows ask again the next time Docker Desktop listens.
+  - **Run the check after every Docker Desktop update**, and whenever Windows asks about Docker Desktop: either can bring
+    back a wide rule.
 **3. Make the CA, once.** Plug in the CA disk, and set `SNAPFIX_CA_DIR` in `.env.production` to a folder on it (for example
 `F:/SnapFixCA`). Then:
 
