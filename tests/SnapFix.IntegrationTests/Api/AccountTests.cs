@@ -220,6 +220,24 @@ public sealed class AccountTests(IntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(email, ChosenPassword));
     }
 
+    /// <summary>
+    /// No owner is ever given a temporary password, but the owner's policy refuses one anyway: the check does not rest on how
+    /// an account got its flag.
+    /// </summary>
+    [Fact]
+    public async Task An_owner_flagged_for_a_change_reaches_only_the_session_and_the_change()
+    {
+        var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
+        using var owner = await SignedInAsync(shop.OwnerEmail);
+        await fixture.ReadAcrossShopsAsync(
+            "UPDATE users SET must_change_password = true WHERE email = @p RETURNING 1", shop.OwnerEmail, Ct);
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden], await RoutesAsync(owner));
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.Http.GetAsync("/api/accounts", Ct)).StatusCode);
+        using var change = await CreateAsync(owner, NewEmail("staff"), "Staff");
+        Assert.Equal(HttpStatusCode.Forbidden, change.StatusCode);
+    }
+
     [Fact]
     public async Task A_new_counter_device_keeps_its_password_and_reaches_the_counter()
     {
