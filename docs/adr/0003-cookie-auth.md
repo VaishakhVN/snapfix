@@ -47,4 +47,5 @@ had missed it.
 - **M7 (Azure):** configure forwarded headers so TLS terminated at the ingress is seen as HTTPS
   (otherwise `Secure`-only antiforgery fails, and the rate limiter sees the proxy's IP). Persist
   Data Protection keys (Blob Storage + Key Vault) so cookies survive restarts and scale-out.
-- Later: MFA for owners, account email confirmation, password reset, session management UI.
+- Later: MFA for owners, account email confirmation, session management UI. Password reset on the shop's computer, one's
+  own password change and immediate revocation: ADR 0018 (M6 Part B, PR 5).

@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, apiFetch, resetAntiforgeryToken, type LoginRequest, type Session } from "../../api/client";
+import {
+  ApiError,
+  apiFetch,
+  resetAntiforgeryToken,
+  type ChangePasswordRequest,
+  type LoginRequest,
+  type Session,
+} from "../../api/client";
 import { clearDrafts } from "../inbox/drafts";
 
 export const sessionQueryKey = ["session"] as const;
@@ -56,4 +63,12 @@ export function useLogout() {
 export function useSignInAgain() {
   const queryClient = useQueryClient();
   return () => queryClient.setQueryData(sessionQueryKey, null);
+}
+
+/** Changes the signed-in account's own password. Every other sign-in of the account ends; this one stays. */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (request: ChangePasswordRequest) =>
+      apiFetch<undefined>("/api/auth/password", { method: "POST", body: request }),
+  });
 }
