@@ -288,6 +288,24 @@ public sealed class AccountTests(IntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(staff, TestShop.DefaultPassword));
     }
 
+    /// <summary>
+    /// Disabling also replaces the security stamp, but the stamp check refuses a disabled account on its own: a row disabled
+    /// without a new stamp still ends every sign-in at its next request.
+    /// </summary>
+    [Fact]
+    public async Task A_disabled_account_is_refused_even_with_its_old_stamp()
+    {
+        var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
+        var staff = await shop.AddStaffAsync(fixture.Api.Services);
+        using var staffClient = await SignedInAsync(staff);
+        Assert.Equal(AllOk, await RoutesAsync(staffClient));
+
+        await fixture.ReadAcrossShopsAsync(
+            "UPDATE users SET disabled_at = now() WHERE email = @p RETURNING 1", staff, Ct);
+
+        Assert.Equal(AllEnded, await RoutesAsync(staffClient));
+    }
+
     [Fact]
     public async Task Disabling_is_independent_of_lockout()
     {
