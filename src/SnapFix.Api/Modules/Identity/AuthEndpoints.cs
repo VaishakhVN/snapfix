@@ -34,9 +34,10 @@ public static class AuthEndpoints
             .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
-        // Owners and staff (the default policy), not counter devices: a customer stands at the counter's tablet (ADR 0018).
+        // Owners and staff, not counter devices: a customer stands at the counter's tablet (ADR 0018). Also a person who must
+        // first change a temporary password, for whom this is the only route besides the session itself (ADR 0019).
         auth.MapPost("/password", ChangePassword)
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.OwnPassword)
             .RequireRateLimiting(RateLimitPolicies.PasswordChange)
             .WithName("ChangePassword")
             .ClassifyWrite(WriteKind.Other)
@@ -143,6 +144,8 @@ public static class AuthEndpoints
             });
         }
 
+        // In the same update as the new hash: a temporary password is temporary no longer (ADR 0019).
+        user.MustChangePassword = false;
         var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
         if (!result.Succeeded)
         {
@@ -169,5 +172,6 @@ public static class AuthEndpoints
         principal.FindFirstValue(ClaimTypes.Email) ?? principal.Identity?.Name ?? string.Empty,
         Guid.Parse(principal.FindFirstValue(TenantResolutionMiddleware.TenantClaimType)!),
         principal.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToList(),
-        simulator.Enabled);
+        simulator.Enabled,
+        principal.HasClaim(c => c.Type == IdentityModule.MustChangePasswordClaimType));
 }

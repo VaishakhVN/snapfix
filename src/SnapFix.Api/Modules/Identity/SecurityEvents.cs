@@ -11,6 +11,10 @@ public static class SecurityEvents
     public const string AdminReset = "password-reset-by-admin";
     public const string OwnChange = "password-changed";
     public const string OwnChangeRefused = "password-change-refused";
+    public const string AccountCreated = "account-created";
+    public const string AccountDisabled = "account-disabled";
+    public const string AccountEnabled = "account-enabled";
+    public const string OwnerReset = "password-reset-by-owner";
 
     public static ILogger Logger(this ILoggerFactory loggers) => loggers.CreateLogger(Category);
 
@@ -31,4 +35,13 @@ public static class SecurityEvents
         logger.LogWarning(
             "Security event {SecurityEvent}: account {UserId} in shop {TenantId}; wrong current password or locked out",
             OwnChangeRefused, userId, tenantId);
+
+    /// <summary>
+    /// The shop's owner changed a staff or counter device account (ADR 0019): created it, disabled it, enabled it, or reset its
+    /// password. Disabling and a reset end every sign-in of the account.
+    /// </summary>
+    public static void AccountChange(ILogger logger, string securityEvent, Guid ownerId, Guid userId, Guid tenantId) =>
+        logger.LogWarning(
+            "Security event {SecurityEvent}: account {UserId} in shop {TenantId}, by owner {OwnerId}",
+            securityEvent, userId, tenantId, ownerId);
 }
