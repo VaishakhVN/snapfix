@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-05 (M6 Part A and Part B PRs 1–4 merged; Upgrade is the sixth required check; Part B PR 5, owner recovery and session revocation, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-05 (M6 Part A and Part B PRs 1–5 merged; Upgrade is the sixth required check; Part B PR 6, owner-managed staff and device accounts, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -24,7 +24,7 @@ stays open until a live evaluation is separately approved.
 Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-production-run-mode.md) (production mode),
 [ADR 0015](adr/0015-backup-and-restore.md) (backups), [ADR 0016](adr/0016-https-on-the-shop-network.md) (HTTPS),
 [ADR 0017](adr/0017-safe-upgrades.md) (upgrades), [ADR 0018](adr/0018-owner-recovery-and-session-revocation.md) (owner recovery,
-revocation).
+revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device accounts).
 
 | M6 PR | Content | Status |
 |---|---|---|
@@ -34,8 +34,8 @@ revocation).
 | B2 | Encrypted backups and a tested restore, [#74](https://github.com/VaishakhVN/snapfix/pull/74) | **Merged** as `822f79a` |
 | B3 | HTTPS on the shop's network, [#76](https://github.com/VaishakhVN/snapfix/pull/76) | **Merged** as `5b7b99b` |
 | B4 | Safe upgrades on the shop's computer, [#80](https://github.com/VaishakhVN/snapfix/pull/80) | **Merged** as `e790c34` (2026-12-05) |
-| B5 | Owner password recovery, own password change, immediate session revocation ([ADR 0018](adr/0018-owner-recovery-and-session-revocation.md)), branch `m6b-pr5-owner-recovery` | **In review**. Not to be merged without the owner's approval |
-| B6 | Owner-managed staff and device accounts | Decisions recorded below; **not started** until B5 merges and the owner approves |
+| B5 | Owner password recovery, own password change, immediate session revocation ([ADR 0018](adr/0018-owner-recovery-and-session-revocation.md)), [#81](https://github.com/VaishakhVN/snapfix/pull/81) | **Merged** as `e82b9e7` (2026-12-05) |
+| B6 | Owner-managed staff and device accounts ([ADR 0019](adr/0019-owner-managed-accounts.md)), branch `m6b-pr6-account-management` | **In review**. Not to be merged without the owner's approval |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -67,13 +67,17 @@ revocation).
 
 ### Part B outstanding (later PRs, each needs approval)
 - **Owner password recovery**: built in B5 (ADR 0018): `admin reset-password` on the shop's computer, owners only.
-- **Owner-managed staff and device accounts** in the app (B6, not started). The owner's decisions (2026-12-05):
+- **Owner-managed staff and device accounts**: built in B6 (in review, ADR 0019). The owner's decisions (2026-12-05):
   - a staff password reset by the owner is temporary: the person must change it at their next sign-in;
   - counter device accounts need no interactive change;
   - owner recovery stays the shop-computer admin command only;
   - accounts are disabled explicitly (a column of their own), not by Identity's temporary lockout;
   - tenant isolation is kept, and a disabled account's sessions end at once (B5's stamp check);
   - a disabled counter device's open sessions stay visible to staff.
+
+  Accepted limitations recorded in ADR 0019: an owner can learn that an email is in use somewhere in SnapFix (never where);
+  the security log line is written before the commit; staff and devices are disabled, never deleted or re-roled;
+  `admin add-staff` does not force a password change.
 - HTTPS on the shop's network: built in B3 (ADR 0016). **Device and shop-network verification remains** (owner,
   2026-12-04; each needs the shop's own hardware):
   - installing the CA on the shop's actual iPad or Android devices and browsers, with the fingerprint check;
@@ -155,8 +159,12 @@ revocation).
    partial migration offered its own backup as the way back (now it points to the first stopped upgrade's names). **Upgrade**
    became the sixth required check right after; `main` CI on `e790c34`: all six passed. The real-shop upgrade drill stays
    outstanding until the pilot deployment.
-6. **Part B PR 5: in review** (ADR 0018). Approved 2026-12-05, implemented on `m6b-pr5-owner-recovery`. **Do not merge it
-   without the owner's approval.** B6 follows only with approval.
+6. **Part B PR 5: merged** as `e82b9e7` ([#81](https://github.com/VaishakhVN/snapfix/pull/81)) on 2026-12-05, at the exact
+   head `5dcb806` with all six required checks and CodeQL green, after the owner's approval. `main` CI on `e82b9e7`: all six
+   passed.
+7. **Part B PR 6: in review** (ADR 0019). Approved 2026-12-05, implemented on `m6b-pr6-account-management`. **Do not merge it
+   without the owner's approval.** The rest of "Part B outstanding" needs approval PR by PR. Dependabot
+   [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
 
 ## Minor development issues
 - **Three intermittent backend failures: causes found, fixed in #78 (in review).** Each fix is evidenced and

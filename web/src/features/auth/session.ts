@@ -11,6 +11,8 @@ import { clearDrafts } from "../inbox/drafts";
 
 export const sessionQueryKey = ["session"] as const;
 
+export const CHANGE_PASSWORD_PATH = "/account/password";
+
 async function fetchSession(): Promise<Session | null> {
   try {
     return await apiFetch<Session>("/api/auth/me");
@@ -65,10 +67,15 @@ export function useSignInAgain() {
   return () => queryClient.setQueryData(sessionQueryKey, null);
 }
 
-/** Changes the signed-in account's own password. Every other sign-in of the account ends; this one stays. */
+/**
+ * Changes the signed-in account's own password. Every other sign-in of the account ends; this one stays. A temporary
+ * password's flag goes with it, so the session is read again.
+ */
 export function useChangePassword() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (request: ChangePasswordRequest) =>
       apiFetch<undefined>("/api/auth/password", { method: "POST", body: request }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sessionQueryKey }),
   });
 }

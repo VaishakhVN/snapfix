@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { PageLayout } from "../../app/PageLayout";
-import { useChangePassword } from "./session";
+import { useChangePassword, useSession } from "./session";
 
 interface FieldErrors {
   currentPassword?: string;
@@ -12,6 +12,7 @@ interface FieldErrors {
 /** The signed-in person's own password. The server checks the rules and the current password. */
 export function ChangePasswordPage() {
   const change = useChangePassword();
+  const mustChange = useSession().data?.mustChangePassword ?? false;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -60,7 +61,14 @@ export function ChangePasswordPage() {
     <PageLayout>
       <form className="card" onSubmit={handleSubmit} noValidate aria-labelledby="password-title">
         <h1 id="password-title">Change password</h1>
-        <p>Changing it signs you out everywhere else. You stay signed in here.</p>
+        {mustChange ? (
+          <p role="note">
+            The shop owner set a temporary password for you. Choose your own before you continue: the current password
+            is the temporary one.
+          </p>
+        ) : (
+          <p>Changing it signs you out everywhere else. You stay signed in here.</p>
+        )}
 
         <PasswordField
           id="current-password"
