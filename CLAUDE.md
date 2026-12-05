@@ -92,3 +92,7 @@ Requirements: docs/plan.md.
   missing, expired, mismatched or foreign one. Publish HTTPS on `SNAPFIX_LAN_IP` only, plain HTTP on 127.0.0.1 only, and
   never the database or storage. The CA key lives only on its disk: never in a backup, a log or the repo. Never trust
   forwarded headers; on Docker Desktop every device shares one client address. Never tell anyone to bypass a certificate warning.
+- Upgrades (ADR 0017): in production `up` never migrates, and the API starts only on a database at exactly its own version
+  (`DatabaseVersionGate`). Only the upgrade script migrates: lock, pinned images, backup with the app's role kept out, then
+  migrate. Never restart an older version unless the database is at exactly its version. Backup, restore and upgrade share
+  one lock.

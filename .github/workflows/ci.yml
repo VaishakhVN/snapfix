@@ -126,3 +126,18 @@ jobs:
       # with bash and with PowerShell 7 (preinstalled on the runner). Keys, passwords and the certificate are made on the
       # runner and removed with the projects: no secret, no provider, no cost.
       - run: node scripts/backup-restore-test.mjs
+
+  upgrade:
+    name: Upgrade (install, upgrade, failures, rollback)
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The production stack in throwaway projects (snapfix-upgrade-test*), installed and upgraded through the host scripts,
+      # with bash and with PowerShell 7, to a copy of this version with two test-only migrations. Keys, passwords and the
+      # certificate are made on the runner and removed with the projects: no secret, no provider, no cost.
+      - run: node scripts/upgrade-test.mjs

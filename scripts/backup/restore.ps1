@@ -49,6 +49,13 @@ if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
     exit 2
 }
 if (-not $env:COMPOSE_FILE) { $env:COMPOSE_FILE = 'docker-compose.prod.yml' }
+. (Join-Path $PSScriptRoot '..\lib\OperationLock.ps1')
+# One backup, restore or upgrade at a time (ADR 0017). Held until this process ends.
+$operationLock = Lock-SnapFixOperation $envFile
+if (-not $operationLock) {
+    Write-Step 'Restore not started. Nothing was created.'
+    exit 1
+}
 
 # Docker's output goes to the console, so that the function returns only whether the command succeeded.
 function Invoke-Compose {
@@ -84,8 +91,13 @@ try {
     if (Invoke-Compose up -d --wait postgres) {
         Write-Step 'Restoring the photos and the database'
         if (Invoke-Compose run --rm -T @mounts -e "SNAPFIX_EXPECTED_SHA256=$sha" restore apply) {
-            Write-Step "Starting $Project"
-            if (Invoke-Compose up -d --wait) { $status = 0 }
+            # A backup from an earlier version is brought up to this one: the API starts only on a database at its own
+            # version (ADR 0017).
+            Write-Step 'Bringing the database up to this version'
+            if (Invoke-Compose run --rm -T migrate) {
+                Write-Step "Starting $Project"
+                if (Invoke-Compose up -d --wait) { $status = 0 }
+            }
         }
     }
 }

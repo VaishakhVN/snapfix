@@ -2,8 +2,12 @@
 # The API refuses to start if any development setting is on (ProductionGuard).
 #
 #   cp .env.production.example .env.production   # then replace every CHANGE_ME
-#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --wait
+#   scripts/upgrade/upgrade.ps1 (Windows) or upgrade.sh (Linux)    # installs, and later upgrades (README "Upgrades")
 #   docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api admin create-shop ...
+#
+# Upgrades (ADR 0017): `up` never migrates, and the API refuses to start on a database that is not at exactly its own version.
+# Only the upgrade script migrates, after a verified backup, with the images it built pinned by SNAPFIX_IMAGE_TAG. A shop
+# leaves SNAPFIX_IMAGE_TAG unset: "local" is the version the upgrade script installed last.
 #
 # Backups: scripts/backup/backup.ps1 (Windows) or backup.sh (Linux), and restore.ps1 or restore.sh; see README "Backups".
 #
@@ -16,12 +20,10 @@ name: ${SNAPFIX_PROJECT:-snapfix-prod}
 # The photo store's image, also recorded in every backup: a backup's photo section restores only into the same store.
 x-photo-store: &photo-store mcr.microsoft.com/azure-storage/azurite:3.38.0
 
-# The backup tool (Dockerfile target "backup", ADR 0015). Never started by `up`: the host scripts run it.
+# The backup tool (Dockerfile target "backup", ADR 0015). Never started by `up`: the host scripts run it. Only the backup
+# service builds its image: several builds of one tag would race, and give it a different ID each time (ADR 0017).
 x-backup-tool: &backup-tool
-  image: snapfix/backup:local
-  build:
-    context: .
-    target: backup
+  image: snapfix/backup:${SNAPFIX_IMAGE_TAG:-local}
   profiles: [tools]
   environment:
     PGHOST: postgres
@@ -59,11 +61,16 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # Run only by the upgrade script (and a restore), never by `up` (ADR 0017).
   migrate:
-    image: snapfix/migrator:local
+    image: snapfix/migrator:${SNAPFIX_IMAGE_TAG:-local}
     build:
       context: .
+      # No build attestations: they carry the build's time, so the same source would get a new image ID each build, and the
+      # upgrade script compares image IDs (ADR 0017).
+      provenance: false
       target: migrator
+    profiles: [tools]
     command:
       - --connection
       - Host=postgres;Database=snapfix;Username=snapfix_migrator;Password=${SNAPFIX_MIGRATOR_PASSWORD};GSS Encryption Mode=Disable
@@ -88,9 +95,12 @@ services:
     restart: unless-stopped
 
   api:
-    image: snapfix/api:local
+    image: snapfix/api:${SNAPFIX_IMAGE_TAG:-local}
     build:
       context: .
+      # No build attestations: they carry the build's time, so the same source would get a new image ID each build, and the
+      # upgrade script compares image IDs (ADR 0017).
+      provenance: false
       target: app
     environment:
       ASPNETCORE_ENVIRONMENT: Production
@@ -123,9 +133,10 @@ services:
       - "127.0.0.1:${SNAPFIX_HTTP_PORT:-8080}:8080" # plain HTTP: this computer only
       # HTTPS on the shop's network: one explicit private address, never 0.0.0.0. Never forward this port on the router.
       - "${SNAPFIX_LAN_IP}:${SNAPFIX_HTTPS_PORT:-443}:8443"
+    # Not the migrator: the API checks the database's version itself and refuses to start on any other (ADR 0017).
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
       azurite:
         condition: service_healthy
     healthcheck:
@@ -138,6 +149,10 @@ services:
   # Takes a backup into SNAPFIX_BACKUP_DIR. Reads the photo store's data, which the host script has stopped.
   backup:
     <<: *backup-tool
+    build:
+      context: .
+      target: backup
+      provenance: false # see the API's build
     volumes:
       - blobdata:/photos:ro
       # Unset, this is an empty volume without the destination marker, and every backup is refused.
@@ -149,10 +164,7 @@ services:
   # The shop's CA and the API's HTTPS certificate (scripts/https/snapfix-cert.sh, ADR 0016). No network. The CA's disk is
   # mounted only while it runs; unset, it is an empty volume and nothing can be issued.
   cert:
-    image: snapfix/backup:local
-    build:
-      context: .
-      target: backup
+    image: snapfix/backup:${SNAPFIX_IMAGE_TAG:-local} # built by the backup service
     profiles: [tools]
     entrypoint: ["tini", "-g", "--", "snapfix-cert"]
     network_mode: none

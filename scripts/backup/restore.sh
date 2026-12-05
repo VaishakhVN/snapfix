@@ -40,6 +40,9 @@ env_file="${SNAPFIX_ENV_FILE:-.env.production}"
 [[ -f "$env_file" ]] || { log "ERROR: $env_file not found."; exit 2; }
 export COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 compose() { docker compose --env-file "$env_file" -p "$project" "$@"; }
+# shellcheck source=../lib/operation-lock.sh
+source scripts/lib/operation-lock.sh
+take_operation_lock "$env_file" || { log "Restore not started. Nothing was created."; exit 1; }
 absolute() { (cd "$(dirname "$1")" && printf '%s/%s' "$(pwd)" "$(basename "$1")"); }
 mounts=(-v "$(absolute "$backup"):/restore/backup.age:ro" -v "$(absolute "$identity"):/restore/identity:ro")
 
@@ -87,6 +90,9 @@ log "Starting a fresh database for $project"
 compose up -d --wait postgres || exit
 log "Restoring the photos and the database"
 compose run --rm -T "${mounts[@]}" -e SNAPFIX_EXPECTED_SHA256="$sha" restore apply || exit
+# A backup from an earlier version is brought up to this one: the API starts only on a database at its own version (ADR 0017).
+log "Bringing the database up to this version"
+compose run --rm -T migrate || exit
 log "Starting $project"
 compose up -d --wait || exit
 status=0

@@ -21,7 +21,8 @@ stays open until a live evaluation is separately approved.
 
 ## M6: in-store counter intake, shop-hosted
 Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-production-run-mode.md) (production mode),
-[ADR 0015](adr/0015-backup-and-restore.md) (backups), [ADR 0016](adr/0016-https-on-the-shop-network.md) (HTTPS).
+[ADR 0015](adr/0015-backup-and-restore.md) (backups), [ADR 0016](adr/0016-https-on-the-shop-network.md) (HTTPS),
+[ADR 0017](adr/0017-safe-upgrades.md) (upgrades).
 
 | M6 PR | Content | Status |
 |---|---|---|
@@ -30,7 +31,7 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 | B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Merged** as `31eb364` |
 | B2 | Encrypted backups and a tested restore, [#74](https://github.com/VaishakhVN/snapfix/pull/74) | **Merged** as `822f79a` |
 | B3 | HTTPS on the shop's network, [#76](https://github.com/VaishakhVN/snapfix/pull/76) | **Merged** as `5b7b99b` |
-| B4 | Safe upgrades on the shop's computer (proposed, see Next action) | **Not started**. Needs the owner's approval of its design |
+| B4 | Safe upgrades on the shop's computer, PR_LINK (branch `m6b-pr4-safe-upgrades`) | **In review**. Not to be merged without the owner's approval |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -94,7 +95,12 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 - Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
   deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
 - Minimum operations: job alerts, resolving a job by hand, enforcing `tenants.is_active`, the list limits.
-- The upgrade procedure: preflight before migrations, and mixed versions.
+- **Upgrades**: built in B4 (ADR 0017). What remains after it:
+  - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
+    failure, and one rollback, recorded by the owner;
+  - making **Upgrade** a required check (owner's approval);
+  - the limitations in ADR 0017: the lock is per env-file folder; bash needs `flock`; superuser sessions are not kept out;
+    a downgrade with the same migrations is not recognised.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
@@ -130,10 +136,12 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
    `main` CI on `5b7b99b`: the counter flake below failed once; a rerun passed all five. A follow-up docs PR explains the
    firewall script's effect on other Docker workloads, how to review its changes and how to reverse them. The script now
    prints a restore command for each rule, and `-Apply` changes nothing on a non-Private network.
-4. **Test reliability: [#78](https://github.com/VaishakhVN/snapfix/pull/78), in review.** It fixes the three
-   intermittent backend failures below at their cause. Only tests change.
-5. **Next: Part B PR 4, safe upgrades on the shop's computer.** Proposed to the owner on 2026-12-04. **Do not start it
-   before the owner approves the design.**
+4. **Test reliability: merged** as `4dc13a9` ([#78](https://github.com/VaishakhVN/snapfix/pull/78)). It fixes the three
+   intermittent backend failures below at their cause; only tests changed. The firewall and handoff docs merged as
+   `80e74bb` ([#79](https://github.com/VaishakhVN/snapfix/pull/79)). `main` CI on `80e74bb`: all five checks passed.
+5. **Part B PR 4, safe upgrades: in review** (PR_LINK). The owner approved the design with safeguards on 2026-12-04
+   (ADR 0017, Context). **Do not merge it without the owner's approval.** The real-shop upgrade drill stays outstanding
+   until the pilot deployment.
 
 ## Minor development issues
 - **Three intermittent backend failures: causes found, fixed in #78 (in review).** Each fix is evidenced and

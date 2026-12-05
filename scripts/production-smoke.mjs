@@ -165,6 +165,8 @@ async function main() {
   });
 
   console.log("Starting the production stack…");
+  // `up` never migrates (ADR 0017); a shop installs with the upgrade script, which scripts/upgrade-test.mjs tests.
+  mustCompose(["run", "--rm", "-T", "migrate"]);
   mustCompose(["up", "-d", "--wait"]);
 
   await check("no account exists before setup, and no demo account signs in", async () => {

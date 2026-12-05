@@ -50,6 +50,14 @@ if (ProductionGuard.Applies(builder.Environment)
         $"SnapFix refuses to start in {builder.Environment.EnvironmentName}: {string.Join(" ", problems)}");
 }
 
+// Outside Development and Testing, only a database at exactly this version (ADR 0017): ordinary startup never migrates, so
+// an upgrade cannot skip its backup, and an older version never runs against a newer or partly upgraded database. Admin
+// commands too.
+if (ProductionGuard.Applies(builder.Environment))
+{
+    await DatabaseVersionGate.EnsureCurrentAsync(connectionString, CancellationToken.None);
+}
+
 // Sign-in cookies and antiforgery tokens are protected with these keys. Kept on persistent storage, they survive a restart
 // or a new container, so nobody is signed out by an upgrade.
 if (builder.Configuration[ProductionGuard.DataProtectionKeysPath] is { Length: > 0 } keysPath)

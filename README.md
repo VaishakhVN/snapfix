@@ -77,8 +77,12 @@ the hazard wording has been reviewed ([pre-pilot review](docs/pre-pilot-review.m
 ```bash
 cp .env.production.example .env.production   # replace every CHANGE_ME; keep the file private, and a copy apart from the backups
 # make the certificates first: "HTTPS on the shop's network" below. The API refuses to start without them.
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --wait
+scripts/upgrade/upgrade.sh        # Windows: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade\upgrade.ps1
 ```
+
+The upgrade script installs SnapFix on a new computer, and later upgrades it ("Upgrades" below). After that,
+`docker compose -f docker-compose.prod.yml --env-file .env.production up -d` starts it. `up` never creates or changes the
+database's tables: the API starts only on a database at exactly its own version.
 
 Devices use `https://snapfix.home.arpa` (or `https://<SNAPFIX_LAN_IP>`). The computer itself also has
 <http://localhost:8080>, which no other device can reach. Sign-ins survive restarts, upgrades and certificate renewals,
@@ -353,6 +357,79 @@ Write down the date and the result.
 **Tested.** `node scripts/backup-restore-test.mjs` (needs Docker and openssl) runs all of this in throwaway projects, with
 every refusal, failure and interruption. CI runs it as **Backup and restore**.
 
+### Upgrades
+
+An upgrade replaces SnapFix with the version in this folder, and brings the database up to it
+([ADR 0017](docs/adr/0017-safe-upgrades.md)). Backups must work first ("Backups" above). Never upgrade with `docker compose up
+--build`: the new API refuses to start on the old database, and says so.
+
+1. Read the release notes. Make sure the backup disk is connected.
+2. Get the new version: `git pull` in the SnapFix folder (or unpack the new release over it). Keep `.env.production`.
+3. Run the upgrade script, at a quiet time. SnapFix is down for a minute or two.
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\upgrade\upgrade.ps1
+   ```
+   ```bash
+   scripts/upgrade/upgrade.sh     # needs flock (util-linux; on macOS: brew install flock)
+   ```
+
+While SnapFix keeps running, the script builds the new version and pins it for the whole upgrade. It also:
+- reads the database's version;
+- checks the stored shop profiles (the preflight);
+- checks the backup destination and the key.
+
+Then it stops the API and the photo store. It closes the database to the app, takes a backup and reads it back, upgrades
+the database, and starts the new version. No customer data can change between the backup and the upgrade.
+Sign-ins, the HTTPS certificate, `.env.production` and all data are kept.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Upgraded (or installed, or already at this version). |
+| 1 | Refused or failed **before the database changed**: the previous version runs again, as it was. Fix what it printed, and run it again. |
+| 2 | `.env.production` was not found. |
+| 4 | **Stopped for attention: SnapFix is NOT running.** It printed what happened and what to do. |
+
+It refuses, without stopping anything:
+- a database from a **newer** SnapFix (a downgrade);
+- a database whose version it does not recognise;
+- a failed preflight;
+- a backup destination that does not work;
+- another backup, restore or upgrade running at the same time.
+
+Only one backup, restore or upgrade runs at a time: the scripts share a lock file, `.snapfix-operation.lock`, next to
+`.env.production`. A scheduled backup that starts during an upgrade is refused and logs it.
+
+**When an upgrade stops (exit code 4).** The script never starts the previous version on a database it cannot run on. It
+leaves one of two states, and prints which:
+- *The database was upgraded, but the new version did not start* (for example a missing certificate). Fix the cause it
+  printed, then run the upgrade script again. It takes a new backup and starts the new version.
+- *The upgrade stopped part-way through the database's upgrade.* SnapFix stays stopped, and the database stays closed to it.
+  Run the upgrade script again to finish, or roll back (below).
+
+If the computer loses power or the script is killed during an upgrade, run the upgrade script again. It finds the state the
+upgrade was left in, and either finishes or starts the previous version again.
+
+**Rolling back** to the version from before an upgrade. The script printed both names: the previous version's images
+(`before-upgrade-<time>`) and the backup it took (`snapfix-<time>.age`).
+1. Leave the upgraded installation stopped: `docker compose -f docker-compose.prod.yml --env-file .env.production stop`.
+2. Make the previous images current. With `<time>` as printed:
+   ```powershell
+   foreach ($i in 'api', 'migrator', 'backup') { docker tag "snapfix/${i}:before-upgrade-<time>" "snapfix/${i}:local" }
+   ```
+   ```bash
+   for i in api migrator backup; do docker tag "snapfix/$i:before-upgrade-<time>" "snapfix/$i:local"; done
+   ```
+3. Restore that backup into a new project ("Backups", step 5), check it, and put it into use as described there.
+4. Go back to the previous version's files too (`git checkout <previous tag>`). Otherwise the next upgrade upgrades again.
+
+Everyone signs in again after a rollback, as after any restore. The previous version's images stay until you remove them:
+`docker image rm snapfix/api:before-upgrade-<time>` (and `migrator`, `backup`), once the new version has run well for a while.
+
+**Tested.** `node scripts/upgrade-test.mjs` (needs Docker and git) installs and upgrades in a throwaway project, to a copy of
+this version with two more migrations. It checks every refusal, failures and interruptions before, during and after the
+migration, a health check that fails, a migration that fails part-way, the rollback, and what an upgrade keeps. CI runs it as
+**Upgrade**. Before a pilot, an upgrade is drilled once on the shop's own computer (outstanding).
+
 ### Production smoke test
 
 `node scripts/production-smoke.mjs` (needs Docker and openssl) runs the production stack in a throwaway Compose project,
@@ -409,7 +486,7 @@ dotnet ef migrations add <Name> --project src/SnapFix.Api --output-dir Infrastru
 
 A table with a `tenant_id` column **must** call `migrationBuilder.EnableTenantRls("<table>")` in
 its migration. `DatabaseRoleTests` fails if one doesn't. Migrations run as a separate step (the
-`migrate` service / EF bundle), never at app startup.
+`migrate` service / EF bundle), never at app startup. In production only the upgrade script runs it.
 
 ### Upgrading an existing database
 
@@ -428,7 +505,8 @@ A **confirmed fresh database** also passes: the report says `Fresh database: Tru
 the migration history nor the `tenants` table exists yet. A database that was migrated but has no shops
 is not fresh and is reported as inconclusive. A first run from a clean clone needs no preflight.
 
-Nothing enforces this order yet; automated deployments must (Milestone 7).
+Nothing enforces this order in the development stack. In production, the upgrade script runs the preflight, takes a backup
+and then migrates, and `up` never migrates ("Upgrades" above).
 
 ## Architecture
 
