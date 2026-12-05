@@ -190,7 +190,7 @@ try {
     if (-not (Invoke-Tool unblock-app)) { throw 'The app could not be let in again.' }
     Write-Step 'Starting this version'
     if (-not (Invoke-At local up -d --wait --wait-timeout 300 azurite)) { throw 'The photo store did not start.' }
-    if (-not (Invoke-At local up -d --wait --wait-timeout 300 --no-deps api)) { throw 'This version did not start.' }
+    if (-not (Invoke-At local up -d --wait --wait-timeout 300 --no-deps --force-recreate api)) { throw 'This version did not start.' }
     if ((Get-ApiImage) -ne $pinned['api']) { throw 'The API runs another image than the one built for this upgrade.' }
     $status = 0
 }
@@ -216,7 +216,7 @@ finally {
             Set-LocalImages $before
             $up = (Invoke-Tool unblock-app)
             if ($up) { $up = (Invoke-At local up -d --wait --wait-timeout 300 azurite) }
-            if ($up) { $up = (Invoke-At local up -d --wait --wait-timeout 300 --no-deps api) }
+            if ($up) { $up = (Invoke-At local up -d --wait --wait-timeout 300 --no-deps --force-recreate api) }
             if ($up) {
                 Write-Step "Upgrade FAILED at '$stage'. The database is as it was, and the previous version runs again."
             }

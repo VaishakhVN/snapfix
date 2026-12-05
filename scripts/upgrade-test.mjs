@@ -113,11 +113,23 @@ const scripts = hostScripts({ root, work, env: baseEnv });
 const mark = join(work, "fault.mark");
 const thisVersion = (shell, options) => scripts.runScript(shell, "upgrade/upgrade", options);
 const nextVersion = (shell, options) => scripts.runScript(shell, "upgrade/upgrade", { ...options, from: next });
+// Scripts started in the background. Whatever a check ends with, none is left running: it would hold the lock.
+const started = new Set();
 const startNext = (shell, fault, options = {}) => {
   rmSync(mark, { force: true });
-  return scripts.startScript(shell, "upgrade/upgrade",
+  const script = scripts.startScript(shell, "upgrade/upgrade",
     { ...options, from: next, env: { SNAPFIX_TEST_FAULT: fault, SNAPFIX_TEST_FAULT_MARK: mark, ...options.env } });
+  script.done.then(() => started.delete(script));
+  started.add(script);
+  return script;
 };
+async function stopStarted() {
+  for (const script of [...started]) {
+    rmSync(mark, { force: true });
+    script.interrupt();
+    await script.done;
+  }
+}
 const output = (result) => `${result.stdout ?? ""}${result.stderr ?? ""}${result.output ?? ""}`;
 const describe = (result) => `exit ${result.status}:\n${output(result).slice(-2500)}`;
 
@@ -238,7 +250,9 @@ function backToThisVersion() {
 
 const report = checks();
 const only = process.env.UPGRADE_TEST_ONLY ? new RegExp(process.env.UPGRADE_TEST_ONLY) : null;
-const check = (name, body) => (!only || only.test(name) ? report.check(name, body) : Promise.resolve());
+const check = (name, body) => (!only || only.test(name)
+  ? report.check(name, async () => { try { await body(); } finally { await stopStarted(); } })
+  : Promise.resolve());
 
 async function main() {
   for (const project of PROJECTS) compose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project });
@@ -299,10 +313,10 @@ async function main() {
   const tlsHash = ["server.crt", "server.key", "ca.crt"].map((file) => tool(`sha256sum /w/tls/${file}`)).join("");
 
   await check("the upgrade script run again at the same version takes a backup, and changes no data or sign-in", async () => {
-    const taken = backupFiles().length;
+    const taken = new Set(backupFiles());
     const result = thisVersion(shell);
     expect(result.status === 0 && /Upgraded/.test(result.stderr), describe(result));
-    expect(backupFiles().length === taken + 1, "No backup was taken.");
+    expect(backupFiles().some((name) => !taken.has(name)), "No backup was taken."); // retention may remove older ones
     expect(apiRunning() && apiImage() === imageId("snapfix/api:local"), "The API does not run snapfix/api:local.");
     expect(latest() === currentLatest && data() === before && !appBlocked(), "The database changed.");
     expect(await signedIn(), "The owner's sign-in from before does not work.");
@@ -343,12 +357,12 @@ async function main() {
     });
 
   await check("between the backup and the migration the database refuses the app; interrupted there, nothing changes", async () => {
-    const taken = backupFiles().length;
+    const taken = new Set(backupFiles());
     const script = startNext(shell, "after-backup:hang");
     await until(() => existsSync(mark), "the upgrade to take its backup");
     expect(!apiRunning(), "The API kept running.");
     expect(!appConnects(), "The app's role could connect.");
-    expect(backupFiles().length === taken + 1, "No backup was taken.");
+    expect(backupFiles().some((name) => !taken.has(name)), "No backup was taken."); // retention may remove older ones
     script.interrupt();
     const result = await script.done;
     expect(result.status === 1 && /previous version runs again/.test(result.output), describe(result));

@@ -112,7 +112,7 @@ recover() {
   if [[ "$old" == current\ * ]]; then
     # The database is at exactly the previous version's own: it may run again, as it was.
     retag "$before"
-    if tool unblock-app && at local up -d --wait --wait-timeout 300 azurite && at local up -d --wait --wait-timeout 300 --no-deps api; then
+    if tool unblock-app && at local up -d --wait --wait-timeout 300 azurite && at local up -d --wait --wait-timeout 300 --no-deps --force-recreate api; then
       log "Upgrade FAILED at '$stage'. The database is as it was, and the previous version runs again."
       rm -rf "$work"
       exit 1
@@ -176,7 +176,7 @@ retag pinned
 tool unblock-app || exit
 log "Starting this version"
 at local up -d --wait --wait-timeout 300 azurite || exit
-at local up -d --wait --wait-timeout 300 --no-deps api || exit
+at local up -d --wait --wait-timeout 300 --no-deps --force-recreate api || exit
 [[ "$(api_image)" == "${pinned[api]}" ]] || { log "ERROR: the API runs another image than the one built for this upgrade."; exit; }
 status=0
 for image in "${images[@]}"; do docker rmi "snapfix/$image:$pin" >/dev/null 2>&1; done
