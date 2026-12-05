@@ -31,7 +31,7 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 | B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Merged** as `31eb364` |
 | B2 | Encrypted backups and a tested restore, [#74](https://github.com/VaishakhVN/snapfix/pull/74) | **Merged** as `822f79a` |
 | B3 | HTTPS on the shop's network, [#76](https://github.com/VaishakhVN/snapfix/pull/76) | **Merged** as `5b7b99b` |
-| B4 | Safe upgrades on the shop's computer, PR_LINK (branch `m6b-pr4-safe-upgrades`) | **In review**. Not to be merged without the owner's approval |
+| B4 | Safe upgrades on the shop's computer, [#80](https://github.com/VaishakhVN/snapfix/pull/80) (branch `m6b-pr4-safe-upgrades`) | **In review**. Not to be merged without the owner's approval |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -139,7 +139,7 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 4. **Test reliability: merged** as `4dc13a9` ([#78](https://github.com/VaishakhVN/snapfix/pull/78)). It fixes the three
    intermittent backend failures below at their cause; only tests changed. The firewall and handoff docs merged as
    `80e74bb` ([#79](https://github.com/VaishakhVN/snapfix/pull/79)). `main` CI on `80e74bb`: all five checks passed.
-5. **Part B PR 4, safe upgrades: in review** (PR_LINK). The owner approved the design with safeguards on 2026-12-04
+5. **Part B PR 4, safe upgrades: in review** ([#80](https://github.com/VaishakhVN/snapfix/pull/80)). The owner approved the design with safeguards on 2026-12-04
    (ADR 0017, Context). **Do not merge it without the owner's approval.** The real-shop upgrade drill stays outstanding
    until the pilot deployment.
 
