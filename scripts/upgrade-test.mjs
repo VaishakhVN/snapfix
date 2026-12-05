@@ -1,0 +1,557 @@
+#!/usr/bin/env node
+// Upgrade test (M6 Part B, ADR 0017): the production stack in a throwaway Compose project, installed and upgraded through the
+// same host scripts a shop runs. "This version" is the repository; "the next version" is a copy of it with two more
+// migrations, which add a column each and fail or wait when the test asks them to. Every project it uses is named
+// snapfix-upgrade-test*, and all of them, with their volumes, are removed at the end. It re-tags the snapfix/*:local images, as
+// the other production tests rebuild them, and removes the tags it made.
+//
+//   node scripts/upgrade-test.mjs      (needs Docker and git; on Linux also bash with flock, and pwsh; on Windows PowerShell)
+//   UPGRADE_TEST_ONLY=<regex>          runs only the checks whose names match; KEEP_UPGRADE_TEST=1 keeps everything
+//
+// It checks that:
+// - `up` never migrates: on a new installation and after the next version is built, the API refuses to start and the
+//   database is unchanged. The upgrade script installs a new installation; run again, it backs up and changes no data;
+// - while an upgrade runs, a backup, a restore and another upgrade are refused (bash and PowerShell exclude each other);
+// - interrupted with Ctrl+C before or after its backup, or during the migration (through every shell), or with a failing
+//   migration, an upgrade leaves the database as it was and the previous version running, with the same sign-ins;
+// - between the backup and the migration, the API is stopped and the database refuses the app's role;
+// - interrupted after the migration, or when the new version fails its health check, an upgrade stops with SnapFix not
+//   running, never starts the previous version, and finishes when run again;
+// - a migration that fails part-way leaves SnapFix stopped and the database closed to the app; the previous version refuses
+//   it; the documented rollback (the previous images and the backup taken before the upgrade) brings back the previous
+//   version with the same data, and running the upgrade again finishes it;
+// - a successful upgrade runs exactly the images it built, even when snapfix/*:local is re-tagged during it, and keeps the
+//   sign-ins (Data Protection keys), the HTTPS certificate, the env file and the data;
+// - afterwards, the previous version's upgrade script refuses to downgrade, and the previous API refuses to start.
+import { createHash, randomBytes } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { hostScripts, shells, until } from "./lib/host-scripts.mjs";
+import { Browser, certificateFolders, checks, expect, run, SHOP_HOST, strongPassword } from "./lib/production-test.mjs";
+
+const PROJECT = "snapfix-upgrade-test";
+const ROLLBACK = `${PROJECT}-rollback`;
+const RESTORE_REFUSED = `${PROJECT}-refused`;
+const PROJECTS = [PROJECT, ROLLBACK, RESTORE_REFUSED];
+const IMAGES = ["api", "migrator", "backup"];
+const CURRENT_TAG = "upgrade-test-current";
+const NEXT_TAG = "upgrade-test-next";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const work = mkdtempSync(join(tmpdir(), "snapfix-upgrade-test-"));
+const next = join(work, "next");
+const slash = (path) => path.replaceAll("\\", "/");
+const ports = { http: 18280, https: 18643, rollbackHttp: 18281, rollbackHttps: 18644 };
+
+const migrationsDir = ["src", "SnapFix.Api", "Infrastructure", "Persistence", "Migrations"];
+const currentMigrations = readdirSync(join(root, ...migrationsDir))
+  .map((file) => /^(\d{14}_[A-Za-z0-9]+)\.cs$/.exec(file)?.[1]).filter(Boolean).sort();
+const currentLatest = currentMigrations.at(-1);
+const FIRST = "29990101000001_UpgradeTestFirst";
+const SECOND = "29990101000002_UpgradeTestSecond";
+
+// ---- Setup: the shop's secrets and folders ---------------------------------------------------------------------------
+
+const folders = certificateFolders(work);
+let ca;
+const backups = join(work, "backups");
+const keyDir = join(work, "key");
+for (const dir of [backups, keyDir]) mkdirSync(dir);
+const identity = join(keyDir, "snapfix-backup-identity.txt");
+const envFile = join(work, "upgrade.env");
+const passwords = { postgres: strongPassword(), migrator: strongPassword(), app: strongPassword() };
+const account = "upgradetestphotos";
+const writeEnv = (recipient) => writeFileSync(envFile, [
+  `SNAPFIX_PROJECT=${PROJECT}`,
+  `POSTGRES_PASSWORD=${passwords.postgres}`,
+  `SNAPFIX_MIGRATOR_PASSWORD=${passwords.migrator}`,
+  `SNAPFIX_APP_PASSWORD=${passwords.app}`,
+  `SNAPFIX_HOSTNAME=${SHOP_HOST}`,
+  "SNAPFIX_LAN_IP=127.0.0.1",
+  `STORAGE_ACCOUNT_NAME=${account}`,
+  `STORAGE_ACCOUNT_KEY=${randomBytes(64).toString("base64")}`,
+  `STORAGE_PUBLIC_ENDPOINT=https://localhost:10443/${account}`,
+  `SNAPFIX_HTTP_PORT=${ports.http}`,
+  `SNAPFIX_HTTPS_PORT=${ports.https}`,
+  `SNAPFIX_TLS_DIR=${slash(folders.tls)}`,
+  `SNAPFIX_BACKUP_DIR=${slash(backups)}`,
+  `SNAPFIX_BACKUP_RECIPIENTS=${recipient}`,
+  "",
+].join("\n"));
+
+// Compose as the shop's scripts call it: docker-compose.prod.yml of the version's own folder.
+const baseEnv = { COMPOSE_FILE: "docker-compose.prod.yml", SNAPFIX_ENV_FILE: envFile };
+function compose(args, { project = PROJECT, from = root, tag = "local", input, env } = {}) {
+  return run("docker", ["compose", "--env-file", envFile, "-p", project, ...args],
+    { cwd: from, input, env: { ...baseEnv, SNAPFIX_IMAGE_TAG: tag, ...env } });
+}
+function mustCompose(args, options) {
+  const result = compose(args, options);
+  if (result.status !== 0) {
+    throw new Error(`docker compose ${args.join(" ")} failed (${result.status}):\n${result.stdout}\n${result.stderr}`);
+  }
+  return result.stdout;
+}
+const psql = (query, project = PROJECT) =>
+  compose(["exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "snapfix", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+    { project, input: query });
+function sql(query, project = PROJECT) {
+  const result = psql(query, project);
+  if (result.status !== 0) throw new Error(`SQL failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+/** Runs a shell command in the backup image, with the test's work directory at /w. For files that root owns. */
+function tool(script) {
+  const result = run("docker", ["run", "--rm", "-v", `${slash(work)}:/w`, "--entrypoint", "bash", `snapfix/backup:${CURRENT_TAG}`, "-c", script]);
+  if (result.status !== 0) throw new Error(`tool failed (${result.status}): ${result.stderr}`);
+  return result.stdout;
+}
+
+const scripts = hostScripts({ root, work, env: baseEnv });
+const mark = join(work, "fault.mark");
+const thisVersion = (shell, options) => scripts.runScript(shell, "upgrade/upgrade", options);
+const nextVersion = (shell, options) => scripts.runScript(shell, "upgrade/upgrade", { ...options, from: next });
+// Scripts started in the background. Whatever a check ends with, none is left running: it would hold the lock.
+const started = new Set();
+const startNext = (shell, fault, options = {}) => {
+  rmSync(mark, { force: true });
+  const script = scripts.startScript(shell, "upgrade/upgrade",
+    { ...options, from: next, env: { SNAPFIX_TEST_FAULT: fault, SNAPFIX_TEST_FAULT_MARK: mark, ...options.env } });
+  script.done.then(() => started.delete(script));
+  started.add(script);
+  return script;
+};
+async function stopStarted() {
+  for (const script of [...started]) {
+    rmSync(mark, { force: true });
+    script.interrupt();
+    await script.done;
+  }
+}
+const output = (result) => `${result.stdout ?? ""}${result.stderr ?? ""}${result.output ?? ""}`;
+const describe = (result) => `exit ${result.status}:\n${output(result).slice(-2500)}`;
+
+// ---- The next version: this one with two more migrations --------------------------------------------------------------
+
+/**
+ * A migration that adds a column, then fails or waits when the migrator's role carries the setting upgrade_test.fault
+ * ("fail-first", "slow-second", ...). The setting is the test's, made with ALTER ROLE; nothing of it is in the schema.
+ */
+const migration = (id, name, column) => `using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace SnapFix.Api.Infrastructure.Persistence.Migrations
+{
+    /// <inheritdoc />
+    [DbContext(typeof(AppDbContext))]
+    [Migration("${id}")]
+    public partial class ${name} : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql("ALTER TABLE tenants ADD COLUMN ${column} boolean;");
+            migrationBuilder.Sql("""
+                DO $$ BEGIN
+                  IF current_setting('upgrade_test.fault', true) = 'slow-${column.split("_").pop()}' THEN PERFORM pg_sleep(600); END IF;
+                  IF current_setting('upgrade_test.fault', true) = 'fail-${column.split("_").pop()}' THEN
+                    RAISE EXCEPTION 'upgrade test: this migration fails';
+                  END IF;
+                END $$;
+                """);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql("ALTER TABLE tenants DROP COLUMN ${column};");
+        }
+    }
+}
+`;
+
+function makeNextVersion() {
+  const files = run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root });
+  expect(files.status === 0, `git ls-files failed: ${files.stderr}`);
+  for (const file of files.stdout.split("\0").filter(Boolean)) {
+    const source = join(root, file);
+    if (!existsSync(source)) continue; // deleted in the working tree
+    mkdirSync(dirname(join(next, file)), { recursive: true });
+    copyFileSync(source, join(next, file));
+  }
+  writeFileSync(join(next, ...migrationsDir, `${FIRST}.cs`), migration(FIRST, "UpgradeTestFirst", "upgrade_test_first"));
+  writeFileSync(join(next, ...migrationsDir, `${SECOND}.cs`), migration(SECOND, "UpgradeTestSecond", "upgrade_test_second"));
+}
+
+// ---- Observations -----------------------------------------------------------------------------------------------------
+
+const imageId = (ref) => run("docker", ["image", "inspect", "-f", "{{.Id}}", ref]).stdout.trim();
+const apiContainer = () => compose(["ps", "-aq", "api"]).stdout.trim();
+const apiImage = () => (apiContainer() ? run("docker", ["inspect", "-f", "{{.Image}}", apiContainer()]).stdout.trim() : "");
+const apiRunning = () => compose(["ps", "-q", "--status", "running", "api"]).stdout.trim() !== "";
+const startedAt = () => (apiContainer() ? run("docker", ["inspect", "-f", "{{.State.StartedAt}}", apiContainer()]).stdout.trim() : "");
+const latest = (project = PROJECT) => sql("SELECT max(migration_id) FROM __ef_migrations_history", project);
+const appBlocked = () => sql("SELECT rolconnlimit FROM pg_roles WHERE rolname = 'snapfix_app'") === "0";
+const hasColumn = (column) => sql(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'tenants' AND column_name = '${column}'`) === "1";
+const setFault = (fault) => sql(fault
+  ? `ALTER ROLE snapfix_migrator SET upgrade_test.fault = '${fault}'`
+  : "ALTER ROLE snapfix_migrator RESET upgrade_test.fault");
+const appConnects = () => compose(["exec", "-T", "-e", `PGPASSWORD=${passwords.app}`, "postgres", "psql", "-h", "127.0.0.1",
+  "-U", "snapfix_app", "-d", "snapfix", "-X", "-qAt", "-c", "SELECT 1"]).status === 0;
+const backupFiles = () => tool("ls -1 /w/backups").split("\n").filter((name) => /^snapfix-.*\.age$/.test(name));
+const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+const migrating = () => sql(`SELECT count(*) FROM pg_stat_activity
+  WHERE usename = 'snapfix_migrator' AND state = 'active' AND query LIKE '%pg_sleep%'`) !== "0";
+
+/** The shop's data, without the columns the next version adds. */
+const DATA = ["tenants", "users", "user_roles", "shop_profiles", "services"].map((table) =>
+  `SELECT '${table}', count(*), md5(coalesce(string_agg(r, E'\\n' ORDER BY r), '')) FROM
+     (SELECT (to_jsonb(x) - 'upgrade_test_first' - 'upgrade_test_second')::text AS r FROM public.${table} x) t;`).join("\n");
+const data = (project = PROJECT) => sql(DATA, project);
+
+let browser; // the owner, signed in on this version before any upgrade
+const signedIn = async () => (await browser.request("GET", "/api/shop/services")).status === 200;
+
+/** Whether the previous version runs again as it was: its image, the database's version and data, and the sign-in. */
+async function previousRunsAsBefore(before) {
+  expect(apiRunning(), "The API is not running.");
+  expect(apiImage() === imageId(`snapfix/api:${CURRENT_TAG}`), "The API does not run the previous version.");
+  expect(latest() === currentLatest, `The database is at ${latest()}.`);
+  expect(!hasColumn("upgrade_test_first"), "The first migration's column was left behind.");
+  expect(!appBlocked(), "The database is still closed to the app.");
+  expect(imageId("snapfix/api:local") === imageId(`snapfix/api:${CURRENT_TAG}`), "snapfix/api:local is not the previous version.");
+  expect(data() === before, "The shop's data changed.");
+  expect(await signedIn(), "The owner's sign-in from before does not work.");
+}
+
+/** "This version" is the images this version's upgrade script installed: two builds of one source may differ. */
+function thisVersionIsLocal() {
+  for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:local`, `snapfix/${image}:${CURRENT_TAG}`]);
+}
+
+/** Brings the installation back to this version, as it was after installation, for the next check. Test only. */
+function backToThisVersion() {
+  setFault(null);
+  compose(["stop", "api"]);
+  mustCompose(["run", "--rm", "-T", "--no-deps", "migrate", currentLatest, "--connection",
+    `Host=postgres;Database=snapfix;Username=snapfix_migrator;Password=${passwords.migrator};GSS Encryption Mode=Disable`],
+  { from: next, tag: NEXT_TAG });
+  for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:${CURRENT_TAG}`, `snapfix/${image}:local`]);
+  sql("ALTER ROLE snapfix_app CONNECTION LIMIT -1");
+  mustCompose(["up", "-d", "--wait", "--no-deps", "azurite", "api"]);
+  expect(latest() === currentLatest, `Could not go back to this version: the database is at ${latest()}.`);
+}
+
+// ---- The checks -------------------------------------------------------------------------------------------------------
+
+const report = checks();
+const only = process.env.UPGRADE_TEST_ONLY ? new RegExp(process.env.UPGRADE_TEST_ONLY) : null;
+const check = (name, body) => (!only || only.test(name)
+  ? report.check(name, async () => { try { await body(); } finally { await stopStarted(); } })
+  : Promise.resolve());
+
+async function main() {
+  for (const project of PROJECTS) compose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project });
+  writeEnv("");
+  console.log("Building this version…");
+  mustCompose(["--profile", "tools", "build"]);
+  for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:local`, `snapfix/${image}:${CURRENT_TAG}`]);
+  console.log("Building the next version…");
+  makeNextVersion();
+  mustCompose(["--profile", "tools", "build"], { from: next, tag: NEXT_TAG });
+  const nextApi = imageId(`snapfix/api:${NEXT_TAG}`);
+  expect(nextApi && nextApi !== imageId(`snapfix/api:${CURRENT_TAG}`), "The next version's image is not a different one.");
+
+  const keygen = run("docker", ["run", "--rm", "-v", `${slash(keyDir)}:/out`, `snapfix/backup:${CURRENT_TAG}`, "keygen", "/out"]);
+  expect(keygen.status === 0, `keygen failed: ${keygen.stderr}`);
+  writeEnv(keygen.stdout.trim());
+  for (const command of ["init-ca", "issue"]) {
+    mustCompose(["run", "--rm", "-T", "cert", command], { env: { SNAPFIX_CA_DIR: slash(folders.ca) } });
+  }
+  ca = readFileSync(join(folders.tls, "ca.crt"));
+  mustCompose(["run", "--rm", "-T", "backup", "init-destination"]);
+  const shell = shells[0];
+
+  await check("on a new installation, `up` does not migrate and the API refuses to start", async () => {
+    const result = compose(["up", "-d", "--wait", "--wait-timeout", "90"]);
+    expect(result.status !== 0, "The stack started on an empty database.");
+    const logs = compose(["logs", "--no-color", "api"]).stdout;
+    expect(/Install with the upgrade script/.test(logs), `The API's refusal: ${logs.slice(-1500)}`);
+    expect(sql("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'") === "0", "Something created tables.");
+    compose(["rm", "-sf", "api"]);
+  });
+
+  await check(`the upgrade script through ${shell.name} installs a new installation`, async () => {
+    const result = thisVersion(shell);
+    expect(result.status === 0 && /Installed/.test(result.stderr), describe(result));
+    expect(latest() === currentLatest, `The database is at ${latest()}.`);
+    expect(apiRunning() && apiImage() === imageId("snapfix/api:local"), "The API does not run snapfix/api:local.");
+    thisVersionIsLocal();
+  });
+
+  // A shop: its owner signed in, staff, a service.
+  const owner = { email: "owner@upgrade.test", password: strongPassword() };
+  const admin = (args, password) =>
+    compose(["run", "--rm", "--no-deps", "-T", "api", "admin", ...args], { input: `${password}\n` });
+  const created = admin(["create-shop", "--name", "Upgrade Repair", "--time-zone", "Europe/London", "--currency", "GBP",
+    "--locale", "en-GB", "--owner-email", owner.email], owner.password);
+  const shopId = /Created shop ([0-9a-f-]{36})/.exec(created.stdout)?.[1];
+  expect(shopId, `create-shop failed: ${created.stderr}`);
+  expect(admin(["add-staff", "--shop", shopId, "--email", "staff@upgrade.test"], strongPassword()).status === 0, "add-staff failed.");
+  browser = new Browser({ port: ports.https, ca });
+  expect((await browser.signIn(owner.email, owner.password)) === 200, "The owner could not sign in.");
+  const service = await browser.write("POST", "/api/shop/services",
+    { name: "Screen replacement", durationMinutes: 60, priceMin: "49.90", priceMax: "89.90", currency: "GBP" });
+  expect(service.status === 201, `Creating a service returned ${service.status}.`);
+  const before = data();
+  const certificate = (await browser.request("GET", "/api/shop/services")).fingerprint;
+  const envHash = sha256(envFile);
+  const tlsHash = ["server.crt", "server.key", "ca.crt"].map((file) => tool(`sha256sum /w/tls/${file}`)).join("");
+
+  await check("the upgrade script run again at the same version takes a backup, and changes no data or sign-in", async () => {
+    const taken = new Set(backupFiles());
+    const result = thisVersion(shell);
+    expect(result.status === 0 && /Upgraded/.test(result.stderr), describe(result));
+    expect(backupFiles().some((name) => !taken.has(name)), "No backup was taken."); // retention may remove older ones
+    expect(apiRunning() && apiImage() === imageId("snapfix/api:local"), "The API does not run snapfix/api:local.");
+    expect(latest() === currentLatest && data() === before && !appBlocked(), "The database changed.");
+    expect(await signedIn(), "The owner's sign-in from before does not work.");
+    thisVersionIsLocal();
+  });
+
+  await check("an ordinary start of the next version refuses, and does not migrate", async () => {
+    const result = compose(["up", "-d", "--wait", "--wait-timeout", "90", "--no-deps", "api"], { from: next, tag: NEXT_TAG });
+    expect(result.status !== 0, "The next version started on the previous version's database.");
+    const logs = compose(["logs", "--no-color", "api"]).stdout;
+    expect(/Run the upgrade script/.test(logs), `The API's refusal: ${logs.slice(-1500)}`);
+    expect(latest() === currentLatest && !hasColumn("upgrade_test_first"), "The database was migrated.");
+    mustCompose(["up", "-d", "--wait", "--no-deps", "api"]);
+    expect(await signedIn(), "The owner's sign-in does not work after the previous version started again.");
+  });
+
+  await check("while an upgrade runs, backups, restores and upgrades are refused; interrupted before its backup, nothing changes",
+    async () => {
+      const script = startNext(shell, "before-backup:hang");
+      await until(() => existsSync(mark), "the upgrade to reach its backup");
+      expect(!apiRunning(), "The API kept running.");
+      // The lock is the computer's, not the env file's folder's: a copy of the env file elsewhere, used from another
+      // checkout against the same installation, is refused too.
+      const elsewhere = join(work, "elsewhere");
+      mkdirSync(elsewhere, { recursive: true });
+      const copiedEnv = join(elsewhere, ".env.production");
+      copyFileSync(envFile, copiedEnv);
+      const backupsBefore = readdirSync(backups).join();
+      for (const other of shells) {
+        const refused = [
+          scripts.runScript(other, "backup/backup"),
+          scripts.runScript(other, "backup/backup", { env: { SNAPFIX_ENV_FILE: copiedEnv } }),
+          scripts.runScript(other, "upgrade/upgrade", { env: { SNAPFIX_ENV_FILE: copiedEnv } }),
+          scripts.runScript(other, "backup/restore", { options: { backup: envFile, identity, project: RESTORE_REFUSED } }),
+          scripts.runScript(other, "upgrade/upgrade"),
+        ];
+        for (const result of refused) {
+          expect(result.status === 1 && /another SnapFix backup, restore or upgrade is running/.test(result.stderr),
+            `${other.name}: ${describe(result)}`);
+        }
+      }
+      expect(compose(["ps", "-aq"], { project: RESTORE_REFUSED }).stdout.trim() === "", "The refused restore created something.");
+      expect(readdirSync(backups).join() === backupsBefore, "A refused backup wrote to the backup folder.");
+      script.interrupt();
+      const result = await script.done;
+      expect(result.status === 1 && /previous version runs again/.test(result.output), describe(result));
+      await previousRunsAsBefore(before);
+    });
+
+  await check("between the backup and the migration the database refuses the app; interrupted there, nothing changes", async () => {
+    const taken = new Set(backupFiles());
+    const script = startNext(shell, "after-backup:hang");
+    await until(() => existsSync(mark), "the upgrade to take its backup");
+    expect(!apiRunning(), "The API kept running.");
+    expect(!appConnects(), "The app's role could connect.");
+    expect(backupFiles().some((name) => !taken.has(name)), "No backup was taken."); // retention may remove older ones
+    script.interrupt();
+    const result = await script.done;
+    expect(result.status === 1 && /previous version runs again/.test(result.output), describe(result));
+    await previousRunsAsBefore(before);
+  });
+
+  for (const each of shells) {
+    await check(`an upgrade through ${each.name} interrupted during the migration leaves the database as it was`, async () => {
+      setFault("slow-first");
+      try {
+        const script = startNext(each, "none:none");
+        await until(migrating, "the migration to run", 600_000);
+        script.interrupt();
+        const result = await script.done;
+        expect(result.status === 1 && /previous version runs again/.test(result.output), describe(result));
+      } finally {
+        setFault(null);
+      }
+      await previousRunsAsBefore(before);
+    });
+  }
+
+  await check("a failing migration leaves the database as it was, and the previous version running", async () => {
+    setFault("fail-first");
+    try {
+      const result = nextVersion(shell);
+      expect(result.status === 1 && /previous version runs again/.test(result.stderr), describe(result));
+    } finally {
+      setFault(null);
+    }
+    await previousRunsAsBefore(before);
+  });
+
+  const stoppedUpgraded = (result) => {
+    expect(result.status === 4 && /SnapFix is NOT running/.test(output(result)), describe(result));
+    expect(!apiRunning(), "The API runs.");
+    expect(latest() === SECOND, `The database is at ${latest()}.`);
+    expect(imageId("snapfix/api:local") !== imageId(`snapfix/api:${CURRENT_TAG}`), "snapfix/api:local is the previous version.");
+    const old = compose(["run", "--rm", "--no-deps", "api"], { tag: CURRENT_TAG });
+    expect(old.status !== 0 && /must never run against it/.test(output(old)), `The previous API started: ${describe(old)}`);
+  };
+  const finishes = async () => {
+    const result = nextVersion(shell);
+    expect(result.status === 0 && /Upgraded/.test(result.stderr), `Running it again: ${describe(result)}`);
+    expect(apiRunning() && latest() === SECOND, "The next version does not run.");
+    expect(await signedIn(), "The owner's sign-in does not work after the upgrade.");
+  };
+
+  await check("interrupted after the migration, an upgrade stops, never starts the previous version, and finishes when run again",
+    async () => {
+      const script = startNext(shell, "after-migration:hang");
+      await until(() => existsSync(mark), "the upgrade to migrate", 600_000);
+      script.interrupt();
+      stoppedUpgraded(await script.done);
+      await finishes();
+      backToThisVersion();
+    });
+
+  await check("when the new version fails its health check, an upgrade stops without the previous version, and finishes later",
+    async () => {
+      const certFile = join(folders.tls, "server.crt");
+      renameSync(certFile, `${certFile}.away`);
+      let result;
+      try {
+        result = nextVersion(shell);
+      } finally {
+        renameSync(`${certFile}.away`, certFile);
+      }
+      // With the certificate back, so that the previous API is refused for the database's version alone.
+      stoppedUpgraded(result);
+      await finishes();
+      backToThisVersion();
+    });
+
+  await check("a migration that fails part-way stops SnapFix, closes the database, and is rolled back or finished", async () => {
+    setFault("fail-second");
+    let result;
+    try {
+      result = nextVersion(shell);
+    } finally {
+      setFault(null);
+    }
+    expect(result.status === 4 && /part-way through the database's upgrade/.test(result.stderr), describe(result));
+    expect(latest() === FIRST, `The database is at ${latest()}.`);
+    expect(!apiRunning() && appBlocked(), "SnapFix runs, or the database is open to the app.");
+    const old = compose(["up", "-d", "--wait", "--wait-timeout", "90", "--no-deps", "api"]);
+    expect(old.status !== 0, "The previous version started on the partly upgraded database.");
+    compose(["stop", "api"]);
+
+    // The rollback, as the instructions say: the previous images, then the backup from before into a new project.
+    const stamp = /before-upgrade-(\d{8}T\d{6}Z)/.exec(result.stderr)?.[1];
+    const backup = /Backup taken and read back: (snapfix-\d{8}T\d{6}Z\.age)/.exec(result.stderr)?.[1];
+    expect(stamp && backup && result.stderr.includes(`restore ${backup}`), "The instructions do not name the images and the backup.");
+    for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:before-upgrade-${stamp}`, `snapfix/${image}:local`]);
+    const restored = scripts.runScript(shell, "backup/restore", { options: {
+      backup: join(backups, backup), identity, project: ROLLBACK, "http-port": ports.rollbackHttp, "https-port": ports.rollbackHttps,
+    } });
+    try {
+      expect(restored.status === 0, `The rollback's restore: ${describe(restored)}`);
+      expect(latest(ROLLBACK) === currentLatest, `The rolled-back database is at ${latest(ROLLBACK)}.`);
+      expect(data(ROLLBACK) === before, "The rolled-back data differs from the data before the upgrade.");
+      const rolledBack = new Browser({ port: ports.rollbackHttps, ca });
+      expect((await rolledBack.signIn(owner.email, owner.password)) === 200, "The owner cannot sign in after the rollback.");
+    } finally {
+      compose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project: ROLLBACK });
+    }
+
+    // Run again and stopped again: its own backup holds the partly upgraded database, so its instructions must not offer it
+    // as the way back. The first stopped run's names, used above, still are.
+    setFault("fail-second");
+    let again;
+    try {
+      again = nextVersion(shell);
+    } finally {
+      setFault(null);
+    }
+    const againBackup = /Backup taken and read back: (snapfix-\d{8}T\d{6}Z\.age)/.exec(again.stderr)?.[1];
+    expect(again.status === 4 && againBackup && /NOT a way back/.test(again.stderr) && !again.stderr.includes(`restore ${againBackup}`)
+      && !/docker tag snapfix\/\S+:before-upgrade-/.test(again.stderr), `A second stop offered its own backup: ${describe(again)}`);
+    expect(latest() === FIRST && !apiRunning() && appBlocked(), "The second stop left another state.");
+
+    // Or the upgrade is finished by running it again.
+    await finishes();
+    expect(data() === before, "The shop's data changed.");
+    backToThisVersion();
+  });
+
+  await check("an upgrade runs the images it built, even when snapfix/*:local changes during it, and keeps keys, certificate, "
+    + "configuration and data", async () => {
+    const script = startNext(shell, "after-backup:wait");
+    await until(() => existsSync(mark), "the upgrade to take its backup");
+    for (const image of IMAGES) run("docker", ["tag", "postgres:17-alpine", `snapfix/${image}:local`]);
+    rmSync(mark);
+    const result = await script.done;
+    expect(result.status === 0 && /Upgraded/.test(result.output), describe(result));
+    expect(apiRunning() && apiImage() === imageId("snapfix/api:local"), "The API does not run snapfix/api:local.");
+    expect(apiImage() !== imageId("postgres:17-alpine") && apiImage() !== imageId(`snapfix/api:${CURRENT_TAG}`),
+      "The API runs another image than the one the upgrade built.");
+    expect(latest() === SECOND && hasColumn("upgrade_test_second") && !appBlocked(), "The database is not upgraded and open.");
+    expect(data() === before, "The shop's data changed.");
+    expect(await signedIn(), "The owner's sign-in from before does not work (Data Protection keys).");
+    expect((await browser.request("GET", "/api/shop/services")).fingerprint === certificate, "The HTTPS certificate changed.");
+    expect(sha256(envFile) === envHash, "The env file changed.");
+    expect(["server.crt", "server.key", "ca.crt"].map((file) => tool(`sha256sum /w/tls/${file}`)).join("") === tlsHash,
+      "The TLS folder changed.");
+  });
+
+  await check("after an upgrade, the previous version refuses to downgrade, and its API refuses to start", async () => {
+    const started = startedAt();
+    const result = thisVersion(shell);
+    expect(result.status === 1 && /REFUSED: the database was upgraded by a newer SnapFix/.test(result.stderr), describe(result));
+    expect(startedAt() === started && apiRunning(), "The running version was stopped or restarted.");
+    expect(latest() === SECOND, `The database is at ${latest()}.`);
+    const old = compose(["run", "--rm", "--no-deps", "api"], { tag: CURRENT_TAG });
+    expect(old.status !== 0 && /must never run against it/.test(output(old)), `The previous API started: ${describe(old)}`);
+  });
+}
+
+try {
+  await main();
+} catch (error) {
+  report.fail();
+  console.log(`FAIL setup\n     ${error.message ?? error}`);
+} finally {
+  if (report.failures > 0) {
+    console.log("\n--- API log ---");
+    console.log(compose(["logs", "--no-color", "--tail", "100", "api"]).stdout);
+  }
+  if (process.env.KEEP_UPGRADE_TEST !== "1") {
+    for (const project of PROJECTS) compose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project });
+    try { tool("rm -rf /w/backups/* /w/key/* /w/ca/* /w/tls/* /w/tls/.issue.*"); } catch { /* the image may not exist */ }
+    const tags = run("docker", ["images", "--format", "{{.Repository}}:{{.Tag}}"]).stdout.split("\n")
+      .filter((ref) => /^snapfix\/(api|migrator|backup):(upgrade-|before-upgrade-)/.test(ref));
+    // snapfix/*:local back to this version, as the other production tests expect to find it.
+    for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:${CURRENT_TAG}`, `snapfix/${image}:local`]);
+    if (tags.length) run("docker", ["rmi", ...tags]);
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+console.log(report.failures === 0 ? "\nUpgrade test passed." : `\n${report.failures} check(s) failed.`);
+process.exit(report.failures === 0 ? 0 : 1);

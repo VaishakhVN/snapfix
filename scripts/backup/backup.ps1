@@ -15,6 +15,7 @@ if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
     exit 2
 }
 if (-not $env:COMPOSE_FILE) { $env:COMPOSE_FILE = 'docker-compose.prod.yml' }
+. (Join-Path $PSScriptRoot '..\lib\OperationLock.ps1')
 
 function Write-Step([string] $message) {
     [Console]::Error.WriteLine(('[{0}] {1}' -f [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'), $message))
@@ -24,6 +25,13 @@ function Write-Step([string] $message) {
 function Invoke-Compose {
     & docker compose --env-file $envFile @args | Out-Host
     return ($LASTEXITCODE -eq 0)
+}
+
+# One backup, restore or upgrade at a time (ADR 0017). Held until this process ends.
+$operationLock = Lock-SnapFixOperation
+if (-not $operationLock) {
+    Write-Step 'Backup not started. SnapFix was not stopped.'
+    exit 1
 }
 
 Write-Step 'Checking the destination, the key and the free space (nothing is stopped yet)'

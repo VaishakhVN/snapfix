@@ -12,6 +12,14 @@
 #   apply                     restore into this project, which must be fresh: photos into /photos, the database into postgres
 #   plan-retention NAME...    print the names that retention would delete
 #
+# For the upgrade scripts (scripts/upgrade, ADR 0017):
+#   version-status            print the database's version against this version's migrations: "fresh", or "current",
+#                             "behind", "newer" or "mismatch" followed by the database's latest migration
+#   block-app                 keep the app's role out (CONNECTION LIMIT 0) and end its sessions; the migrator still connects
+#   unblock-app               let the app's role in again (safe to repeat)
+#   app-status                print "blocked" or "open"
+#   end-migrations            end every session of the migrator's role, so that an interrupted migration rolls back
+#
 # Progress goes to standard error. Standard output carries results only. Nothing printed holds a key, a password or a
 # customer's data.
 set -Eeuo pipefail
@@ -119,6 +127,55 @@ lock() {
 
 unlock() {
   sql "ALTER DATABASE $DB CONNECTION LIMIT -1" postgres
+}
+
+# Ends every session of ROLE and waits until none is left; fails if some remain.
+end_sessions() {
+  local role=$1 left
+  for _ in $(seq 1 20); do
+    sql "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = '$role'" postgres >/dev/null
+    left=$(sql "SELECT count(*) FROM pg_stat_activity WHERE usename = '$role'" postgres)
+    [[ "$left" == 0 ]] && return 0
+    sleep 0.5
+  done
+  fail "Sessions of $role are still open."
+}
+
+# The app's role, not the database: the migrator must still connect while nothing else may write (ADR 0017). Like the
+# connection limit, this outlives a crash: running the upgrade again lifts it.
+block_app() {
+  sql "ALTER ROLE snapfix_app CONNECTION LIMIT 0" postgres
+  end_sessions snapfix_app
+}
+
+unblock_app() {
+  sql "ALTER ROLE snapfix_app CONNECTION LIMIT -1" postgres
+}
+
+app_status() {
+  if [[ "$(sql "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'snapfix_app'" postgres)" == 0 ]]; then echo blocked; else echo open; fi
+}
+
+# The database's migrations against this version's (the same comparison as the API's DatabaseVersionGate). "fresh" only when
+# the public schema has no table at all.
+version_status() {
+  local -a applied known
+  if [[ "$(sql "SELECT to_regclass('public.$HISTORY') IS NOT NULL")" != t ]]; then
+    [[ "$(sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" == 0 ]] && { echo fresh; return 0; }
+    echo "mismatch none"
+    return 0
+  fi
+  mapfile -t applied < <(sql "SELECT migration_id FROM $HISTORY ORDER BY migration_id COLLATE \"C\"")
+  mapfile -t known <"$MIGRATIONS"
+  ((${#applied[@]})) || { echo "mismatch none"; return 0; }
+  local latest=${applied[-1]} id i
+  for id in "${applied[@]}"; do
+    grep -qxF -- "$id" "$MIGRATIONS" || { echo "newer $latest"; return 0; }
+  done
+  for i in "${!applied[@]}"; do
+    [[ "${applied[$i]}" == "${known[$i]:-}" ]] || { echo "mismatch $latest"; return 0; }
+  done
+  if ((${#applied[@]} == ${#known[@]})); then echo "current $latest"; else echo "behind $latest"; fi
 }
 
 latest_migration() {
@@ -329,5 +386,10 @@ case "$command" in
   verify) verify ;;
   apply) apply ;;
   plan-retention) plan_retention "$@" ;;
+  version-status) version_status ;;
+  block-app) block_app ;;
+  unblock-app) unblock_app ;;
+  app-status) app_status ;;
+  end-migrations) end_sessions snapfix_migrator ;;
   *) fail "Unknown command. See the comments at the top of snapfix-backup.sh." ;;
 esac

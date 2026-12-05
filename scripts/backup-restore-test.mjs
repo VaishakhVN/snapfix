@@ -21,13 +21,13 @@
 // - a backup from the previous database version is restored, brought up to date by the migrator, and keeps its data;
 // - a restore into a fresh project brings back the same data, roles, grants, row-level security, append-only triggers and
 //   photos; staff sign in with their passwords, and sign-ins from before the restore do not carry over.
-import { spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hostScripts, shells, sleep, until } from "./lib/host-scripts.mjs";
 import { Browser, certificateFolders, checks, expect, run, SHOP_HOST, strongPassword } from "./lib/production-test.mjs";
 
 const LIVE = "snapfix-backup-test";
@@ -42,7 +42,6 @@ const [previous, latest] = migrations.slice(-2);
 const NAME_RE = /^snapfix-\d{8}T\d{6}Z\.age$/;
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const windows = process.platform === "win32";
 const work = mkdtempSync(join(tmpdir(), "snapfix-backup-test-"));
 const slash = (path) => path.replaceAll("\\", "/");
 const ports = {
@@ -112,83 +111,15 @@ function tool(script) {
 
 // ---- The host scripts, as the shop runs them --------------------------------------------------------------------------
 
-const shells = windows
-  ? [{ name: "Windows PowerShell", command: "powershell", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"], ps: true }]
-  : [
-    { name: "bash", command: "bash", args: [], ps: false },
-    { name: "PowerShell 7", command: "pwsh", args: ["-NoProfile", "-File"], ps: true },
-  ];
-
-function scriptCall(shell, script, options) {
-  const file = join(root, "scripts", "backup", `${script}.${shell.ps ? "ps1" : "sh"}`);
-  const args = [];
-  for (const [name, value] of Object.entries(options ?? {})) {
-    if (shell.ps) args.push(`-${name[0].toUpperCase()}${name.slice(1).replace(/-(.)/g, (_, c) => c.toUpperCase())}`, String(value));
-    else args.push(`--${name}`, String(value));
-  }
-  return { command: shell.command, args: [...shell.args, file, ...args] };
-}
-
-const scriptEnv = (env) => ({ ...process.env, ...composeEnv({ SNAPFIX_ENV_FILE: envFile, ...env }) });
-function runScript(shell, script, { options, env } = {}) {
-  const { command, args } = scriptCall(shell, script, options);
-  return run(command, args, { cwd: root, env: composeEnv({ SNAPFIX_ENV_FILE: envFile, ...env }) });
-}
-
-/** On Windows, the helper that presses Ctrl+C in a console of the script's own (scripts/lib/WindowsCtrlC.cs). */
-let ctrlCHelper = "";
-function windowsCtrlC() {
-  if (!ctrlCHelper) {
-    const exe = join(work, "ctrlc.exe");
-    const result = run("powershell", ["-NoProfile", "-Command", `Add-Type -TypeDefinition (Get-Content -Raw '${
-      join(root, "scripts", "lib", "WindowsCtrlC.cs")}') -OutputAssembly '${exe}' -OutputType ConsoleApplication`]);
-    if (result.status !== 0) throw new Error(`Compiling the Ctrl+C helper failed: ${result.stderr}`);
-    ctrlCHelper = exe;
-  }
-  return ctrlCHelper;
-}
-
-/**
- * Starts a host script in the background so that it can be interrupted as Ctrl+C at a keyboard would: on Linux and macOS,
- * SIGINT to its process group; on Windows, a Ctrl+C event in a console of its own.
- */
-function startScript(shell, script, { options, env } = {}) {
-  const { command, args } = scriptCall(shell, script, options);
-  if (windows) {
-    const id = randomBytes(6).toString("hex");
-    const trigger = join(work, `ctrlc-${id}.go`);
-    const result = join(work, `ctrlc-${id}.txt`);
-    const child = spawn(windowsCtrlC(), [trigger, result, command, ...args],
-      { cwd: root, env: scriptEnv(env), detached: true, windowsHide: true, stdio: "ignore" });
-    const done = new Promise((resolve) => child.on("close", () => {
-      const output = existsSync(result) ? readFileSync(result, "utf8") : "";
-      resolve({ status: Number(/^exit=(-?\d+)/.exec(output)?.[1] ?? NaN), output });
-    }));
-    return { done, interrupt: () => writeFileSync(trigger, "") };
-  }
-  const child = spawn(command, args, { cwd: root, env: scriptEnv(env), detached: true, stdio: ["ignore", "pipe", "pipe"] });
-  let output = "";
-  child.stdout.on("data", (chunk) => (output += chunk));
-  child.stderr.on("data", (chunk) => (output += chunk));
-  const done = new Promise((resolve) => child.on("close", (status) => resolve({ status, output })));
-  return { done, interrupt: () => process.kill(-child.pid, "SIGINT") };
-}
+const scripts = hostScripts({ root, work, env: composeEnv({ SNAPFIX_ENV_FILE: envFile }) });
+const runScript = (shell, script, options) => scripts.runScript(shell, `backup/${script}`, options);
+const startScript = (shell, script, options) => scripts.startScript(shell, `backup/${script}`, options);
 
 const restoreOptions = (backup, key, project, port) =>
   ({ backup, identity: key, project, "http-port": port, "https-port": ports.restored.https });
 const restoreEnv = { BACKUP_TEST_AZURITE_PORT: String(ports.restored.azurite) };
 
 // ---- Observations -----------------------------------------------------------------------------------------------------
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(condition, what, timeoutMs = 180_000) {
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
-    if (await condition()) return;
-    await sleep(500);
-  }
-  throw new Error(`Timed out waiting for ${what}.`);
-}
 
 const running = (project, service) =>
   compose(project, ["ps", "-q", "--status", "running", service]).stdout.trim() !== "";
@@ -318,6 +249,8 @@ async function main() {
   }
   ca = readFileSync(join(folders.tls, "ca.crt"));
   mustCompose(LIVE, ["run", "--rm", "-T", "backup", "init-destination"]);
+  // `up` never migrates (ADR 0017); a shop installs with the upgrade script, which scripts/upgrade-test.mjs tests.
+  mustCompose(LIVE, ["run", "--rm", "-T", "migrate"]);
   mustCompose(LIVE, ["up", "-d", "--wait"]);
 
   // A shop: owner, staff, two services and two photos.
@@ -618,21 +551,25 @@ async function main() {
     // The older installation uses the restored ports: no restored project is running now.
     const env = { ...restoreEnv, SNAPFIX_HTTP_PORT: String(ports.restored.http), SNAPFIX_HTTPS_PORT: String(ports.restored.https),
       SNAPFIX_BACKUP_DIR: slash(olderBackups) };
-    mustCompose(OLDER, ["up", "-d", "--wait", "postgres", "azurite"], { env });
-    mustCompose(OLDER, ["run", "--rm", "-T", "--no-deps", "migrate", previous, "--connection",
+    // This version's API starts only on its own database version (ADR 0017): the shop is made at this version, and the
+    // database is then taken back to the previous one by the migrator, as that version left it.
+    const migrateTo = (target) => mustCompose(OLDER, ["run", "--rm", "-T", "--no-deps", "migrate", ...target, "--connection",
       `Host=postgres;Database=snapfix;Username=snapfix_migrator;Password=${appPasswords.migrator};GSS Encryption Mode=Disable`],
     { env });
-    expect(latestMigration(OLDER) === previous, `The older installation is at ${latestMigration(OLDER)}.`);
+    mustCompose(OLDER, ["up", "-d", "--wait", "postgres", "azurite"], { env });
+    migrateTo([]);
     mustCompose(OLDER, ["up", "-d", "--wait", "--no-deps", "api"], { env });
     const oldOwner = { email: "owner@older.test", password: strongPassword() };
     const oldStaff = { email: "staff@older.test", password: strongPassword() };
     const { id } = await makeShop(OLDER, ports.restored.https, oldOwner, oldStaff, env);
     const photo = [`photos/${id}/older/photo.jpg`, randomBytes(300_000)];
     expect((await blob(ports.restored.azurite, "PUT", ...photo)).status === 201, "Storing a photo failed.");
+    mustCompose(OLDER, ["stop", "api", "azurite"], { env });
+    migrateTo([previous]);
+    expect(latestMigration(OLDER) === previous, `The older installation is at ${latestMigration(OLDER)}.`);
     const rows = (project) => sql(project, FINGERPRINT.split("\n").slice(1, 3).join("\n"));
     const oldRows = rows(OLDER).split("\n").filter((line) => !line.startsWith("__ef_migrations_history|"));
 
-    mustCompose(OLDER, ["stop", "api", "azurite"], { env });
     mustCompose(OLDER, ["run", "--rm", "-T", "backup", "init-destination"], { env });
     const made = mustCompose(OLDER, ["run", "--rm", "-T", "backup", "create"], { env }).trim().split("\n").pop();
     expect(NAME_RE.test(made), `The older installation's backup is named ${made}.`);
