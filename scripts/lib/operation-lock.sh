@@ -21,7 +21,8 @@ take_operation_lock() {
     return 1
   fi
   [[ -e "$file" ]] || (umask 022 && : >>"$file") 2>/dev/null
-  exec 9<"$file" 2>/dev/null || { echo "ERROR: cannot open $file, the lock that keeps backups, restores and upgrades apart." >&2; return 1; }
+  # Grouped: a bare "exec 9<file 2>/dev/null" would silence the whole script's stderr from here on.
+  { exec 9<"$file"; } 2>/dev/null || { echo "ERROR: cannot open $file, the lock that keeps backups, restores and upgrades apart." >&2; return 1; }
   if ! flock -n 9; then
     exec 9<&-
     echo "ERROR: another SnapFix backup, restore or upgrade is running on this computer. Nothing was done; try again when it has finished." >&2
