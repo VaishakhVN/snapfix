@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { Appointment, BookingTerms, ConfirmProposalRequest, Proposal, Service } from "../../api/client";
@@ -11,6 +11,7 @@ import {
   SLOT_UNAVAILABLE,
   TERMS_CHANGED,
 } from "../../api/problemTypes";
+import { refetchAndRender } from "../../test/queries";
 import { renderApp } from "../../test/render";
 import { problem, server, shop, signedIn } from "../../test/server";
 
@@ -150,7 +151,7 @@ describe.each([
   const open = async () => {
     const app = renderApp(route);
     await review();
-    return { poll: () => act(() => app.queryClient.refetchQueries({ queryKey: ["bookings"] })) };
+    return { poll: () => refetchAndRender(app.queryClient, { queryKey: ["bookings"] }) };
   };
 
   it("are confirmed exactly as shown", async () => {
@@ -214,6 +215,8 @@ describe.each([
     state.proposals = [proposal({ currentTerms: terms({ durationMinutes: 90 }) })];
     await poll();
 
+    // The new terms are on screen, and what was accepted before them no longer counts.
+    expect(screen.getAllByText(/Screen repair, 1 h 30 min/).length).toBeGreaterThan(0);
     expect(acceptance()).not.toBeChecked();
     expect(confirmButton()).toBeDisabled();
     expect(state.confirms).toEqual([]);
