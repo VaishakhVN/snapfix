@@ -457,7 +457,12 @@ public sealed partial class CounterTests(IntegrationFixture fixture)
         }
 
         Assert.Equal("Sent", status);
-        Assert.Equal("Succeeded 1", await SqlAsync(shop, "SELECT status || ' ' || attempts FROM jobs WHERE kind = 'deliver-reply'"));
+        // This message's own job. Jobs have no row-level security (runners claim them across shops), so a query by kind
+        // alone also reads other tests' deliveries. Sent is written in the same transaction that finishes the job.
+        Assert.Equal("Succeeded 1", await SqlAsync(shop, """
+            SELECT j.status || ' ' || j.attempts FROM jobs j JOIN messages m ON m.id = j.subject_id AND m.tenant_id = j.tenant_id
+            WHERE m.origin = 'Confirmation' AND j.kind = 'deliver-reply'
+            """));
         Assert.Equal("1", await SqlAsync(shop, "SELECT count(*)::text FROM counter_deliveries"));
         var current = await GetAsync(device, next.SessionId);
         Assert.Equal(("ChooseTime", null), (current.Stage, current.Outcome));

@@ -246,9 +246,9 @@ public sealed partial class TurnTests
         [
             new ToolCall(NextId(), "list_services", new Dictionary<string, string>()),
             new ToolCall(NextId(), "list_services", new Dictionary<string, string>()),
-            new ToolCall(NextId(), "unheard_of", new Dictionary<string, string> { ["note"] = "Ada's Pixel at Elm Road" }),
+            new ToolCall(NextId(), "unheard_of", new Dictionary<string, string> { ["note"] = "Ruth's Pixel at Elm Road" }),
         ]));
-        await turns.ReceiveAsync("Hello, Ada here about my Pixel");
+        await turns.ReceiveAsync("Hello, Ruth here about my Pixel");
         await turns.RunAllAsync();
 
         Assert.Equal("HandedOff/Policy", await turns.OutcomesAsync(1)); // the unknown tool loses the turn
@@ -261,8 +261,11 @@ public sealed partial class TurnTests
                 FROM model_invocations
                 """));
         var row = await turns.ReadAsync("SELECT row_to_json(i)::text FROM model_invocations i");
-        foreach (var secret in new[] { "Ada", "Pixel", "Elm", "unheard_of", "Hello" })
+        foreach (var secret in new[] { "Ruth", "Pixel", "Elm", "unheard_of", "Hello" })
         {
+            // The row holds random IDs in hex: a marker made only of the letters a to f can turn up in one by chance
+            // ("Ada" was found in "...29dada83..."). Each marker needs a letter that hex never has.
+            Assert.Matches("[g-zG-Z_]", secret);
             Assert.DoesNotContain(secret, row, StringComparison.OrdinalIgnoreCase);
         }
 
