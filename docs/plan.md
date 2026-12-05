@@ -359,6 +359,10 @@ end-to-end browser story.
 
 **Part B: before a real shop relies on it.**
 - Production account setup without the development seeder: the shop, its owner, staff and counter devices.
+- Account recovery and management (agreed outstanding since B1; named here 2026-12-05). PR B5 (ADR 0018): an owner's
+  password reset on the shop's computer, each signed-in person's own password change, and sign-ins revoked at once. PR B6:
+  the owner manages staff and device accounts in the app (add, disable, reset), with a forced change of a reset staff
+  password.
 - A production run mode: no seeder, no simulator, no assistant provider; persisted Data Protection keys; `AllowedHosts`;
   storage provisioned outside development; the production configuration tested.
 - Backups of the database and photos, and a **tested restore**: automated in CI, and drilled on the shop's computer.

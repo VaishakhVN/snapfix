@@ -1,6 +1,6 @@
 # ADR 0017: Safe upgrades on the shop's computer (Milestone 6, Part B, PR 4)
 
-- Status: **Proposed**. The design and the owner's safeguards were approved on 2026-12-04; the implementation awaits review.
+- Status: **Accepted**. The design and the owner's safeguards were approved on 2026-12-04; merged as `e790c34` (#80) on 2026-12-05.
 - Date: 2026-12-04
 - Builds on ADR 0014 (production run mode), ADR 0015 (backups and restore), ADR 0016 (HTTPS), ADR 0004 (profile preflight).
 - **No new service, no provider, no recurring cost.** Recovery uses the existing encrypted backup and restore.
@@ -153,7 +153,7 @@ and fails or waits (`pg_sleep`) when the migrator's role carries a test setting.
 ## Limitations and open items
 - **The real-shop upgrade drill is outstanding** until the pilot deployment. Once, on the shop's own computer: an upgrade,
   a deliberate failure, and a rollback.
-- Making **Upgrade** a required check needs the owner's approval.
+- **Upgrade** is the sixth required check of the `main` ruleset (owner's approval, 2026-12-05).
 - On Linux and macOS the scripts need `flock` (macOS does not ship it). Git Bash on Windows lacks it: use PowerShell there.
 - **Privileged database access during maintenance.** A superuser session (`docker compose exec postgres psql`) is not kept out
   during an upgrade or a backup. Only the app's and migrator's roles are controlled, as in ADR 0015. Whoever can run Docker
@@ -161,8 +161,9 @@ and fails or waits (`pg_sleep`) when the migrator's role carries a test setting.
 - **Downgrades are recognised by the database's migrations only.** Safeguard 7 is met for every downgrade that crosses a
   migration: the script and the API refuse it. Going back to an older build with the **same** migrations is not recognised,
   and that build is started. Its schema is the same, so no table or column is missing, but it may meet data written by the
-  newer code (a new value in a text column, say). SnapFix has no release numbers to compare yet. The owner decides whether
-  this is accepted until releases are numbered, or needs a guard first (open, 2026-12-04).
+  newer code (a new value in a text column, say). SnapFix has no release numbers to compare yet. **Accepted** by the owner
+  on 2026-12-05 for now. Full protection against application-version downgrades is **outstanding until numbered releases are
+  introduced**; no Git-dependent workaround is to be added.
 - **Same-version runs cost downtime.** At the same version the script still stops SnapFix, takes a backup and restarts it (a
   minute or two): two builds of one source need not give the same image ID, so it never assumes nothing changed.
 - **Rollback images are kept** as `before-upgrade-<time>` (about one set of images per upgrade) until removed by hand (README).

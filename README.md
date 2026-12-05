@@ -234,8 +234,24 @@ Exit codes:
 - 2: usage.
 - 3: the account exists already. Nothing was changed, and **its password was not reset**.
 
-Each command creates everything or nothing. Resetting a forgotten password, and managing staff and devices from the app, are
-not built yet (see the session handoff).
+Each command creates everything or nothing. Managing staff and devices from the app is not built yet (see the session
+handoff).
+
+**An owner who forgot their password** gets a new one on the shop's computer
+([ADR 0018](docs/adr/0018-owner-recovery-and-session-revocation.md)). Type the new password when asked; it is hidden, and is
+never an argument:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api   admin reset-password --email owner@example.com
+```
+
+It works for owner accounts only. It clears a lockout from failed sign-ins, and ends every sign-in of that account on every
+device at once; other accounts stay signed in. A refused password, or two entries that differ, change nothing (exit code 1).
+Whoever can run Docker on the shop's computer can do this, so keep that computer's account to the owner.
+
+**Changing your own password**: signed-in owners and staff use "Change password" in the app. It needs the current password;
+wrong entries count toward the account's lockout (5 failures lock it for 15 minutes), and each account may try 5 times in 15
+minutes. Changing it signs you out everywhere else.
 
 ### Backups
 

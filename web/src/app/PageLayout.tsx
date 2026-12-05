@@ -29,6 +29,7 @@ export function PageLayout({ children }: { children: ReactNode }) {
           <NavLink to="/settings/services">Services</NavLink>
           <NavLink to="/settings/assistant">Assistant</NavLink>
           {session.data?.simulatorEnabled && <NavLink to="/simulator">Simulator</NavLink>}
+          <NavLink to="/account/password">Change password</NavLink>
         </nav>
         <span className="user">{session.data?.email}</span>
         <button type="button" onClick={handleLogout} disabled={logout.isPending}>

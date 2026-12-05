@@ -59,6 +59,7 @@ export type CounterOfferList = components["schemas"]["CounterOfferList"];
 export type CounterIntakeRequest = components["schemas"]["CounterIntakeRequest"];
 export type CounterRequestRequest = components["schemas"]["CounterRequestRequest"];
 export type LoginRequest = components["schemas"]["LoginRequest"];
+export type ChangePasswordRequest = components["schemas"]["ChangePasswordRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 
 /** Matches AntiforgeryValidationFilter.ProblemType on the server. */

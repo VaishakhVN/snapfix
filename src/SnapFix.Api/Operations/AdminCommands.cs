@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Persistence;
@@ -13,10 +14,12 @@ namespace SnapFix.Api.Operations;
 /// admin create-shop --name NAME --time-zone ZONE --currency CODE --locale LOCALE --owner-email EMAIL
 /// admin add-staff --shop SHOP_ID --email EMAIL
 /// admin add-counter-device --shop SHOP_ID --email EMAIL
+/// admin reset-password --email OWNER_EMAIL
 /// </code>
 /// The password is entered hidden at a terminal, or piped in on standard input; never as an argument or in the environment.
 /// It is never printed or logged. Each command creates everything or nothing. An account that exists already is left as it
-/// is, its password included: running a command again never resets one.
+/// is, its password included: running a command again never resets one. Only <c>reset-password</c> sets a password on an
+/// existing account, and only an owner's: it is how an owner who forgot theirs gets back in (ADR 0018).
 /// </summary>
 public static class AdminCommands
 {
@@ -31,8 +34,9 @@ public static class AdminCommands
           admin create-shop --name NAME --time-zone ZONE --currency CODE --locale LOCALE --owner-email EMAIL
           admin add-staff --shop SHOP_ID --email EMAIL
           admin add-counter-device --shop SHOP_ID --email EMAIL
+          admin reset-password --email OWNER_EMAIL
         The password is read hidden at a terminal, or as one line from standard input.
-        Exit codes: 0 created, 1 failed (nothing changed), 2 usage, 3 the account exists already (nothing changed).
+        Exit codes: 0 done, 1 failed (nothing changed), 2 usage, 3 the account exists already (nothing changed).
         """;
 
     private static readonly Dictionary<string, string[]> Options = new(StringComparer.Ordinal)
@@ -40,6 +44,7 @@ public static class AdminCommands
         ["create-shop"] = ["name", "time-zone", "currency", "locale", "owner-email"],
         ["add-staff"] = ["shop", "email"],
         ["add-counter-device"] = ["shop", "email"],
+        ["reset-password"] = ["email"],
     };
 
     public static async Task<int> RunAsync(
@@ -61,6 +66,7 @@ public static class AdminCommands
         {
             "create-shop" => await CreateShopAsync(services, values, passwords, output, error, cancellationToken),
             "add-staff" => await AddAccountAsync(services, values, Roles.Staff, passwords, output, error, cancellationToken),
+            "reset-password" => await ResetOwnerPasswordAsync(services, values, passwords, output, error, cancellationToken),
             _ => await AddAccountAsync(services, values, Roles.Counter, passwords, output, error, cancellationToken),
         };
     }
@@ -193,18 +199,88 @@ public static class AdminCommands
         }
     }
 
+    /// <summary>
+    /// Sets a new password on an owner's account, on the shop's computer (ADR 0018). Whoever can run this can run Docker there,
+    /// which already gives them the database: no weaker way in is added. In one update, it replaces the password's hash,
+    /// clears any lockout and replaces the security stamp, which ends every sign-in of the account at its next request. A
+    /// refused password, two entries that differ or a concurrent change write nothing: the old password still works.
+    /// </summary>
+    private static async Task<int> ResetOwnerPasswordAsync(
+        IServiceProvider services,
+        Dictionary<string, string> values,
+        IPasswordReader passwords,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        var email = values["email"];
+        if (!IsEmail(email))
+        {
+            await error.WriteLineAsync("A valid email is required. Nothing was changed.");
+            return Failed;
+        }
+
+        await using var scope = services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var account = await users.FindByEmailAsync(email);
+        // The same answer for no account and for one that is not an owner's: staff and devices are not reset here.
+        if (account is null || await users.GetRolesAsync(account) is not [Roles.Owner])
+        {
+            await error.WriteLineAsync(
+                "There is no owner account with this email. Only an owner's password is reset here. Nothing was changed.");
+            return Failed;
+        }
+
+        if (ReadPassword(passwords, $"New password for {email}", error, "Nothing was changed.") is not { } password)
+        {
+            return Failed;
+        }
+
+        var problems = new List<string>();
+        foreach (var validator in users.PasswordValidators)
+        {
+            var validation = await validator.ValidateAsync(users, account, password);
+            problems.AddRange(validation.Errors.Select(e => e.Description));
+        }
+
+        if (problems.Count > 0)
+        {
+            await error.WriteLineAsync($"Nothing was changed. {string.Join(" ", problems)}");
+            return Failed;
+        }
+
+        account.PasswordHash = users.PasswordHasher.HashPassword(account, password);
+        account.LockoutEnd = null;
+        account.AccessFailedCount = 0;
+        account.SecurityStamp = Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
+        // One UPDATE, checked against the concurrency stamp read above: a change in between fails it, and nothing is written.
+        var result = await users.UpdateAsync(account);
+        if (!result.Succeeded)
+        {
+            await error.WriteLineAsync($"Nothing was changed. {string.Join(" ", result.Errors.Select(e => e.Description))}");
+            return Failed;
+        }
+
+        SecurityEvents.PasswordReset(
+            scope.ServiceProvider.GetRequiredService<ILoggerFactory>().Logger(), account.Id, account.TenantId);
+        await output.WriteLineAsync(
+            $"Reset the password of owner {email} in shop {account.TenantId}. Every sign-in of this account has ended.");
+        return Done;
+    }
+
     private static async Task<ApplicationUser?> FindAsync(IServiceProvider services, string email)
     {
         await using var scope = services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(email);
     }
 
-    private static string? ReadPassword(IPasswordReader passwords, string prompt, TextWriter error)
+    private static string? ReadPassword(
+        IPasswordReader passwords, string prompt, TextWriter error, string outcome = "Nothing was created.")
     {
         var password = passwords.Read(prompt);
         if (string.IsNullOrEmpty(password))
         {
-            error.WriteLine("No password was given, or the two entries differ. Nothing was created.");
+            error.WriteLine($"No password was given, or the two entries differ. {outcome}");
             return null;
         }
 

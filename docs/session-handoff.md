@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-04 (M6 Part A and Part B PRs 1–3 merged; the repository is public; the test-reliability PR #78 in review; Part B PR 4 proposed, not started). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-05 (M6 Part A and Part B PRs 1–4 merged; Upgrade is the sixth required check; Part B PR 5, owner recovery and session revocation, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -9,9 +9,10 @@ history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) �
   and spending each need the owner's separate approval.
 - **Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.** Migrate neither without approval. Never run a
   bare `docker compose down -v`. For E2E use `COMPOSE_PROJECT_NAME=snapfix-e2e`.
-- **Preserve the parked local commit `7d18b60` on `m5-pr7-live-smoke`.** It was never pushed. Do not merge it.
+- **Preserve the parked local commits `7d18b60` on `m5-pr7-live-smoke` and `c9e3878` on `m6-handoff`.** Never pushed.
+  Do not merge or publish them. Also preserve the volume `snapfix-e2e_pgdata`.
 - Focused PRs. Merge only with the owner's approval and every check green on the final head, then verify `main`. The
-  `main` ruleset requires five checks, Backup and restore included (see [`github-settings.md`](github-settings.md)).
+  `main` ruleset requires six checks, Backup and restore and Upgrade included (see [`github-settings.md`](github-settings.md)).
   Dependabot PRs stay separate.
 
 ## M5: real AI provider: offline work complete, live acceptance deferred (open)
@@ -22,7 +23,8 @@ stays open until a live evaluation is separately approved.
 ## M6: in-store counter intake, shop-hosted
 Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-production-run-mode.md) (production mode),
 [ADR 0015](adr/0015-backup-and-restore.md) (backups), [ADR 0016](adr/0016-https-on-the-shop-network.md) (HTTPS),
-[ADR 0017](adr/0017-safe-upgrades.md) (upgrades).
+[ADR 0017](adr/0017-safe-upgrades.md) (upgrades), [ADR 0018](adr/0018-owner-recovery-and-session-revocation.md) (owner recovery,
+revocation).
 
 | M6 PR | Content | Status |
 |---|---|---|
@@ -31,7 +33,9 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 | B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Merged** as `31eb364` |
 | B2 | Encrypted backups and a tested restore, [#74](https://github.com/VaishakhVN/snapfix/pull/74) | **Merged** as `822f79a` |
 | B3 | HTTPS on the shop's network, [#76](https://github.com/VaishakhVN/snapfix/pull/76) | **Merged** as `5b7b99b` |
-| B4 | Safe upgrades on the shop's computer, [#80](https://github.com/VaishakhVN/snapfix/pull/80) (branch `m6b-pr4-safe-upgrades`) | **In review**. Not to be merged without the owner's approval |
+| B4 | Safe upgrades on the shop's computer, [#80](https://github.com/VaishakhVN/snapfix/pull/80) | **Merged** as `e790c34` (2026-12-05) |
+| B5 | Owner password recovery, own password change, immediate session revocation ([ADR 0018](adr/0018-owner-recovery-and-session-revocation.md)), branch `m6b-pr5-owner-recovery` | **In review**. Not to be merged without the owner's approval |
+| B6 | Owner-managed staff and device accounts | Decisions recorded below; **not started** until B5 merges and the owner approves |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -62,10 +66,14 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
   moved to `SnapFix.Api.Operations`.
 
 ### Part B outstanding (later PRs, each needs approval)
-- **Owner password recovery.** Today a forgotten owner password cannot be reset. The admin commands deliberately never reset
-  one.
-- **Owner-managed staff and device accounts** in the app (add, disable, reset). Today only the admin commands add them, and
-  nothing removes them.
+- **Owner password recovery**: built in B5 (ADR 0018): `admin reset-password` on the shop's computer, owners only.
+- **Owner-managed staff and device accounts** in the app (B6, not started). The owner's decisions (2026-12-05):
+  - a staff password reset by the owner is temporary: the person must change it at their next sign-in;
+  - counter device accounts need no interactive change;
+  - owner recovery stays the shop-computer admin command only;
+  - accounts are disabled explicitly (a column of their own), not by Identity's temporary lockout;
+  - tenant isolation is kept, and a disabled account's sessions end at once (B5's stamp check);
+  - a disabled counter device's open sessions stay visible to staff.
 - HTTPS on the shop's network: built in B3 (ADR 0016). **Device and shop-network verification remains** (owner,
   2026-12-04; each needs the shop's own hardware):
   - installing the CA on the shop's actual iPad or Android devices and browsers, with the fingerprint check;
@@ -98,9 +106,11 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 - **Upgrades**: built in B4 (ADR 0017). What remains after it:
   - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
     failure, and one rollback, recorded by the owner;
-  - making **Upgrade** a required check (owner's approval);
-  - the limitations in ADR 0017: the lock is per env-file folder; bash needs `flock`; superuser sessions are not kept out;
-    a downgrade with the same migrations is not recognised.
+  - the accepted limitations in ADR 0017: bash needs `flock`; superuser (privileged) database access is not kept out during
+    maintenance; a same-version run still costs a minute or two of downtime; `before-upgrade-<time>` images are kept until
+    removed by hand;
+  - **full application-version downgrade protection, outstanding until numbered releases are introduced** (owner,
+    2026-12-05). Only downgrades that cross a migration are refused. No Git-dependent workaround.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
@@ -139,9 +149,14 @@ Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-p
 4. **Test reliability: merged** as `4dc13a9` ([#78](https://github.com/VaishakhVN/snapfix/pull/78)). It fixes the three
    intermittent backend failures below at their cause; only tests changed. The firewall and handoff docs merged as
    `80e74bb` ([#79](https://github.com/VaishakhVN/snapfix/pull/79)). `main` CI on `80e74bb`: all five checks passed.
-5. **Part B PR 4, safe upgrades: in review** ([#80](https://github.com/VaishakhVN/snapfix/pull/80)). The owner approved the design with safeguards on 2026-12-04
-   (ADR 0017, Context). **Do not merge it without the owner's approval.** The real-shop upgrade drill stays outstanding
-   until the pilot deployment.
+5. **Part B PR 4, safe upgrades: merged** as `e790c34` ([#80](https://github.com/VaishakhVN/snapfix/pull/80)) on 2026-12-05,
+   at the verified head `1886e5c` with all checks green, after the owner's approval. The final review found and fixed two
+   blockers before the merge: the operation lock was per env-file folder (now one per computer), and a re-run after a
+   partial migration offered its own backup as the way back (now it points to the first stopped upgrade's names). **Upgrade**
+   became the sixth required check right after; `main` CI on `e790c34`: all six passed. The real-shop upgrade drill stays
+   outstanding until the pilot deployment.
+6. **Part B PR 5: in review** (ADR 0018). Approved 2026-12-05, implemented on `m6b-pr5-owner-recovery`. **Do not merge it
+   without the owner's approval.** B6 follows only with approval.
 
 ## Minor development issues
 - **Three intermittent backend failures: causes found, fixed in #78 (in review).** Each fix is evidenced and

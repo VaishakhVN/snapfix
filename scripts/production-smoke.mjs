@@ -9,6 +9,8 @@
 // - there are no seeded accounts, and the simulator and counter routes do not exist;
 // - `admin` creates a shop with its owner, staff and a counter device. A failed run leaves nothing behind, and a repeated
 //   run changes nothing, passwords included;
+// - `admin reset-password` (owners only) ends the owner's sign-ins at once, keeps staff signed in, and prints neither the
+//   password nor, in its security log line, the email (ADR 0018);
 // - over HTTPS, a sign-in made before the API's container is recreated still works after it (persisted keys);
 // - HTTPS on the shop's network (ADR 0016), with the shop's CA and certificate made by the real cert tool:
 //   - the tool makes a CA only on a CA disk, never twice, and never prints a private key;
@@ -324,6 +326,27 @@ async function main() {
     expect(shop.status === 200, `With the earlier cookie, GET /api/shop returned ${shop.status}.`);
     const stranger = await new SmokeBrowser().request("GET", "/api/shop");
     expect(stranger.status === 401, `Without a sign-in, GET /api/shop returned ${stranger.status}.`);
+  });
+
+  await check("reset-password on the shop's computer ends the owner's sign-ins at once, and only theirs", async () => {
+    const staffBrowser = new SmokeBrowser();
+    expect((await staffBrowser.signIn(staff.email, staff.password)) === 200, "The staff sign-in failed.");
+    const next = strongPassword();
+
+    const refused = admin(["reset-password", "--email", staff.email], next);
+    expect(refused.status === 1, `reset-password accepted a staff account: ${refused.status}`);
+    const result = admin(["reset-password", "--email", owner.email], next);
+    expect(result.status === 0, `reset-password failed (${result.status}): ${result.stderr}`);
+    const printed = result.stdout + result.stderr;
+    expect(!printed.includes(next), "reset-password printed the password.");
+    const securityLines = printed.split("\n").filter((line) => line.includes("Security event"));
+    expect(securityLines.length === 1 && !securityLines[0].includes(owner.email), `The security log: ${securityLines.join(" / ")}`);
+
+    expect((await browser.request("GET", "/api/shop")).status === 401, "The owner's earlier sign-in still works.");
+    expect((await staffBrowser.request("GET", "/api/shop")).status === 200, "The staff sign-in ended too.");
+    expect((await new SmokeBrowser().signIn(owner.email, owner.password)) === 401, "The old password still works.");
+    owner.password = next;
+    expect((await browser.signIn(owner.email, owner.password)) === 200, "The new password does not work.");
   });
 
   await check("only the API publishes ports: HTTP on 127.0.0.1, HTTPS on the shop's address", async () => {

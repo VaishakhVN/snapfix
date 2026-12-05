@@ -15,11 +15,11 @@ gh api -X PATCH repos/VaishakhVN/snapfix \
   -F delete_branch_on_merge=true -F allow_auto_merge=false
 ```
 
-## 2. Ruleset on `main`, with the five required checks
+## 2. Ruleset on `main`, with the six required checks
 Settings → Rules → Rulesets → New branch ruleset. The check names must match the CI job names exactly. `15368` is the GitHub
 Actions app, so that no other app can report a check of the same name.
 
-- No one bypasses the ruleset, the owner included. A change reaches `main` only through a pull request whose five checks
+- No one bypasses the ruleset, the owner included. A change reaches `main` only through a pull request whose six checks
   passed on a branch that is up to date with `main`.
 - No approving review is required: the only maintainer cannot approve their own pull request. The owner's approval stays the
   rule of the working agreement, given in the conversation before every merge.
@@ -58,7 +58,8 @@ gh api -X POST repos/VaishakhVN/snapfix/rulesets --input - <<'JSON'
           { "context": "Backend (format, build, unit + integration tests)", "integration_id": 15368 },
           { "context": "End-to-end (docker compose + Playwright)", "integration_id": 15368 },
           { "context": "Production smoke (compose, HTTPS, accounts)", "integration_id": 15368 },
-          { "context": "Backup and restore (encrypted, tested restore)", "integration_id": 15368 }
+          { "context": "Backup and restore (encrypted, tested restore)", "integration_id": 15368 },
+          { "context": "Upgrade (install, upgrade, failures, rollback)", "integration_id": 15368 }
         ]
       }
     }
@@ -66,12 +67,14 @@ gh api -X POST repos/VaishakhVN/snapfix/rulesets --input - <<'JSON'
 }
 JSON
 ```
-Check: `gh api repos/VaishakhVN/snapfix/rules/branches/main` lists the five rules. A pull request shows the five checks as
+Check: `gh api repos/VaishakhVN/snapfix/rules/branches/main` lists the five rules. A pull request shows the six checks as
 **Required**.
 
-### The Backup and restore check
+### The Backup and restore and Upgrade checks
 **Backup and restore (encrypted, tested restore)** became the fifth required check on 2026-12-04, with the owner's approval,
-before PR #74 merged. To change the required checks later, send the whole ruleset, edited, with
+before PR #74 merged. **Upgrade (install, upgrade, failures, rollback)** became the sixth on 2026-12-05, with the owner's
+approval, right after PR #80 merged (`main` had no Upgrade job before it; required earlier, it would have blocked every
+other pull request). Read back: six contexts, enforcement active, no bypass actors, the other four rules unchanged. To change the required checks later, send the whole ruleset, edited, with
 `gh api -X PUT repos/VaishakhVN/snapfix/rulesets/<ID> --input ruleset.json`. The ruleset's ID is in
 `gh api repos/VaishakhVN/snapfix/rulesets`.
 

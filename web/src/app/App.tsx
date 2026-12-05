@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router";
+import { ChangePasswordPage } from "../features/auth/ChangePasswordPage";
 import { LoginPage } from "../features/auth/LoginPage";
 import { RequireAuth } from "../features/auth/RequireAuth";
 import { AssistantPage } from "../features/assistant/AssistantPage";
@@ -31,6 +32,7 @@ export function App() {
         <Route path="/settings/closures" element={<ClosuresPage />} />
         <Route path="/settings/services" element={<ServicesPage />} />
         <Route path="/settings/assistant" element={<AssistantPage />} />
+        <Route path="/account/password" element={<ChangePasswordPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

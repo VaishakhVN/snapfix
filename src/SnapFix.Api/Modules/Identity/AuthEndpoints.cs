@@ -34,6 +34,17 @@ public static class AuthEndpoints
             .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
+        // Owners and staff (the default policy), not counter devices: a customer stands at the counter's tablet (ADR 0018).
+        auth.MapPost("/password", ChangePassword)
+            .RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.PasswordChange)
+            .WithName("ChangePassword")
+            .ClassifyWrite(WriteKind.Other)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
         auth.MapGet("/me", GetSession)
             .RequireAuthorization(AuthorizationPolicies.SignedIn)
             .WithName("GetSession")
@@ -86,6 +97,64 @@ public static class AuthEndpoints
     internal static async Task<NoContent> Logout(SignInManager<ApplicationUser> signIn)
     {
         await signIn.SignOutAsync();
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// Changes the signed-in account's own password (ADR 0018). The current password is checked like a sign-in: a wrong one
+    /// counts toward the account's lockout, and a locked-out account is refused. The new hash and a new security stamp are
+    /// written in one update, which ends every other sign-in of the account; this one is signed in again with the new stamp.
+    /// </summary>
+    internal static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> ChangePassword(
+        ChangePasswordRequest request,
+        ClaimsPrincipal principal,
+        UserManager<ApplicationUser> users,
+        SignInManager<ApplicationUser> signIn,
+        ILoggerFactory loggers)
+    {
+        if (string.IsNullOrEmpty(request.CurrentPassword) || string.IsNullOrEmpty(request.NewPassword))
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest, title: "The current and the new password are required.");
+        }
+
+        // The security stamp was checked for this request, so the account exists and this sign-in is current.
+        var user = await users.GetUserAsync(principal);
+        if (user is null)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sign in again.");
+        }
+
+        var log = loggers.Logger();
+        var check = await signIn.CheckPasswordSignInAsync(user, request.CurrentPassword, lockoutOnFailure: true);
+        if (!check.Succeeded)
+        {
+            SecurityEvents.PasswordChangeRefusal(log, user.Id, user.TenantId);
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "The current password is not correct, or the account is locked for a while.");
+        }
+
+        if (string.Equals(request.CurrentPassword, request.NewPassword, StringComparison.Ordinal))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["newPassword"] = ["The new password must differ from the current one."],
+            });
+        }
+
+        var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            // Identity's messages describe the rule, never the password. Nothing was written.
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["newPassword"] = result.Errors.Select(e => e.Description).ToArray(),
+            });
+        }
+
+        await signIn.RefreshSignInAsync(user);
+        SecurityEvents.PasswordChange(log, user.Id, user.TenantId);
         return TypedResults.NoContent();
     }
 

@@ -15,14 +15,17 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
     /// <summary>State-changing endpoints that are not configuration writes. Adding one is a security decision.</summary>
     private static readonly HashSet<string> ExemptWrites =
     [
-        "Login", "Logout", "ApiNotFound", "CreateReply", "SendSimulatorMessage",
+        "Login", "Logout", "ChangePassword", "ApiNotFound", "CreateReply", "SendSimulatorMessage",
         "ResumeAssistant", "CorrectIntake", "ConfirmProposal", "RejectProposal", "CancelAppointment",
         "StartCounterSession", "RecordCounterIntake", "FindCounterTimes", "RequestCounterAppointment", "CloseCounterSession",
     ];
 
-    /// <summary>Endpoints that work without a tenant: sign-in, session and the 404 catch-all.</summary>
+    /// <summary>
+    /// Endpoints that work without a tenant: sign-in, session, one's own password (the account, not the shop's data; ADR 0018)
+    /// and the 404 catch-all.
+    /// </summary>
     private static readonly HashSet<string> PlatformEndpoints =
-        ["GetAntiforgeryToken", "Login", "Logout", "GetSession", "ApiNotFound"];
+        ["GetAntiforgeryToken", "Login", "Logout", "ChangePassword", "GetSession", "ApiNotFound"];
 
     /// <summary>Ingestion must open its own transaction (ADR 0005, section 3).</summary>
     private static readonly HashSet<string> OwnTransactionEndpoints = ["SendSimulatorMessage"];
