@@ -8,9 +8,9 @@ public static class SecurityEvents
 {
     public const string Category = "SnapFix.Security";
 
-    public const string PasswordResetByAdmin = "password-reset-by-admin";
-    public const string PasswordChanged = "password-changed";
-    public const string PasswordChangeRefused = "password-change-refused";
+    public const string AdminReset = "password-reset-by-admin";
+    public const string OwnChange = "password-changed";
+    public const string OwnChangeRefused = "password-change-refused";
 
     public static ILogger Logger(this ILoggerFactory loggers) => loggers.CreateLogger(Category);
 
@@ -18,17 +18,17 @@ public static class SecurityEvents
     public static void PasswordReset(ILogger logger, Guid userId, Guid tenantId) =>
         logger.LogWarning(
             "Security event {SecurityEvent}: account {UserId} in shop {TenantId}; every sign-in of the account ended",
-            PasswordResetByAdmin, userId, tenantId);
+            AdminReset, userId, tenantId);
 
     /// <summary>A signed-in account changed its own password; its other sign-ins ended.</summary>
     public static void PasswordChange(ILogger logger, Guid userId, Guid tenantId) =>
         logger.LogInformation(
             "Security event {SecurityEvent}: account {UserId} in shop {TenantId}; its other sign-ins ended",
-            PasswordChanged, userId, tenantId);
+            OwnChange, userId, tenantId);
 
     /// <summary>A password change was refused: the current password was wrong, or the account is locked out.</summary>
     public static void PasswordChangeRefusal(ILogger logger, Guid userId, Guid tenantId) =>
         logger.LogWarning(
             "Security event {SecurityEvent}: account {UserId} in shop {TenantId}; wrong current password or locked out",
-            PasswordChangeRefused, userId, tenantId);
+            OwnChangeRefused, userId, tenantId);
 }

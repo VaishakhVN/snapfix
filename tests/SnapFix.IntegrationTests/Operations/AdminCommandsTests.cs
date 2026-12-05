@@ -346,7 +346,7 @@ public sealed class AdminCommandsTests(IntegrationFixture fixture)
 
         Assert.Equal(AdminCommands.Done, exit);
         var security = Assert.Single(logs.Lines, l => l.Category == SecurityEvents.Category).Text;
-        Assert.Contains(SecurityEvents.PasswordResetByAdmin, security, StringComparison.Ordinal);
+        Assert.Contains(SecurityEvents.AdminReset, security, StringComparison.Ordinal);
         Assert.Contains(shop.TenantId.ToString(), security, StringComparison.Ordinal);
         foreach (var line in logs.Lines.Select(l => l.Text))
         {

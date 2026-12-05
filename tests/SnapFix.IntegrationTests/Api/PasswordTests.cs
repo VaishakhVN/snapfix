@@ -171,8 +171,8 @@ public sealed class PasswordTests(IntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
         var security = logs.Lines.Where(l => l.Category == SecurityEvents.Category).Select(l => l.Text).ToList();
         Assert.Equal(2, security.Count);
-        Assert.Contains(security, l => l.Contains(SecurityEvents.PasswordChangeRefused, StringComparison.Ordinal));
-        Assert.Contains(security, l => l.Contains(SecurityEvents.PasswordChanged, StringComparison.Ordinal));
+        Assert.Contains(security, l => l.Contains(SecurityEvents.OwnChangeRefused, StringComparison.Ordinal));
+        Assert.Contains(security, l => l.Contains(SecurityEvents.OwnChange, StringComparison.Ordinal));
         var cookieValue = cookie.Split(';')[0]["snapfix.auth=".Length..];
         foreach (var line in logs.Lines.Select(l => l.Text))
         {
