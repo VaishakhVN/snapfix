@@ -201,18 +201,10 @@ public sealed class ConfirmationTests(IntegrationFixture fixture)
         using var client = await shop.SignInAsync();
         await shop.ProposeAsync(await shop.AddServiceAsync(60), 10);
         var proposal = Assert.Single((await ProposalsAsync(client)).Items);
-        var name = $"fail_{Guid.NewGuid():N}";
-        await AsMigratorAsync($"""
-            CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''no''; END';
-            CREATE TRIGGER {name} BEFORE INSERT ON messages FOR EACH ROW WHEN (NEW.tenant_id = '{shop.TenantId}') EXECUTE FUNCTION {name}();
-            """);
-        try
+        // No DDL while tests run in parallel: the fixture's trigger refuses this shop's messages while armed.
+        await using (await fixture.RefuseInsertsAsync(shop.TenantId, "messages", Ct))
         {
             Assert.Equal(HttpStatusCode.InternalServerError, (await ConfirmAsync(client, proposal)).StatusCode);
-        }
-        finally
-        {
-            await AsMigratorAsync($"DROP TRIGGER {name} ON messages; DROP FUNCTION {name}();");
         }
 
         Assert.Equal(0, await shop.CountAsync());
@@ -503,13 +495,6 @@ public sealed class ConfirmationTests(IntegrationFixture fixture)
             INSERT INTO consent_events (id, tenant_id, contact_id, message_id, change, locale, occurred_at)
             VALUES ('{id}', '{shop.TenantId}', '{shop.Conversation}', '{id}', '{change}', 'en', now())
             """;
-    }
-
-    private async Task AsMigratorAsync(string sql)
-    {
-        await using var connection = new NpgsqlConnection(fixture.MigratorConnectionString);
-        await connection.OpenAsync(Ct);
-        await connection.ExecuteAsync(sql, Ct);
     }
 
     /// <summary>A booked appointment whose confirmation only this test's runner delivers, through the real handler.</summary>

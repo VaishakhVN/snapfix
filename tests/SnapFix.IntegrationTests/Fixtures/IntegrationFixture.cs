@@ -134,6 +134,50 @@ public sealed class IntegrationFixture : IAsyncLifetime
         return Convert.ToString(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture) ?? "";
     }
 
+    /// <summary>
+    /// Fault injection with no schema change while tests run. <c>CREATE TRIGGER</c> during the run takes a SHARE ROW
+    /// EXCLUSIVE lock on its table, so it waits for every open transaction that wrote to that table in any test running in
+    /// parallel, and every later writer queues behind it. On the shared <c>messages</c> table that wait once outlasted the
+    /// 30-second command timeout. So the trigger exists from the start, and a test arms it for its own shop with a row.
+    /// It lives in a schema of its own, apart from the schema under test.
+    /// </summary>
+    private const string FaultsSql = """
+        CREATE SCHEMA test_faults;
+        CREATE TABLE test_faults.refused_inserts (
+            tenant_id uuid NOT NULL, table_name text NOT NULL, PRIMARY KEY (tenant_id, table_name));
+        CREATE FUNCTION test_faults.refuse_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM test_faults.refused_inserts WHERE tenant_id = NEW.tenant_id AND table_name = TG_TABLE_NAME) THEN
+            RAISE EXCEPTION 'insert refused (test fault)';
+          END IF;
+          RETURN NEW;
+        END $$;
+        GRANT USAGE ON SCHEMA test_faults TO snapfix_app;
+        GRANT SELECT ON test_faults.refused_inserts TO snapfix_app;
+        GRANT EXECUTE ON FUNCTION test_faults.refuse_insert() TO snapfix_app;
+        CREATE TRIGGER test_faults_refuse_insert BEFORE INSERT ON messages
+            FOR EACH ROW EXECUTE FUNCTION test_faults.refuse_insert();
+        """;
+
+    /// <summary>Until disposed, every insert of this shop into <paramref name="table"/> fails (see <see cref="FaultsSql"/>).</summary>
+    public async Task<IAsyncDisposable> RefuseInsertsAsync(Guid tenantId, string table, CancellationToken cancellationToken)
+    {
+        if (table != "messages")
+        {
+            throw new ArgumentException("Only messages has the fault trigger.", nameof(table));
+        }
+
+        await ExecuteAsAdminAsync(
+            DatabaseName, $"INSERT INTO test_faults.refused_inserts VALUES ('{tenantId}', '{table}')", cancellationToken);
+        return new Armed(() => ExecuteAsAdminAsync(
+            DatabaseName, $"DELETE FROM test_faults.refused_inserts WHERE tenant_id = '{tenantId}'", CancellationToken.None));
+    }
+
+    private sealed class Armed(Func<Task> disarm) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await disarm();
+    }
+
     private async Task ExecuteAsAdminAsync(string database, string sql, CancellationToken cancellationToken)
     {
         var admin = new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = database, Pooling = false };
@@ -162,6 +206,8 @@ public sealed class IntegrationFixture : IAsyncLifetime
         {
             await db.Database.MigrateAsync();
         }
+
+        await ExecuteAsAdminAsync(DatabaseName, FaultsSql, CancellationToken.None);
 
         _api = new SnapFixApiFactory(AppConnectionString());
         await ShopProvisioner.EnsureRolesAsync(_api.Services);
