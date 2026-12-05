@@ -22,7 +22,8 @@ public static class RateLimitPolicies
     /// </summary>
     /// <remarks>
     /// Behind a reverse proxy the remote IP is the proxy's until forwarded headers are configured
-    /// (planned with the Azure deployment in M7).
+    /// (planned with the Azure deployment in M7). On Docker Desktop every device on the shop's network arrives from the
+    /// Docker bridge's gateway, so the whole shop shares one bucket (ADR 0016, section 5). Forwarded headers are not trusted.
     /// </remarks>
     public static IServiceCollection AddSnapFixRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {

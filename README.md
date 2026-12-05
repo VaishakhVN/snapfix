@@ -76,11 +76,112 @@ the hazard wording has been reviewed ([pre-pilot review](docs/pre-pilot-review.m
 
 ```bash
 cp .env.production.example .env.production   # replace every CHANGE_ME; keep the file private, and a copy apart from the backups
+# make the certificates first: "HTTPS on the shop's network" below. The API refuses to start without them.
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --wait
 ```
 
-Until the HTTPS PR, the API listens on this computer only: <http://localhost:8080>. Sign-ins survive restarts and upgrades,
+Devices use `https://snapfix.home.arpa` (or `https://<SNAPFIX_LAN_IP>`). The computer itself also has
+<http://localhost:8080>, which no other device can reach. Sign-ins survive restarts, upgrades and certificate renewals,
 because their keys are kept on the `dpkeys` volume.
+
+### HTTPS on the shop's network
+
+SnapFix serves HTTPS itself, with a certificate from the shop's **own certificate authority (CA)**
+([ADR 0016](docs/adr/0016-https-on-the-shop-network.md)). Nothing is exposed to the internet, and nothing costs money.
+Each device trusts the shop's CA once. **Never click through a browser's certificate warning**: a warning means the device
+does not trust the CA yet, or something is impersonating SnapFix. Stop, and check the steps below.
+
+**What to keep where.**
+- The **CA disk**: a USB disk used only for this, kept unplugged and locked away. It holds the CA's private key. Whoever has
+  that key can make certificates that the shop's devices trust (see "The CA's limits" below). It is never in a backup.
+- `SNAPFIX_TLS_DIR` on the shop computer: the server's key and certificate, and the CA's public certificate `ca.crt`.
+  Keep the folder readable by the administrator only. The cert tool writes the keys with mode 0400; never commit or e-mail
+  them.
+
+**1. A fixed address.** Give the shop computer a fixed private address: a DHCP reservation on the router (best), or a static
+address. Put it in `SNAPFIX_LAN_IP`. Keep `SNAPFIX_HOSTNAME=snapfix.home.arpa` unless you need another name. Never forward a
+port to SnapFix on the router, and turn off UPnP if the router allows it.
+
+**2. The firewall.** HTTPS is published on `SNAPFIX_LAN_IP` only; the database and the photo store are not published.
+- **Windows.** The shop's network must have the *Private* profile. Docker Desktop installs rules that admit **any network**
+  to everything it publishes; the script limits them to the local subnet on Private networks and adds one rule for SnapFix.
+  Run the check, then, as administrator, `-Apply`, then the check again. Run the check after every Docker Desktop update.
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\https\windows-firewall.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\https\windows-firewall.ps1 -Apply
+  ```
+- **Linux.** Docker's published ports bypass ufw's own rules. Admit the HTTPS port from the shop's subnet only (replace the
+  subnet and the port), and make the rule persistent (for example with `iptables-persistent`):
+
+  ```bash
+  sudo iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 443 ! -s 192.168.1.0/24 -j DROP
+  ```
+
+**3. Make the CA, once.** Plug in the CA disk, and set `SNAPFIX_CA_DIR` in `.env.production` to a folder on it (for example
+`F:/SnapFixCA`). Then:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile tools build
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm cert init-ca   # prints the CA's fingerprints
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm cert issue     # installs the certificate
+```
+
+**Write down the SHA-256 and SHA-1 fingerprints** that `init-ca` prints, on paper. Then comment out `SNAPFIX_CA_DIR`, unplug
+the CA disk and put it away. `init-ca` never overwrites a CA, and every command refuses without the disk.
+
+**4. Start SnapFix**, as above. It refuses to start if the certificate is missing, expired, not yet valid, for another name or
+address, not signed by the shop's CA, or does not match its key; each refusal names the setting.
+
+**5. Each device trusts the CA.** Copy `ca.crt` (from `SNAPFIX_TLS_DIR`; it holds no secret) to the device by USB, AirDrop or
+an e-mail to yourself. Before trusting it, **compare its fingerprint with the one on paper**; if it differs, do not install
+it. Install it only on the shop's own devices, never on a customer's.
+- **Windows** (Edge, Chrome): open `ca.crt`, *Details*: the *Thumbprint* is the SHA-1 fingerprint. Then *General*,
+  *Install Certificate*, *Current User*, *Place all certificates in the following store*, *Trusted Root Certification
+  Authorities*. Firefox keeps its own list: *Settings*, *Privacy & Security*, *View Certificates*, *Authorities*,
+  *Import*, and tick only *Trust this CA to identify websites*.
+- **iPadOS / iOS**: open the file and allow the profile, then *Settings*, *General*, *VPN & Device Management*, the profile,
+  *Install*. Its *More Details* shows both fingerprints. Then **also** *Settings*, *General*, *About*, *Certificate Trust
+  Settings*, and turn on full trust for the shop's CA. Without this step Safari still warns.
+- **Android**: *Settings*, *Security* (or *Security & privacy*), *More security settings* or *Encryption & credentials*,
+  *Install a certificate*, *CA certificate* (the names vary by maker). Check the fingerprint under *Trusted credentials*,
+  *User*. Chrome trusts it; other apps may not, by Android's design.
+
+**6. The name.** Devices reach SnapFix by name if the router's DNS maps `snapfix.home.arpa` to `SNAPFIX_LAN_IP` (often
+called *local DNS*, *DNS host override* or *static DNS*). If the router cannot, use the address: `https://192.168.1.50`
+(your `SNAPFIX_LAN_IP`) works the same, and the certificate covers it. A Windows computer can instead add
+`192.168.1.50 snapfix.home.arpa` to `C:\Windows\System32\drivers\etc\hosts` (as administrator). Bookmark the address on
+each device.
+
+**7. Renew, yearly.** The certificate lasts 397 days. `run --rm cert status` shows its names and expiry and exits 3 within
+30 days of it; the API also logs a warning then. To renew: plug in the CA disk, set `SNAPFIX_CA_DIR`, then
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm cert issue
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --force-recreate api
+```
+
+and unplug the disk and comment out `SNAPFIX_CA_DIR` again. Devices need nothing, and nobody is signed out. The CA itself
+lasts 5 years; replace it before then as below.
+
+**If the CA disk is lost or stolen** (or the CA is due for replacement). There is no way to revoke the old CA, so replace it:
+1. On every device, remove the old CA: Windows `certmgr.msc`, *Trusted Root Certification Authorities*; iPadOS the profile
+   under *VPN & Device Management*; Android *Trusted credentials*, *User*.
+2. On a new CA disk: `init-ca`, `issue`, and recreate the API container as above.
+3. Install the new CA on each device, checking its new fingerprint.
+4. Wipe the old CA disk if you find it.
+
+If the shop computer itself was compromised, also change every password, and treat the CA as compromised if its disk was
+plugged in.
+
+**The CA's limits.** The CA is restricted (name constraints) to `snapfix.home.arpa` and the shop's address, and the cert
+tool issues nothing else. But a thief does not use our tool, and not every device or app enforces those restrictions on an
+installed CA. **On such a device, whoever has the CA key can impersonate any website.** That is why the key stays on an
+offline disk, the CA goes only on the shop's devices, and a lost disk means replacing the CA.
+
+**The shop's sign-in limit.** On Docker Desktop every device reaches SnapFix from the same internal address, so the sign-in
+rate limit (10 attempts a minute) is shared by the whole shop. Too many wrong passwords on one device can make another wait
+up to a minute.
 
 ### Accounts
 
@@ -191,15 +292,16 @@ backup is decrypted and checked first, and nothing is created if any check fails
 removes what it created.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup\restore.ps1 -Backup E:\SnapFixBackups\snapfix-20261204T213000Z.age -Identity F:\snapfix-backup-identity.txt -Project snapfix-restored-1 -HttpPort 8081
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup\restore.ps1 -Backup E:\SnapFixBackups\snapfix-20261204T213000Z.age -Identity F:\snapfix-backup-identity.txt -Project snapfix-restored-1 -HttpPort 8081 -HttpsPort 8444
 ```
 ```bash
-scripts/backup/restore.sh --backup /media/usb/snapfix-backups/snapfix-20261204T213000Z.age --identity /media/key/snapfix-backup-identity.txt --project snapfix-restored-1 --http-port 8081
+scripts/backup/restore.sh --backup /media/usb/snapfix-backups/snapfix-20261204T213000Z.age --identity /media/key/snapfix-backup-identity.txt --project snapfix-restored-1 --http-port 8081 --https-port 8444
 ```
 
-Check the restored installation on its port. Then put it into use:
+Check the restored installation on its ports (`https://snapfix.home.arpa:8444` from a device). Then put it into use:
 1. stop the old installation: `docker compose -f docker-compose.prod.yml --env-file .env.production stop`;
-2. set `SNAPFIX_PROJECT=snapfix-restored-1` in `.env.production`, and remove `SNAPFIX_HTTP_PORT` if you set it for the check;
+2. set `SNAPFIX_PROJECT=snapfix-restored-1` in `.env.production`, and remove `SNAPFIX_HTTP_PORT` and `SNAPFIX_HTTPS_PORT` if you set them
+   for the check;
 3. start it: `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --wait`.
 
 The old installation's volumes stay until you remove them on purpose. On a new computer, restore straight into
@@ -230,7 +332,10 @@ every refusal, failure and interruption. CI runs it as **Backup and restore**.
 - the account commands, including a failed and a repeated run;
 - a sign-in over HTTPS that still works after the API's container is recreated.
 
-It uses a throwaway certificate. CI runs it as **Production smoke**.
+It also runs the cert tool and the HTTPS checks, as a device on the shop's network would: trusting only the shop's CA, by
+name and by address; refused without the CA, under another name or Host, over plain HTTP or TLS 1.0 and 1.1, and to the
+database and the photo store; and a renewal that keeps sign-ins. It publishes HTTPS on this computer's private address for
+the run (or `SNAPFIX_TEST_LAN_IP`). CI runs it as **Production smoke**.
 
 ## Tests
 

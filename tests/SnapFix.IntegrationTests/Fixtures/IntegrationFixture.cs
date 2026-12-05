@@ -7,6 +7,7 @@ using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Operations;
 using SnapFix.IntegrationTests.Fixtures;
+using SnapFix.TestSupport;
 using Testcontainers.Azurite;
 using Testcontainers.PostgreSql;
 
@@ -56,14 +57,26 @@ public sealed class IntegrationFixture : IAsyncLifetime
     /// What production needs on top of the test settings (ProductionGuard): no simulator, no http links, the shop's hosts
     /// and persisted keys. With <c>UseEnvironment("Production")</c>.
     /// </summary>
-    public static Dictionary<string, string> ProductionSettings(string keysPath) => new()
+    public static Dictionary<string, string> ProductionSettings(string keysPath)
     {
-        ["Simulator:Enabled"] = "false",
-        ["Storage:AllowHttpLinks"] = "false",
-        ["Storage:PublicEndpoint"] = $"https://storage.example.test/{StorageAccount}",
-        ["AllowedHosts"] = "localhost",
-        ["DataProtection:KeysPath"] = keysPath,
-    };
+        var settings = new Dictionary<string, string>
+        {
+            ["Simulator:Enabled"] = "false",
+            ["Storage:AllowHttpLinks"] = "false",
+            ["Storage:PublicEndpoint"] = $"https://storage.example.test/{StorageAccount}",
+            ["AllowedHosts"] = $"localhost;{TestCertificates.HostName};{TestCertificates.LanAddress}",
+            ["DataProtection:KeysPath"] = keysPath,
+        };
+        foreach (var (key, value) in Certificates.Value.Settings())
+        {
+            settings[key] = value!;
+        }
+
+        return settings;
+    }
+
+    /// <summary>A valid HTTPS certificate from a test CA: production refuses to start without one (ADR 0016).</summary>
+    private static readonly Lazy<TestCertificates> Certificates = new(() => TestCertificates.Create());
 
     /// <summary>The default API instance shared by tests that need no special configuration.</summary>
     public SnapFixApiFactory Api => _api ?? throw new InvalidOperationException("Fixture not initialized.");

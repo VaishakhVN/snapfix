@@ -1,7 +1,7 @@
 # Restores an encrypted backup into a NEW Compose project (README "Backups", ADR 0015). Windows PowerShell 5.1 or
 # PowerShell 7; restore.sh does the same on Linux.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup\restore.ps1 -Backup FILE -Identity FILE -Project NAME [-HttpPort PORT]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup\restore.ps1 -Backup FILE -Identity FILE -Project NAME [-HttpPort PORT] [-HttpsPort PORT]
 #
 # The whole backup is decrypted and checked before anything is created. The project must not exist: a restore never writes
 # into an existing installation, so a failed restore cannot damage one. If the restore fails or is interrupted, the new project
@@ -11,7 +11,8 @@ param(
     [Parameter(Mandatory = $true)] [string] $Backup,
     [Parameter(Mandatory = $true)] [string] $Identity,
     [Parameter(Mandatory = $true)] [string] $Project,
-    [int] $HttpPort = 0
+    [int] $HttpPort = 0,
+    [int] $HttpsPort = 0
 )
 $ErrorActionPreference = 'Continue'
 # Whether this script is the process's own (powershell -File), not run from someone's open PowerShell window. See the end.
@@ -38,6 +39,8 @@ if (@('snapfix', 'snapfix-demo', 'snapfix-e2e') -contains $Project) {
     exit 2
 }
 if ($HttpPort -gt 0) { $env:SNAPFIX_HTTP_PORT = "$HttpPort" }
+# While the old installation still runs, the restored one needs ports of its own.
+if ($HttpsPort -gt 0) { $env:SNAPFIX_HTTPS_PORT = "$HttpsPort" }
 
 Set-Location (Join-Path $PSScriptRoot '..\..')
 $envFile = if ($env:SNAPFIX_ENV_FILE) { $env:SNAPFIX_ENV_FILE } else { '.env.production' }
