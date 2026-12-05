@@ -42,7 +42,7 @@ export COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 compose() { docker compose --env-file "$env_file" -p "$project" "$@"; }
 # shellcheck source=../lib/operation-lock.sh
 source scripts/lib/operation-lock.sh
-take_operation_lock "$env_file" || { log "Restore not started. Nothing was created."; exit 1; }
+take_operation_lock || { log "Restore not started. Nothing was created."; exit 1; }
 absolute() { (cd "$(dirname "$1")" && printf '%s/%s' "$(pwd)" "$(basename "$1")"); }
 mounts=(-v "$(absolute "$backup"):/restore/backup.age:ro" -v "$(absolute "$identity"):/restore/identity:ro")
 

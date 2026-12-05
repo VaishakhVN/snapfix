@@ -51,7 +51,7 @@ if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
 if (-not $env:COMPOSE_FILE) { $env:COMPOSE_FILE = 'docker-compose.prod.yml' }
 . (Join-Path $PSScriptRoot '..\lib\OperationLock.ps1')
 # One backup, restore or upgrade at a time (ADR 0017). Held until this process ends.
-$operationLock = Lock-SnapFixOperation $envFile
+$operationLock = Lock-SnapFixOperation
 if (-not $operationLock) {
     Write-Step 'Restore not started. Nothing was created.'
     exit 1

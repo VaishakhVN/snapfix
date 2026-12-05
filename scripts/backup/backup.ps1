@@ -28,7 +28,7 @@ function Invoke-Compose {
 }
 
 # One backup, restore or upgrade at a time (ADR 0017). Held until this process ends.
-$operationLock = Lock-SnapFixOperation $envFile
+$operationLock = Lock-SnapFixOperation
 if (-not $operationLock) {
     Write-Step 'Backup not started. SnapFix was not stopped.'
     exit 1

@@ -41,10 +41,17 @@ upgrade procedure with these safeguards:
   (safeguard 8), whatever starts it. The development stack is unchanged.
 
 ### 2. One operation at a time
-The backup, restore and upgrade scripts take one lock: the file `.snapfix-operation.lock` next to the env file. The lock lasts
-as long as the script runs. bash uses `flock(1)`, and refuses to run without it. PowerShell opens the file without sharing; on
-Linux .NET takes the same `flock`, so bash and PowerShell exclude each other. The operating system releases the lock when the
-process ends, so a crash never leaves it held. A refused script changes nothing and exits 1.
+The backup, restore and upgrade scripts take one lock **for the whole computer**: `%ProgramData%\SnapFix\operation.lock` on
+Windows, and `/run/lock/snapfix-operation.lock` on Linux (`/tmp/snapfix-operation.lock` where `/run/lock` does not exist). An
+earlier draft kept the lock next to the env file. Then an env file in another folder, or a second checkout, used against the
+same installation, was not excluded (owner's review, 2026-12-04). One installation is one Docker engine's project, and its
+images (`snapfix/*:local`) are shared by every project on that engine, so the computer is the right scope: a restore into a
+new project is excluded from an upgrade too. The lock lasts as long as the script runs. bash uses `flock(1)`, and refuses to
+run without it. PowerShell opens the file without sharing; on Linux .NET takes the same `flock`, so bash and PowerShell
+exclude each other. Each opens the file read-only, so a lock file created by another account (a scheduled task's) still
+works. The operating system releases the lock when the process ends, so a crash never leaves it held. A refused script
+changes nothing and exits 1. The test runs the refused scripts from another checkout, and with a copy of the env file in
+another folder.
 
 ### 3. Pinning the version
 The upgrade script builds the new images as `snapfix/{api,migrator,backup}:upgrade-<time>` while SnapFix keeps running.
@@ -98,6 +105,11 @@ on its own, so a failure in a later migration leaves the earlier ones applied: t
 Running the script again is the recovery from any state, including a power loss or a killed script. It unblocks the app's
 role only with the API stopped, and the API refuses a partly upgraded database anyway.
 
+A run that starts on a database an earlier upgrade already changed (part-way, or fully) takes a backup of that changed
+database. If it stops too, its instructions say that its backup and image tags are **not** a way back, and point to the first
+stopped upgrade's names. Only a run that starts with the database at exactly the previous version's own names its own. The
+test stops a re-run after a partial migration and checks this.
+
 **Rollback** (exit 4, or any later decision) uses the existing restore (safeguard 11):
 1. move `local` back to the `before-upgrade-<time>` images;
 2. restore the backup taken in step 6 into a new project;
@@ -142,12 +154,18 @@ and fails or waits (`pg_sleep`) when the migrator's role carries a test setting.
 - **The real-shop upgrade drill is outstanding** until the pilot deployment. Once, on the shop's own computer: an upgrade,
   a deliberate failure, and a rollback.
 - Making **Upgrade** a required check needs the owner's approval.
-- The lock is per env-file folder. Two env files for one project in different folders would not exclude each other.
 - On Linux and macOS the scripts need `flock` (macOS does not ship it). Git Bash on Windows lacks it: use PowerShell there.
-- A superuser session (`docker compose exec postgres psql`) is not kept out during an upgrade. Only the app's and migrator's
-  roles are controlled, as in ADR 0015.
-- A downgrade is recognised by the database's version only. Going back to an older build with the **same** migrations is not
-  refused.
+- **Privileged database access during maintenance.** A superuser session (`docker compose exec postgres psql`) is not kept out
+  during an upgrade or a backup. Only the app's and migrator's roles are controlled, as in ADR 0015. Whoever can run Docker
+  on the shop's computer can change the database at any time; the procedure protects against the app, not against them.
+- **Downgrades are recognised by the database's migrations only.** Safeguard 7 is met for every downgrade that crosses a
+  migration: the script and the API refuse it. Going back to an older build with the **same** migrations is not recognised,
+  and that build is started. Its schema is the same, so no table or column is missing, but it may meet data written by the
+  newer code (a new value in a text column, say). SnapFix has no release numbers to compare yet. The owner decides whether
+  this is accepted until releases are numbered, or needs a guard first (open, 2026-12-04).
+- **Same-version runs cost downtime.** At the same version the script still stops SnapFix, takes a backup and restarts it (a
+  minute or two): two builds of one source need not give the same image ID, so it never assumes nothing changed.
+- **Rollback images are kept** as `before-upgrade-<time>` (about one set of images per upgrade) until removed by hand (README).
 - A first installation that fails part-way through its migrations is then "behind", and the next run needs a working backup
   destination.
 - The first upgrade from a version before this one cannot use that version's own recovery. It works because the script and

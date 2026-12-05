@@ -396,8 +396,9 @@ It refuses, without stopping anything:
 - a backup destination that does not work;
 - another backup, restore or upgrade running at the same time.
 
-Only one backup, restore or upgrade runs at a time: the scripts share a lock file, `.snapfix-operation.lock`, next to
-`.env.production`. A scheduled backup that starts during an upgrade is refused and logs it.
+Only one backup, restore or upgrade runs at a time **on this computer**: the scripts share one lock file for the whole
+computer (`%ProgramData%\SnapFix\operation.lock` on Windows, `/run/lock/snapfix-operation.lock` on Linux), whichever folder
+they run from and whichever env file they use. A scheduled backup that starts during an upgrade is refused and logs it.
 
 **When an upgrade stops (exit code 4).** The script never starts the previous version on a database it cannot run on. It
 leaves one of two states, and prints which:
@@ -405,6 +406,11 @@ leaves one of two states, and prints which:
   printed, then run the upgrade script again. It takes a new backup and starts the new version.
 - *The upgrade stopped part-way through the database's upgrade.* SnapFix stays stopped, and the database stays closed to it.
   Run the upgrade script again to finish, or roll back (below).
+
+**Write down the two names an upgrade prints when it stops**: the previous version's images (`before-upgrade-<time>`) and
+the backup it took (`snapfix-<time>.age`). They are the way back. If you run the upgrade again and it stops again, it says
+so when its own backup is not a way back: its backup then holds a partly or fully upgraded database. Roll back with the
+names from the **first** upgrade that stopped. (Its backup is also the first one taken after that upgrade's `<time>`.)
 
 If the computer loses power or the script is killed during an upgrade, run the upgrade script again. It finds the state the
 upgrade was left in, and either finishes or starts the previous version again.

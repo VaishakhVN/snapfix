@@ -338,9 +338,18 @@ async function main() {
       const script = startNext(shell, "before-backup:hang");
       await until(() => existsSync(mark), "the upgrade to reach its backup");
       expect(!apiRunning(), "The API kept running.");
+      // The lock is the computer's, not the env file's folder's: a copy of the env file elsewhere, used from another
+      // checkout against the same installation, is refused too.
+      const elsewhere = join(work, "elsewhere");
+      mkdirSync(elsewhere, { recursive: true });
+      const copiedEnv = join(elsewhere, ".env.production");
+      copyFileSync(envFile, copiedEnv);
+      const backupsBefore = readdirSync(backups).join();
       for (const other of shells) {
         const refused = [
           scripts.runScript(other, "backup/backup"),
+          scripts.runScript(other, "backup/backup", { env: { SNAPFIX_ENV_FILE: copiedEnv } }),
+          scripts.runScript(other, "upgrade/upgrade", { env: { SNAPFIX_ENV_FILE: copiedEnv } }),
           scripts.runScript(other, "backup/restore", { options: { backup: envFile, identity, project: RESTORE_REFUSED } }),
           scripts.runScript(other, "upgrade/upgrade"),
         ];
@@ -350,6 +359,7 @@ async function main() {
         }
       }
       expect(compose(["ps", "-aq"], { project: RESTORE_REFUSED }).stdout.trim() === "", "The refused restore created something.");
+      expect(readdirSync(backups).join() === backupsBefore, "A refused backup wrote to the backup folder.");
       script.interrupt();
       const result = await script.done;
       expect(result.status === 1 && /previous version runs again/.test(result.output), describe(result));
@@ -469,6 +479,20 @@ async function main() {
     } finally {
       compose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project: ROLLBACK });
     }
+
+    // Run again and stopped again: its own backup holds the partly upgraded database, so its instructions must not offer it
+    // as the way back. The first stopped run's names, used above, still are.
+    setFault("fail-second");
+    let again;
+    try {
+      again = nextVersion(shell);
+    } finally {
+      setFault(null);
+    }
+    const againBackup = /Backup taken and read back: (snapfix-\d{8}T\d{6}Z\.age)/.exec(again.stderr)?.[1];
+    expect(again.status === 4 && againBackup && /NOT a way back/.test(again.stderr) && !again.stderr.includes(`restore ${againBackup}`)
+      && !/docker tag snapfix\/\S+:before-upgrade-/.test(again.stderr), `A second stop offered its own backup: ${describe(again)}`);
+    expect(latest() === FIRST && !apiRunning() && appBlocked(), "The second stop left another state.");
 
     // Or the upgrade is finished by running it again.
     await finishes();

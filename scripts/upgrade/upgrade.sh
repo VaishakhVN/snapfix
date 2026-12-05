@@ -40,7 +40,7 @@ api_image() { local id; id=$(at local ps -aq api); [[ -n "$id" ]] && docker insp
 retag() { local from=$1 image; for image in "${images[@]}"; do docker tag "$(from_ref "$from" "$image")" "snapfix/$image:local"; done; }
 from_ref() { if [[ "$1" == pinned ]]; then printf '%s' "${pinned[$2]}"; else printf 'snapfix/%s:%s' "$2" "$1"; fi; }
 
-take_operation_lock "$env_file" || exit 1
+take_operation_lock || exit 1
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
@@ -91,10 +91,22 @@ case "$version" in
     ;;
 esac
 
+# This run's backup and image tags are a way back to the previous version only if the database is at exactly that version's
+# own now. After an earlier upgrade stopped part-way through its migration, or after it, they are not: the backup would hold a
+# partly or fully upgraded database. Then the first stopped upgrade's names are the way back.
+rollback_here=""
+[[ "$(previous_status)" == current\ * ]] && rollback_here=yes
+
 status=1 stage=preparation backup_name=""
 instructions() {
   local name=${backup_name:-"the newest backup taken before $stamp"}
   log "To finish the upgrade: fix the cause shown above, then run this script again. It takes a new backup first."
+  if [[ -z "$rollback_here" ]]; then
+    log "To go back to the previous version instead: this run started on a database that an earlier upgrade had already changed,"
+    log "  so this run's backup is NOT a way back. Use the images (before-upgrade-<time>) and the backup that the FIRST upgrade"
+    log "  that stopped printed, as README \"Upgrades\", \"Rolling back\" describes."
+    return
+  fi
   log "To go back to the previous version instead (README \"Upgrades\", \"Rolling back\"): leave this installation stopped,"
   log "  run: for i in api migrator backup; do docker tag snapfix/\$i:$before snapfix/\$i:local; done"
   log "  then restore $name into a NEW project with scripts/backup/restore.sh, and set SNAPFIX_PROJECT to it in $env_file."

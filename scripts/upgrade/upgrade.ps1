@@ -74,7 +74,7 @@ function Set-LocalImages([string] $from) {
     }
 }
 
-$operationLock = Lock-SnapFixOperation $envFile
+$operationLock = Lock-SnapFixOperation
 if (-not $operationLock) { exit 1 }
 $work = Join-Path ([IO.Path]::GetTempPath()) "snapfix-upgrade-$stamp-$PID"
 $null = New-Item -ItemType Directory -Path $work
@@ -141,9 +141,20 @@ elseif ($version -notlike 'behind *' -and $version -notlike 'current *') {
     exit 1
 }
 
+# This run's backup and image tags are a way back to the previous version only if the database is at exactly that version's
+# own now. After an earlier upgrade stopped part-way through its migration, or after it, they are not: the backup would hold a
+# partly or fully upgraded database. Then the first stopped upgrade's names are the way back.
+$rollbackHere = ("$(Get-PreviousStatus)" -like 'current *')
+
 function Write-Instructions {
     $name = if ($backupName) { $backupName } else { "the newest backup taken before $stamp" }
     Write-Step 'To finish the upgrade: fix the cause shown above, then run this script again. It takes a new backup first.'
+    if (-not $rollbackHere) {
+        Write-Step 'To go back to the previous version instead: this run started on a database that an earlier upgrade had already changed,'
+        Write-Step "  so this run's backup is NOT a way back. Use the images (before-upgrade-<time>) and the backup that the FIRST upgrade"
+        Write-Step '  that stopped printed, as README "Upgrades", "Rolling back" describes.'
+        return
+    }
     Write-Step 'To go back to the previous version instead (README "Upgrades", "Rolling back"): leave this installation stopped,'
     Write-Step "  run: foreach (`$i in 'api', 'migrator', 'backup') { docker tag snapfix/`${i}:$before snapfix/`${i}:local }"
     Write-Step "  then restore $name into a NEW project with scripts\backup\restore.ps1, and set SNAPFIX_PROJECT to it in $envFile."

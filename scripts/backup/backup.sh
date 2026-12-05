@@ -18,7 +18,7 @@ compose() { docker compose --env-file "$env_file" "$@"; }
 source scripts/lib/operation-lock.sh
 log() { printf '[%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 
-take_operation_lock "$env_file" || { log "Backup not started. SnapFix was not stopped."; exit 1; }
+take_operation_lock || { log "Backup not started. SnapFix was not stopped."; exit 1; }
 
 log "Checking the destination, the key and the free space (nothing is stopped yet)"
 if ! compose run --rm -T backup check; then
