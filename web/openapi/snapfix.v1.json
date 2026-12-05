@@ -193,6 +193,375 @@
         }
       }
     },
+    "/api/accounts": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "The shop's staff and counter device accounts, by email. Owner only.",
+        "operationId": "ListAccounts",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Adds a staff or counter device account to the owner's shop. A staff member must change the password at their first sign-in; a counter device keeps it.",
+        "operationId": "CreateAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/accounts/{id}/disable": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Disables a staff or counter device account: it cannot sign in, and every sign-in of it ends at its next request. A device's open counter session stays, for staff to see. Repeating it changes nothing.",
+        "operationId": "DisableAccount",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/accounts/{id}/enable": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Lets a disabled account sign in again. Its old sign-ins stay ended: they carry an old security stamp. Its lockout, if any, is Identity's own and is not touched. Repeating it changes nothing.",
+        "operationId": "EnableAccount",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/accounts/{id}/password": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Sets a new password on a staff or counter device account, clears its lockout, and ends every sign-in of it. A staff member must change it at their next sign-in; a counter device keeps it. A disabled account stays disabled.",
+        "operationId": "ResetAccountPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetAccountPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/shop": {
       "get": {
         "tags": [
@@ -2850,6 +3219,45 @@
   },
   "components": {
     "schemas": {
+      "AccountResponse": {
+        "required": [
+          "id",
+          "email",
+          "role",
+          "disabled",
+          "mustChangePassword",
+          "lockedOut"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The account.",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "description": "What it signs in with."
+          },
+          "role": {
+            "type": "string",
+            "description": "\"Staff\" or \"Counter\"."
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "Whether the owner disabled it: it cannot sign in."
+          },
+          "mustChangePassword": {
+            "type": "boolean",
+            "description": "Whether its password is a temporary one the owner set (staff only)."
+          },
+          "lockedOut": {
+            "type": "boolean",
+            "description": "Whether failed sign-ins locked it for a while. Independent of Disabled."
+          }
+        },
+        "description": "A staff or counter device account of the owner's shop (ADR 0019). Owners are not listed: the shop's computer manages them."
+      },
       "AntiforgeryTokenResponse": {
         "required": [
           "token",
@@ -3666,6 +4074,28 @@
           }
         }
       },
+      "CreateAccountRequest": {
+        "required": [
+          "email",
+          "role",
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "What the account signs in with. Unique across SnapFix."
+          },
+          "role": {
+            "type": "string",
+            "description": "\"Staff\" or \"Counter\". Never \"Owner\"."
+          },
+          "password": {
+            "type": "string",
+            "description": "The first password. A staff member must change it at their first sign-in; a counter device keeps it."
+          }
+        }
+      },
       "CreateClosureRequest": {
         "required": [
           "firstDate",
@@ -4273,6 +4703,18 @@
           }
         }
       },
+      "ResetAccountPasswordRequest": {
+        "required": [
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The new password. A staff member must change it at their next sign-in; a counter device keeps it."
+          }
+        }
+      },
       "ServiceResponse": {
         "required": [
           "id",
@@ -4331,7 +4773,8 @@
           "email",
           "tenantId",
           "roles",
-          "simulatorEnabled"
+          "simulatorEnabled",
+          "mustChangePassword"
         ],
         "type": "object",
         "properties": {
@@ -4359,6 +4802,10 @@
           "simulatorEnabled": {
             "type": "boolean",
             "description": "Whether the customer simulator exists, so that its screen can be hidden."
+          },
+          "mustChangePassword": {
+            "type": "boolean",
+            "description": "The password is a temporary one the owner set: until it is changed, only the session and the password change are allowed (ADR 0019)."
           }
         }
       },
@@ -4805,6 +5252,9 @@
   "tags": [
     {
       "name": "Auth"
+    },
+    {
+      "name": "Accounts"
     },
     {
       "name": "Shop"

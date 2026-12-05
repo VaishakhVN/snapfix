@@ -567,8 +567,20 @@ async function main() {
     mustCompose(OLDER, ["stop", "api", "azurite"], { env });
     migrateTo([previous]);
     expect(latestMigration(OLDER) === previous, `The older installation is at ${latestMigration(OLDER)}.`);
-    const rows = (project) => sql(project, FINGERPRINT.split("\n").slice(1, 3).join("\n"));
-    const oldRows = rows(OLDER).split("\n").filter((line) => !line.startsWith("__ef_migrations_history|"));
+    // Every table's rows, as the previous version's columns hold them. A migration may add columns, which changes a whole
+    // row's text without losing anything; every value the previous version stored must come back unchanged.
+    const oldColumns = sql(OLDER, String.raw`
+      SELECT c.table_name, quote_ident(c.table_name),
+        string_agg(quote_ident(c.column_name), ',' ORDER BY c.ordinal_position)
+      FROM information_schema.columns c JOIN pg_tables t ON t.schemaname = c.table_schema AND t.tablename = c.table_name
+      WHERE c.table_schema = 'public' AND c.table_name <> '__ef_migrations_history'
+      GROUP BY c.table_name ORDER BY c.table_name`).split("\n").map((line) => line.split("|"));
+    expect(oldColumns.some(([table]) => table === "users"), "The previous version's columns were not read.");
+    const ROWS = oldColumns.map(([table, quoted, columns]) =>
+      `SELECT '${table}', count(*), md5(coalesce(string_agg(ROW(${columns})::text, E'\\n' ORDER BY ROW(${columns})::text), '')) ` +
+      `FROM public.${quoted};`).join("\n");
+    const rows = (project) => sql(project, ROWS);
+    const oldRows = rows(OLDER).split("\n");
 
     mustCompose(OLDER, ["run", "--rm", "-T", "backup", "init-destination"], { env });
     const made = mustCompose(OLDER, ["run", "--rm", "-T", "backup", "create"], { env }).trim().split("\n").pop();

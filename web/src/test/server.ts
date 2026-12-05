@@ -10,6 +10,7 @@ export const session: Session = {
   tenantId: "0198a1b2-0000-7000-8000-0000000000aa",
   roles: ["Owner"],
   simulatorEnabled: false,
+  mustChangePassword: false,
 };
 
 export const shop: Shop = {

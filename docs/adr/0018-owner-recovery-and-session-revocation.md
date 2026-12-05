@@ -1,6 +1,6 @@
 # ADR 0018: Owner password recovery and immediate session revocation (Milestone 6, Part B, PR 5)
 
-- Status: **Proposed**. The owner approved the design and its safeguards on 2026-12-05; the implementation awaits review.
+- Status: **Accepted**. The owner approved the design and its safeguards on 2026-12-05; merged as `e82b9e7` (#81) on 2026-12-05.
 - Date: 2026-12-05
 - Builds on ADR 0003 (cookie authentication), ADR 0013 (counter devices), ADR 0014 (production run mode and `admin`).
 - **No new service, no provider, no recurring cost.** No email is sent.
@@ -97,7 +97,7 @@ security stamp. Tests read every log line of a change and a reset for the email,
 - Every signed-in request reads the account from the database.
 
 ## Limitations and open items
-- No forced change of a temporary password yet: B6 adds it for staff passwords the owner resets.
+- No forced change of a temporary password here: B6 adds it for staff passwords the owner sets ([ADR 0019](0019-owner-managed-accounts.md)).
 - Logs go to the container's console, like every other log; their retention is the shop's Docker log settings.
 - An attacker holding a stolen cookie can lock the owner out for 15 minutes by guessing the current password five times. The
   same is true of the sign-in page today; the cookie itself would have to be stolen first.

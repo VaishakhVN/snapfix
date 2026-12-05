@@ -180,6 +180,7 @@ if (!app.Environment.IsProduction())
 
 var api = app.MapGroup("/api").AddEndpointFilter<AntiforgeryValidationFilter>();
 api.MapAuthEndpoints();
+api.MapAccountEndpoints();
 api.MapShopEndpoints();
 api.MapAvailabilityEndpoints();
 api.MapBookingEndpoints();

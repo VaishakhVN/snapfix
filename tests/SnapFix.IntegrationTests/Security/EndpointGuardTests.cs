@@ -65,6 +65,34 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
         Assert.Contains(ApiEndpoints, e => EndpointGuard.Name(e) == "GetCounterSession");
     }
 
+    /// <summary>
+    /// The policies that admit a person who must first change a temporary password (ADR 0019), and the only endpoints that
+    /// may use them. Every other route uses the default policy, the owner's or the counter's, which refuse such a person. A new
+    /// route that used one of these would let them past the forced change.
+    /// </summary>
+    [Fact]
+    public void Only_the_session_and_the_password_change_admit_a_person_with_a_temporary_password()
+    {
+        var allowed = new Dictionary<string, string[]>
+        {
+            [AuthorizationPolicies.SignedIn] = ["Logout", "GetSession"],
+            [AuthorizationPolicies.OwnPassword] = ["ChangePassword"],
+        };
+        var violations = new List<string>();
+        foreach (var endpoint in ApiEndpoints)
+        {
+            foreach (var policy in endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy))
+            {
+                if (policy is not null && allowed.TryGetValue(policy, out var names) && !names.Contains(EndpointGuard.Name(endpoint)))
+                {
+                    violations.Add($"{endpoint.RoutePattern.RawText} uses {policy}");
+                }
+            }
+        }
+
+        Assert.Empty(violations);
+    }
+
     [Fact]
     public void The_guard_sees_the_real_endpoints_and_has_no_outdated_exemptions()
     {

@@ -234,8 +234,12 @@ Exit codes:
 - 2: usage.
 - 3: the account exists already. Nothing was changed, and **its password was not reset**.
 
-Each command creates everything or nothing. Managing staff and devices from the app is not built yet (see the session
-handoff).
+Each command creates everything or nothing. After that, the owner manages staff and counter devices in the app
+([ADR 0019](docs/adr/0019-owner-managed-accounts.md)): **Accounts** lists them, adds one, disables or re-enables one, and
+resets its password. Disabling signs the account out on every device at once; re-enabling lets it sign in again but revives
+no old sign-in. A staff member must choose their own password at the first sign-in after the owner set one, and sees
+nothing else until then; a counter device keeps the password the owner set. Owners themselves are managed only here, on
+the shop's computer.
 
 **An owner who forgot their password** gets a new one on the shop's computer
 ([ADR 0018](docs/adr/0018-owner-recovery-and-session-revocation.md)). Type the new password when asked; it is hidden, and is

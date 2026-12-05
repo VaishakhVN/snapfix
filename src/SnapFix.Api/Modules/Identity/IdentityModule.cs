@@ -10,20 +10,27 @@ public static class IdentityModule
 {
     public const string AuthCookieName = "snapfix.auth";
 
+    /// <summary>Present while the account's password is a temporary one the owner set (ADR 0019).</summary>
+    public const string MustChangePasswordClaimType = "snapfix:must_change_password";
+
     public static IServiceCollection AddIdentityModule(this IServiceCollection services)
     {
         services.AddScoped<IStaffDirectory, StaffDirectory>();
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
         // The default policy, which every plain RequireAuthorization() uses, admits owners and staff only. A counter device
-        // is signed in too, so "signed in" alone would let it read the inbox, photos and bookings (ADR 0013).
+        // is signed in too, so "signed in" alone would let it read the inbox, photos and bookings (ADR 0013). Neither the
+        // default policy nor the owner's admits a person who must first change a temporary password (ADR 0019).
         services.AddAuthorizationBuilder()
             .SetDefaultPolicy(new AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
-                .RequireAssertion(c => IsStaff(c.User))
+                .RequireAssertion(c => IsStaff(c.User) && !MustChangePassword(c.User))
                 .Build())
             .AddPolicy(AuthorizationPolicies.ManageShopConfiguration, policy => policy
                 .RequireAuthenticatedUser()
                 .RequireRole(Roles.Owner)
+                .RequireAssertion(c => IsStaff(c.User) && !MustChangePassword(c.User)))
+            .AddPolicy(AuthorizationPolicies.OwnPassword, policy => policy
+                .RequireAuthenticatedUser()
                 .RequireAssertion(c => IsStaff(c.User)))
             .AddPolicy(AuthorizationPolicies.SignedIn, policy => policy.RequireAuthenticatedUser())
             .AddPolicy(AuthorizationPolicies.CounterDevice, policy => policy
@@ -40,7 +47,7 @@ public static class IdentityModule
             })
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<AppDbContext>()
-            .AddSignInManager()
+            .AddSignInManager<ShopSignInManager>()
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<TenantClaimsPrincipalFactory>();
 
@@ -73,6 +80,8 @@ public static class IdentityModule
 
         return services;
     }
+
+    private static bool MustChangePassword(ClaimsPrincipal user) => user.HasClaim(c => c.Type == MustChangePasswordClaimType);
 
     /// <summary>An owner or staff member, and not a counter device.</summary>
     private static bool IsStaff(ClaimsPrincipal user) =>

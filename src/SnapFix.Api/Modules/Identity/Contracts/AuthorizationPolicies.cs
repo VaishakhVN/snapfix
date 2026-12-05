@@ -12,6 +12,12 @@ public static class AuthorizationPolicies
     /// </summary>
     public const string SignedIn = "SignedIn";
 
+    /// <summary>
+    /// Owners and staff, including one whose password is a temporary one that must be changed first: only for changing one's
+    /// own password (ADR 0019). The default policy and <see cref="ManageShopConfiguration"/> refuse such an account.
+    /// </summary>
+    public const string OwnPassword = "OwnPassword";
+
     /// <summary>A counter device, and nothing else: the counter's routes (ADR 0013).</summary>
     public const string CounterDevice = "CounterDevice";
 }
