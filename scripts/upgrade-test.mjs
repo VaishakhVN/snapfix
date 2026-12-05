@@ -270,7 +270,10 @@ async function main() {
     const result = thisVersion(shell);
     expect(result.status === 0 && /Installed/.test(result.stderr), describe(result));
     expect(latest() === currentLatest, `The database is at ${latest()}.`);
-    expect(apiRunning() && apiImage() === imageId(`snapfix/api:${CURRENT_TAG}`), "The API does not run this version.");
+    const describeImage = (ref) => run("docker", ["image", "inspect", "-f", "{{.Id}} {{.Created}} {{len .RootFS.Layers}}", ref]).stdout.trim();
+    expect(apiRunning() && apiImage() === imageId(`snapfix/api:${CURRENT_TAG}`),
+      `The API does not run this version: it runs ${apiImage()}; this version is ${describeImage(`snapfix/api:${CURRENT_TAG}`)}, `
+      + `snapfix/api:local is ${describeImage("snapfix/api:local")}.`);
   });
 
   // A shop: its owner signed in, staff, a service.

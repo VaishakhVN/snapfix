@@ -54,6 +54,10 @@ running API's ID after starting it. `snapfix/*:local` is moved to the pinned ima
 version. A re-tag of `local` during an upgrade changes nothing (tested). The images that ran before are tagged
 `before-upgrade-<time>`, for a rollback.
 
+The same source must build to the same image ID: that is how a repeated run recognises the version already running.
+Compose builds without attestations, and with `SOURCE_DATE_EPOCH=0`, so no build time goes into an image. `docker images`
+shows them as created in 1970. Only the backup service builds the tool's image: four services building one tag would race.
+
 ### 4. The procedure
 Before any downtime, while SnapFix runs:
 1. take the lock; build and pin;
