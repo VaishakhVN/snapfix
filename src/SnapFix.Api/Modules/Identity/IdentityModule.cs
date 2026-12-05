@@ -44,6 +44,11 @@ public static class IdentityModule
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<TenantClaimsPrincipalFactory>();
 
+        // Every request checks the cookie's security stamp against the account's (ADR 0018). A password reset or change
+        // replaces the stamp, so every other sign-in of the account ends at its next request, on every route, instead of
+        // within Identity's default 30 minutes. The cost is one lookup of the account per signed-in request.
+        services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.Zero);
+
         services.ConfigureApplicationCookie(options =>
         {
             options.Cookie.Name = AuthCookieName;
