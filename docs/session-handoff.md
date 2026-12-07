@@ -184,7 +184,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
    deviations and limitations in ADR 0021. `main` CI on it
    failed once (two 30-second timeouts, see item 12) and passed on a rerun of the failed jobs.
-   - **Open gap (found 2026-12-07, fix proposed, not built):** an assistant turn that was pending when the shop was
+   - **Open gap (found 2026-12-07; fix approved as B9, in progress):** an assistant turn that was pending when the shop was
      deactivated can still finish after reactivation. Deactivation does not touch pending turns, and the turn's
      completion does not recheck the shop. Two ways:
      - its job runs only after reactivation: the model may run (message under two minutes old) or the Expired handoff
@@ -195,8 +195,8 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    - The rest of "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
      [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
 
-12. **Cross-shop test lock: fix open as [#89](https://github.com/VaishakhVN/snapfix/pull/89)** (test only, all checks green at
-   `bbd06a7`, not merged without approval). `DeliveryTests` locked `consent_events` in ACCESS EXCLUSIVE mode, which stalled
+12. **Cross-shop test lock: fixed in [#89](https://github.com/VaishakhVN/snapfix/pull/89)** (test only, merged at the exact
+   head `bbd06a7`). `DeliveryTests` locked `consent_events` in ACCESS EXCLUSIVE mode, which stalled
    a booking test running in parallel until both timed out. It now locks only its own reply's row. A mutation that skips
    the lease check still fails it.
 
