@@ -128,6 +128,21 @@ export function setPrice(shop: DisposableShop, max: number): void {
   psql(`UPDATE services SET price_max = ${max}, version = version + 1 WHERE tenant_id = '${shop.id}';`);
 }
 
+/** A task of the shop that failed after every attempt (ADR 0020). Returns its ID. */
+export function addDeadJob(shop: DisposableShop, kind: "delete-unreferenced-photo" | "deliver-reply"): string {
+  const id = randomUUID();
+  psql(`
+    INSERT INTO jobs (id, tenant_id, kind, subject_id, status, attempts, created_at, available_at, finished_at)
+    VALUES ('${id}', '${shop.id}', '${kind}', gen_random_uuid(), 'Dead', 5, now() - interval '1 hour',
+            now() - interval '5 minutes', now() - interval '5 minutes');`);
+  return id;
+}
+
+/** A job's status, attempts and resolution, as "status|attempts|resolution". */
+export function jobState(id: string): string {
+  return psql(`SELECT concat_ws('|', status, attempts, coalesce(resolution, '-')) FROM jobs WHERE id = '${id}';`).trim();
+}
+
 /** Everything the stack has logged. */
 export const stackLogs = (): string => compose(["logs", "--no-color"]);
 

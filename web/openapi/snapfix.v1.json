@@ -562,6 +562,177 @@
         }
       }
     },
+    "/api/jobs/status": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "The shop's jobs that need attention, and this process's lanes. Metadata only.",
+        "operationId": "GetJobStatus",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{id}/retry": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Makes a dead photo clean-up due again. The runner then runs it under a lease like any job. Only a dead job that needs attention changes, once: repeating it, or two owners at once, is refused with 409 and runs nothing more.",
+        "operationId": "RetryJob",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{id}/handled": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Records that the owner dealt with a dead job that is never run again by hand, such as a reply that could not be delivered. Nothing is sent. Only once: repeating it is refused with 409.",
+        "operationId": "MarkJobHandled",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/shop": {
       "get": {
         "tags": [
@@ -4187,6 +4358,61 @@
         },
         "description": "A new service. Both prices must be present: null for price on request, \"0\" for free. Leaving them out by mistake must not change what the service costs."
       },
+      "DeadJobResponse": {
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "attempts",
+          "createdAt",
+          "failedAt",
+          "action",
+          "wasRetried"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The job.",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The job's kind, as SnapFix names it."
+          },
+          "label": {
+            "type": "string",
+            "description": "What to call it."
+          },
+          "attempts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "How many attempts it used.",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was added.",
+            "format": "date-time"
+          },
+          "failedAt": {
+            "type": "string",
+            "description": "When it was dead-lettered.",
+            "format": "date-time"
+          },
+          "action": {
+            "type": "string",
+            "description": "What the owner may do: \"Retry\", or \"MarkHandled\" (it is never run again by hand)."
+          },
+          "wasRetried": {
+            "type": "boolean",
+            "description": "It was retried before, and failed again."
+          }
+        }
+      },
       "HttpValidationProblemDetails": {
         "type": "object",
         "properties": {
@@ -4342,6 +4568,88 @@
             "type": "string",
             "description": "When.",
             "format": "date-time"
+          }
+        }
+      },
+      "JobLaneResponse": {
+        "required": [
+          "lane",
+          "isStuck",
+          "busySince"
+        ],
+        "type": "object",
+        "properties": {
+          "lane": {
+            "type": "string",
+            "description": "\"Delivery\" or \"Assistant\"."
+          },
+          "isStuck": {
+            "type": "boolean",
+            "description": "A loop has been on one job well past its timeout. Reported only: SnapFix keeps answering ready."
+          },
+          "busySince": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When the lane's longest-running current job began, if any.",
+            "format": "date-time"
+          }
+        }
+      },
+      "JobStatusResponse": {
+        "required": [
+          "needsAttention",
+          "deadJobs",
+          "hasMoreDeadJobs",
+          "oldestUnfinishedSince",
+          "oldestDueSince",
+          "isBehind",
+          "lanes"
+        ],
+        "type": "object",
+        "properties": {
+          "needsAttention": {
+            "type": "boolean",
+            "description": "Whether anything below needs the owner: a dead job, a shop that is behind, or a stuck lane."
+          },
+          "deadJobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeadJobResponse"
+            },
+            "description": "Dead-lettered jobs that need attention, newest first. Metadata only."
+          },
+          "hasMoreDeadJobs": {
+            "type": "boolean",
+            "description": "More dead jobs need attention than are listed."
+          },
+          "oldestUnfinishedSince": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When the shop's oldest pending or running job was added, if any.",
+            "format": "date-time"
+          },
+          "oldestDueSince": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Since when the shop's longest-waiting due job has been due, if any.",
+            "format": "date-time"
+          },
+          "isBehind": {
+            "type": "boolean",
+            "description": "A job has been due for more than 15 minutes without finishing."
+          },
+          "lanes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobLaneResponse"
+            },
+            "description": "This process's runner lanes."
           }
         }
       },
@@ -5255,6 +5563,9 @@
     },
     {
       "name": "Accounts"
+    },
+    {
+      "name": "Jobs"
     },
     {
       "name": "Shop"

@@ -62,6 +62,8 @@ export type LoginRequest = components["schemas"]["LoginRequest"];
 export type ChangePasswordRequest = components["schemas"]["ChangePasswordRequest"];
 export type Account = components["schemas"]["AccountResponse"];
 export type CreateAccountRequest = components["schemas"]["CreateAccountRequest"];
+export type JobStatus = components["schemas"]["JobStatusResponse"];
+export type DeadJob = components["schemas"]["DeadJobResponse"];
 export type ResetAccountPasswordRequest = components["schemas"]["ResetAccountPasswordRequest"];
 type AntiforgeryToken = components["schemas"]["AntiforgeryTokenResponse"];
 
