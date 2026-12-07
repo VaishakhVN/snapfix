@@ -67,6 +67,12 @@ public static class ServiceEndpoints
             return problem;
         }
 
+        await ListLimits.LockAsync(db, tenant.TenantId, "services", cancellationToken);
+        if (await Active(db).CountAsync(cancellationToken) >= ListLimits.ActiveServices)
+        {
+            return ListLimits.Reached("active services", ListLimits.ActiveServices);
+        }
+
         var service = ShopService.Create(tenant.TenantId, request.Name, request.DurationMinutes, price);
         db.ShopServices.Add(service);
         try

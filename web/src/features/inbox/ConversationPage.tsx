@@ -9,7 +9,7 @@ import { Appointments } from "../bookings/Appointments";
 import { Requests } from "../bookings/RequestReview";
 import { useShop } from "../shop/shop";
 import { resolveSaved, useDraft } from "./drafts";
-import { describeStatus, itemsOf, MAX_PAGES, pollErrorOf, statusOf, useMessages } from "./inbox";
+import { describeStatus, statusOf, useMessages } from "./inbox";
 import { PhotoView } from "./PhotoView";
 import { PollNotice } from "./PollNotice";
 import { ReplyForm } from "./ReplyForm";
@@ -22,11 +22,12 @@ export function ConversationRoute() {
 
 function ConversationPage({ id }: { id: string }) {
   const shop = useShop().data;
-  const query = useMessages(id);
+  const list = useMessages(id);
+  const query = list.query;
   const draft = useDraft(id);
-  const newest = query.data?.pages[0];
-  const messages = itemsOf(query.data).toReversed();
-  const pollError = pollErrorOf(query);
+  const newest = list.head;
+  const messages = list.items.toReversed();
+  const pollError = list.error;
   const isSaved = messages.some((m) => m.clientMessageId !== null && m.clientMessageId === draft.clientMessageId);
 
   useEffect(() => {
@@ -60,14 +61,17 @@ function ConversationPage({ id }: { id: string }) {
         {newest && (
           <>
             <HandlingPanel conversationId={id} handling={newest.handling} shop={shop} />
-            {query.isFetchNextPageError && !pollError && <p role="alert">Could not load older messages.</p>}
+            {list.olderError && <p role="alert">Could not load older messages.</p>}
+            {list.restarted && (
+              <p role="status">Many messages arrived at once, so the list starts again from the newest.</p>
+            )}
             <MessageList
               conversationId={id}
               messages={messages}
               shop={shop}
-              older={!query.hasNextPage ? "none" : (query.data?.pages.length ?? 0) >= MAX_PAGES ? "limit" : "more"}
-              isLoadingOlder={query.isFetchingNextPage}
-              onLoadOlder={() => void query.fetchNextPage()}
+              hasOlder={list.hasOlder}
+              isLoadingOlder={list.isLoadingOlder}
+              onLoadOlder={() => void list.loadOlder()}
             />
             <ReplyForm conversationId={id} isOptedOut={isOptedOut} />
           </>
@@ -91,12 +95,12 @@ interface MessageListProps {
   /** Oldest first. */
   messages: readonly Message[];
   shop: Shop | undefined;
-  older: "none" | "more" | "limit";
+  hasOlder: boolean;
   isLoadingOlder: boolean;
   onLoadOlder: () => void;
 }
 
-function MessageList({ conversationId, messages, shop, older, isLoadingOlder, onLoadOlder }: MessageListProps) {
+function MessageList({ conversationId, messages, shop, hasOlder, isLoadingOlder, onLoadOlder }: MessageListProps) {
   const list = useRef<HTMLDivElement>(null);
   const distanceFromEnd = useRef<number | null>(null);
   const oldestId = messages[0]?.id;
@@ -142,8 +146,7 @@ function MessageList({ conversationId, messages, shop, older, isLoadingOlder, on
   return (
     <>
       <div ref={list} className="messages" role="region" aria-label="Messages" tabIndex={0} onScroll={handleScroll}>
-        {older === "limit" && <p className="hint">Older messages cannot be shown here yet.</p>}
-        {older === "more" && (
+        {hasOlder && (
           <button type="button" className="secondary" disabled={isLoadingOlder} onClick={loadOlder}>
             Load older messages
           </button>

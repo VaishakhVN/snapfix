@@ -6,7 +6,7 @@ import { CONTACT_OPTED_OUT } from "../../api/problemTypes";
 import { problem, server, session, signedIn, TOKEN } from "../../test/server";
 import { renderApp } from "../../test/render";
 import { clearDrafts } from "./drafts";
-import { inboxQueryKey, MAX_PAGES, messagesQueryKey, POLL_MS } from "./inbox";
+import { inboxQueryKey, MAX_FILL_PAGES, messagesQueryKey, POLL_MS } from "./inbox";
 
 const A = "0198a1b2-0000-7000-8000-00000000000a";
 const B = "0198a1b2-0000-7000-8000-00000000000b";
@@ -166,21 +166,83 @@ describe("inbox", () => {
     expect(await screen.findByText("No messages yet.")).toBeInTheDocument();
   });
 
-  it("stops at the page limit and says so", async () => {
+  it("loads every page, and a poll reads only the newest", async () => {
     backend();
+    const reads: string[] = [];
     server.use(
       http.get("*/api/conversations", ({ request }) => {
         const page = Number(new URL(request.url).searchParams.get("cursor") ?? "0");
-        return HttpResponse.json({ items: [conversation(`page${page}`)], nextCursor: String(page + 1) });
+        reads.push(String(page));
+        return HttpResponse.json({ items: [conversation(`page${page}`)], nextCursor: page < 9 ? String(page + 1) : null });
       }),
     );
-    renderApp("/inbox");
-    for (let page = 1; page < MAX_PAGES; page++) {
+    const app = renderApp("/inbox");
+    for (let page = 1; page <= 9; page++) {
       await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
       await screen.findByText(`preview page${page}`);
     }
-    expect(screen.getByText("Older conversations cannot be shown here yet.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+
+    reads.length = 0;
+    await act(() => app.queryClient.refetchQueries({ queryKey: inboxQueryKey }));
+    expect(reads).toEqual(["0"]);
+    expect(screen.getAllByText(/^preview page/)).toHaveLength(10);
+  });
+
+  it("neither skips nor repeats a conversation when newer ones arrive", async () => {
+    backend();
+    const at = (minute: number) => `2026-12-03T18:${String(minute).padStart(2, "0")}:00Z`;
+    // Newest first, two to a page, like the server: B moves to the top when it has news.
+    let all = [conversation("A", { lastActivityAt: at(5) }), conversation("B", { lastActivityAt: at(4) })];
+    all.push(conversation("C", { lastActivityAt: at(3) }), conversation("D", { lastActivityAt: at(2) }));
+    server.use(
+      http.get("*/api/conversations", ({ request }) => {
+        const start = Number(new URL(request.url).searchParams.get("cursor") ?? "0");
+        return HttpResponse.json({
+          items: all.slice(start, start + 2),
+          nextCursor: start + 2 < all.length ? String(start + 2) : null,
+        });
+      }),
+    );
+    const app = renderApp("/inbox");
+    await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await screen.findByText("preview D");
+
+    // Three new conversations push A and B onto the second page, and D has news.
+    all = [
+      conversation("D", { lastActivityAt: at(9) }),
+      conversation("G", { lastActivityAt: at(8) }),
+      conversation("F", { lastActivityAt: at(7) }),
+      conversation("E", { lastActivityAt: at(6) }),
+      ...all.slice(0, 3),
+    ];
+    await act(() => app.queryClient.refetchQueries({ queryKey: inboxQueryKey }));
+
+    await waitFor(() =>
+      expect(screen.getAllByText(/^preview /).map((e) => e.textContent)).toEqual(
+        ["D", "G", "F", "E", "A", "B", "C"].map((id) => `preview ${id}`),
+      ),
+    );
+  });
+
+  it("starts again from the newest rather than skip what a long gap hides", async () => {
+    backend();
+    let all = [conversation("old")];
+    server.use(
+      http.get("*/api/conversations", ({ request }) => {
+        const start = Number(new URL(request.url).searchParams.get("cursor") ?? "0");
+        return HttpResponse.json({ items: all.slice(start, start + 1), nextCursor: start + 1 < all.length ? String(start + 1) : null });
+      }),
+    );
+    const app = renderApp("/inbox");
+    await screen.findByText("preview old");
+    all = [...Array.from({ length: MAX_FILL_PAGES + 2 }, (_, i) => conversation(`new${i}`)), ...all];
+
+    await act(() => app.queryClient.refetchQueries({ queryKey: inboxQueryKey }));
+
+    expect(await screen.findByText(/the list starts again from the newest/)).toBeInTheDocument();
+    expect(screen.queryByText("preview old")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
   });
 
   it("keeps what is shown when more cannot be loaded", async () => {
@@ -339,7 +401,7 @@ describe("conversation", () => {
     ]);
   });
 
-  it("loads older messages above, up to the limit", async () => {
+  it("loads every older message above, without a limit", async () => {
     backend();
     server.use(
       http.get("*/api/conversations/:id/messages", ({ request }) => {
@@ -349,18 +411,18 @@ describe("conversation", () => {
           isOptedOut: false,
           handling,
           items: [message(`p${page}`)],
-          nextCursor: String(page + 1),
+          nextCursor: page < 6 ? String(page + 1) : null,
         });
       }),
     );
     await open();
-    for (let page = 1; page < MAX_PAGES; page++) {
+    for (let page = 1; page <= 6; page++) {
       await userEvent.click(button("Load older messages"));
       await screen.findByText(`text p${page}`);
     }
-    expect(screen.getByText("Older messages cannot be shown here yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load older messages" })).not.toBeInTheDocument();
     const texts = screen.getAllByText(/^text p/).map((element) => element.textContent);
-    expect(texts).toEqual(["text p4", "text p3", "text p2", "text p1", "text p0"]);
+    expect(texts).toEqual(["text p6", "text p5", "text p4", "text p3", "text p2", "text p1", "text p0"]);
   });
 
   it("says when it does not exist", async () => {
@@ -635,7 +697,7 @@ describe("photos", () => {
 it("the inbox is read again after a reply", async () => {
   backend();
   const { queryClient } = await open();
-  queryClient.setQueryData(inboxQueryKey, { pages: [], pageParams: [] });
+  queryClient.setQueryData(inboxQueryKey, { head: { items: [], nextCursor: null }, items: [], olderCursor: null, restarted: false });
   await userEvent.type(box(), "Hello");
   await send();
   await waitFor(() => expect(queryClient.getQueryState(inboxQueryKey)?.isInvalidated).toBe(true));

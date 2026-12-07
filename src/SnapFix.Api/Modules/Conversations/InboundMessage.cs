@@ -28,6 +28,9 @@ public enum IngestOutcome
     /// <summary>No endpoint of the current shop has this address, whether or not another shop's does.</summary>
     UnknownEndpoint,
 
+    /// <summary>The shop is inactive: nothing was stored. An opt-out is stored even then (ADR 0021).</summary>
+    ShopInactive,
+
     Invalid,
 
     /// <summary>The photos could not be stored, so nothing was. Sending the message again may work.</summary>
