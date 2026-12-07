@@ -1,4 +1,5 @@
 import { PageLayout } from "../../app/PageLayout";
+import { JobsAlert } from "../jobs/JobsPage";
 import { useShop } from "./shop";
 
 export function ShopHomePage() {
@@ -6,6 +7,7 @@ export function ShopHomePage() {
 
   return (
     <PageLayout>
+      <JobsAlert />
       {shop.isPending && <p role="status">Loading shop…</p>}
       {shop.isError && <p role="alert">Could not load your shop.</p>}
       {shop.data && (
