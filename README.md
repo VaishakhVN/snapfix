@@ -245,6 +245,16 @@ Each of these changes writes a security log line (`account-created`, `account-di
 `password-reset-by-owner`) with IDs only. The line is written just before the change is saved, so it shows what the owner
 did, not that it was saved: the account list is the record.
 
+### Background tasks
+
+SnapFix delivers replies and cleans up photos in the background. When a task fails after every attempt, the owner's home
+page shows an alert, and **Background tasks** lists the failed tasks with no customer data
+([ADR 0020](docs/adr/0020-minimum-job-operations.md)). A photo clean-up can be retried. A reply that could not be delivered
+is never resent from there: deal with the customer yourself, for example in the inbox, then mark it handled. The page also
+says when tasks are running late or a runner seems stuck; SnapFix keeps running either way, so restart it on the shop's
+computer if that lasts. Each action is logged (`job-retried-by-owner`, `job-marked-handled-by-owner`) with IDs only, after it
+was saved. Finished tasks are deleted after 30 days, and failed ones 90 days after the owner dealt with them.
+
 **An owner who forgot their password** gets a new one on the shop's computer
 ([ADR 0018](docs/adr/0018-owner-recovery-and-session-revocation.md)). Type the new password when asked; it is hidden, and is
 never an argument:
