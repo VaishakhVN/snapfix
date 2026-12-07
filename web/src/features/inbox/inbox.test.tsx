@@ -187,6 +187,8 @@ describe("inbox", () => {
     await act(() => app.queryClient.refetchQueries({ queryKey: inboxQueryKey }));
     expect(reads).toEqual(["0"]);
     expect(screen.getAllByText(/^preview page/)).toHaveLength(10);
+    // Everything is still loaded: the poll does not offer the older pages again.
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
   it("neither skips nor repeats a conversation when newer ones arrive", async () => {
@@ -397,7 +399,7 @@ describe("conversation", () => {
       "Sent",
       "Failed: not delivered",
       "Blocked: the customer opted out",
-      "Not sent: the appointment was cancelled",
+      "Not sent: withdrawn before delivery",
     ]);
   });
 

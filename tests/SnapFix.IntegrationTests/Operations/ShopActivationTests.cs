@@ -42,15 +42,24 @@ public sealed class ShopActivationTests(IntegrationFixture fixture)
         return response.StatusCode;
     }
 
-    private async Task<ApiClient> SignedInAsync(string email)
+    /// <summary>The sign-in cookie, kept apart from the client, which drops it once a request is refused.</summary>
+    private async Task<string> CookieOfAsync(string email)
     {
-        var client = fixture.Api.CreateApiClient();
-        await client.SignInAsync(email, TestShop.DefaultPassword, Ct);
-        return client;
+        using var client = fixture.Api.CreateApiClient();
+        using var login = await client.LoginAsync(email, TestShop.DefaultPassword, Ct);
+        return login.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("snapfix.auth=", StringComparison.Ordinal))
+            .Split(';')[0];
     }
 
-    private static async Task<HttpStatusCode> ShopStatusAsync(ApiClient client) =>
-        (await client.Http.GetAsync("/api/shop", Ct)).StatusCode;
+    /// <summary>A request with exactly this cookie, as a device that kept it would send.</summary>
+    private async Task<HttpStatusCode> ShopStatusWithAsync(string cookie)
+    {
+        using var http = fixture.Api.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/shop");
+        request.Headers.Add("Cookie", cookie);
+        using var response = await http.SendAsync(request, Ct);
+        return response.StatusCode;
+    }
 
     [Fact]
     public async Task Deactivating_ends_every_sign_in_and_reactivating_revives_none()
@@ -59,25 +68,27 @@ public sealed class ShopActivationTests(IntegrationFixture fixture)
         var other = await TestShop.CreateAsync(fixture.Api.Services, Ct);
         var staff = await shop.AddStaffAsync(fixture.Api.Services);
         var device = await shop.AddCounterDeviceAsync(fixture.Api.Services);
-        using var owner = await SignedInAsync(shop.OwnerEmail);
-        using var staffClient = await SignedInAsync(staff);
-        using var neighbour = await SignedInAsync(other.OwnerEmail);
+        var ownerCookie = await CookieOfAsync(shop.OwnerEmail);
+        var staffCookie = await CookieOfAsync(staff);
+        var neighbourCookie = await CookieOfAsync(other.OwnerEmail);
+        Assert.Equal(HttpStatusCode.OK, await ShopStatusWithAsync(ownerCookie));
 
         Assert.Equal(AdminCommands.Done, (await DeactivateAsync(shop.TenantId)).Exit);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusAsync(owner));
-        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusAsync(staffClient));
+        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusWithAsync(ownerCookie));
+        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusWithAsync(staffCookie));
         foreach (var email in new[] { shop.OwnerEmail, staff, device })
         {
             // The same answer as a wrong password: it does not say that the shop exists or is inactive.
             Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(email));
         }
 
-        Assert.Equal(HttpStatusCode.OK, await ShopStatusAsync(neighbour));
+        Assert.Equal(HttpStatusCode.OK, await ShopStatusWithAsync(neighbourCookie));
 
+        // The cookies from before stay dead: their accounts' stamps were replaced.
         Assert.Equal(AdminCommands.Done, (await ReactivateAsync(shop.TenantId)).Exit);
-        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusAsync(owner));
-        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusAsync(staffClient));
+        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusWithAsync(ownerCookie));
+        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusWithAsync(staffCookie));
         Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(shop.OwnerEmail));
         Assert.Equal(HttpStatusCode.OK, await LoginStatusAsync(staff));
     }
@@ -87,14 +98,14 @@ public sealed class ShopActivationTests(IntegrationFixture fixture)
     public async Task An_inactive_shop_is_refused_on_every_request_without_a_new_stamp()
     {
         var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
-        using var owner = await SignedInAsync(shop.OwnerEmail);
+        var cookie = await CookieOfAsync(shop.OwnerEmail);
         await using (var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct))
         {
             await connection.ExecuteAsync($"UPDATE tenants SET is_active = false WHERE id = '{shop.TenantId}'", Ct);
             await connection.ExecuteAsync("COMMIT", Ct);
         }
 
-        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusAsync(owner));
+        Assert.Equal(HttpStatusCode.Unauthorized, await ShopStatusWithAsync(cookie));
         Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatusAsync(shop.OwnerEmail));
     }
 
