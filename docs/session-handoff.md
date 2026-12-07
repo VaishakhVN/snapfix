@@ -179,7 +179,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    test-observation problem, not a SnapFix defect: Compose before 5.6 can exit 0 from `up --wait` when its wait times out.
    The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
    upgrade scripts can print "Upgraded" when SnapFix never became healthy. A separate fix for that is proposed, not
-   approved. #86 needs updating from `main` again before it can merge.
+   approved. #86 is up to date with `main` (after #87) and waits for exact-head CI and that condition.
 11. **Part B PR 8 (tenant activation and list limits): proposed, not started.** It needs the owner's approval. The rest of
    "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
    [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
