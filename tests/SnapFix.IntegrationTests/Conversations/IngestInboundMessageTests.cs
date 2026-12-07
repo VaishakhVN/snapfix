@@ -343,6 +343,7 @@ public sealed class IngestInboundMessageTests(IntegrationFixture fixture)
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
         services.AddScoped<TenantUnitOfWork>();
         services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
+        services.AddScoped<IShopStatus, ShopStatus>();
         services.AddConversationsModule();
         await using var provider = services.BuildServiceProvider(validateScopes: true);
         var shop = await NewShopAsync();

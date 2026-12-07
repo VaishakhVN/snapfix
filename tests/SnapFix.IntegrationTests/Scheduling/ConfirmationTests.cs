@@ -10,6 +10,8 @@ using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Scheduling.Contracts;
+using SnapFix.Api.Modules.Shops;
+using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.IntegrationTests.Conversations;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Jobs;
@@ -524,6 +526,7 @@ public sealed class ConfirmationTests(IntegrationFixture fixture)
             var jobs = await JobHarness.CreateAsync(fixture, addHandler: (services, kind) =>
             {
                 services.AddScoped<ContactConsent>();
+                services.AddScoped<IShopStatus, ShopStatus>();
                 services.AddSingleton<IOutboundChannel>(channel);
                 services.AddJobHandler<DeliverReply>(kind);
             });
