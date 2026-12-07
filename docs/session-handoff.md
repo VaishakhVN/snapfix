@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-07 (M6 Part A and Part B PRs 1–6 merged; #83 and #84 merged; Part B PR 7, minimum job operations, in review; the intermittent Upgrade check failure under separate investigation). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-07 (M6 Part A and Part B PRs 1–7 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; Part B PR 8 proposed, not started). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -107,7 +107,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
   and refuse another (ADR 0015); they do not make Azurite the permanent store.
 - Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
   deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
-- Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (in review,
+- Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
   ADR 0020). Enforcing `tenants.is_active` and the list limits remain for B8.
 - **Upgrades**: built in B4 (ADR 0017). What remains after it:
   - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
@@ -171,11 +171,18 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 8. **Test synchronization fix: merged** as `ffda2cf` ([#83](https://github.com/VaishakhVN/snapfix/pull/83)) and the B6
    handoff as `2e4ef7e` ([#84](https://github.com/VaishakhVN/snapfix/pull/84)), each at its reviewed head with all six
    required checks green (owner's approval, 2026-12-07). `main` CI on `2e4ef7e`: all six passed.
-9. **Part B PR 7, minimum job operations: in review** (ADR 0020), on `m6b-pr7-job-operations`. **Do not merge it without the
-   owner's approval.** The rest of "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
+9. **Part B PR 7, minimum job operations: merged** as `6b31a4c` ([#85](https://github.com/VaishakhVN/snapfix/pull/85)) on
+   2026-12-07, at the exact head `321e075` with all six required checks and CodeQL green, after the owner's approval. The
+   owner accepted the limitations in ADR 0020, including keeping failed jobs nobody has dealt with. The first CI run caught
+   the `jobs` column guard (`JobStoreTests`); the three resolution columns hold no customer data and were added to it.
+10. **Intermittent Upgrade check failure: test fix open as [#86](https://github.com/VaishakhVN/snapfix/pull/86).** It was a
+   test-observation problem, not a SnapFix defect: Compose before 5.6 can exit 0 from `up --wait` when its wait times out.
+   The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
+   upgrade scripts can print "Upgraded" when SnapFix never became healthy. A separate fix for that is proposed, not
+   approved. #86 needs updating from `main` again before it can merge.
+11. **Part B PR 8 (tenant activation and list limits): proposed, not started.** It needs the owner's approval. The rest of
+   "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
    [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
-10. **Intermittent Upgrade check failure** ("The previous version started on the partly upgraded database", once on CI; a
-   rerun passed): investigated in a separate session. Its outcome decides whether a production fix is needed.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose

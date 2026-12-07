@@ -388,7 +388,7 @@ ADRs and earlier documents keep their wording. Read their milestone numbers thro
 | HTTPS-only photo links | M7 | M6 Part B (on the shop's network) |
 | Production photo storage: Azurite is an emulator, and its image needs a vulnerability check | M7 | M6 Part B: decide the shop-hosted store |
 | HEIC decision | M7 | Before the counter accepts photos |
-| Monitoring of dead-lettered jobs, failed cleanups and the oldest unfinished job; resolving a job by hand; a stuck runner reported (not in readiness); deleting old jobs (ADR 0005) | M7 | M6 Part B PR 7 (ADR 0020, in review) |
+| Monitoring of dead-lettered jobs, failed cleanups and the oldest unfinished job; resolving a job by hand; a stuck runner reported (not in readiness); deleting old jobs (ADR 0005) | M7 | M6 Part B PR 7 (ADR 0020, merged) |
 | Retention of the model audit (ADR 0009) | M7 | With live AI (M5, deferred) |
 | Enforcing `tenants.is_active` everywhere (ADR 0005) | Decide by M7 | M6 Part B |
 | Inbox page limit and list limits; tax presentation of estimates (handoff) | Before production | M6 Part B |
