@@ -7,6 +7,8 @@ using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Domain;
+using SnapFix.Api.Modules.Shops;
+using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Jobs;
 
@@ -286,6 +288,7 @@ public sealed class DeliveryTests(IntegrationFixture fixture)
             var jobs = await JobHarness.CreateAsync(fixture, addHandler: (services, kind) =>
             {
                 services.AddScoped<ContactConsent>();
+                services.AddScoped<IShopStatus, ShopStatus>();
                 if (addChannel is not null)
                 {
                     addChannel(services);

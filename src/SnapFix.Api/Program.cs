@@ -73,6 +73,7 @@ builder.Services.AddDbContext<AppDbContext>(options => AppDbContext.Configure(op
 builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
 builder.Services.AddScoped<TenantUnitOfWork>();
+builder.Services.AddScoped<ShopActivation>();
 builder.Services.AddJobs(builder.Configuration);
 builder.Services.AddBlobStorage(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
@@ -131,6 +132,7 @@ builder.Services.AddOptions<CounterOptions>()
     .Validate(o => o.IsValid, $"{CounterOptions.SectionName} needs an idle timeout above zero and an absolute one from it to 4 hours.")
     .ValidateOnStart();
 builder.Services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
+builder.Services.AddScoped<IShopStatus, ShopStatus>();
 builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();
 
 var app = builder.Build();

@@ -267,6 +267,22 @@ It works for owner accounts only. It clears a lockout from failed sign-ins, and 
 device at once; other accounts stay signed in. A refused password, or two entries that differ, change nothing (exit code 1).
 Whoever can run Docker on the shop's computer can do this, so keep that computer's account to the owner.
 
+**Deactivating a shop** stops it completely, on the shop's computer only
+([ADR 0021](docs/adr/0021-shop-activation-and-list-limits.md)):
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api   admin deactivate-shop --shop <SHOP_ID>
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api   admin activate-shop --shop <SHOP_ID>
+```
+
+Deactivating ends every sign-in of the shop's accounts, withdraws every reply that was still waiting to be sent, and from then
+on stores no customer message except an opt-out, calls no model and sends nothing. Reactivating lets the accounts sign in
+again; it revives no earlier sign-in and sends none of the withdrawn replies. One reply already being handed over at that
+moment can still go out.
+
+**Limits.** A shop can have 200 active services, 500 upcoming closures (the list shows those and the last 90 days) and 50
+staff and device accounts. The inbox and every conversation load all their pages, a page at a time.
+
 **Changing your own password**: signed-in owners and staff use "Change password" in the app. It needs the current password;
 wrong entries count toward the account's lockout (5 failures lock it for 15 minutes), and each account may try 5 times in 15
 minutes. Changing it signs you out everywhere else.

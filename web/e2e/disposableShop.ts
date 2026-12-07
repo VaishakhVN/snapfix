@@ -143,6 +143,23 @@ export function jobState(id: string): string {
   return psql(`SELECT concat_ws('|', status, attempts, coalesce(resolution, '-')) FROM jobs WHERE id = '${id}';`).trim();
 }
 
+/** Runs a shop-computer admin command in the running API container (README, "Shops and accounts"). Returns its output. */
+export function admin(...args: string[]): string {
+  return compose(["exec", "-T", "api", "dotnet", "SnapFix.Api.dll", "admin", ...args]);
+}
+
+/** As if a customer had written this many messages, oldest first, in the shop's only conversation. */
+export function addInboundMessages(shop: DisposableShop, count: number): void {
+  psql(`
+    BEGIN;
+    SELECT set_config('app.tenant_id', '${shop.id}', true);
+    INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, text, received_at)
+    SELECT gen_random_uuid(), '${shop.id}', c.id, 'Simulated', 'Inbound', 'bulk-' || n, 'Bulk ' || n,
+           now() - interval '1 day' + n * interval '1 second'
+    FROM conversations c, generate_series(1, ${count}) n WHERE c.tenant_id = '${shop.id}';
+    COMMIT;`);
+}
+
 /** Everything the stack has logged. */
 export const stackLogs = (): string => compose(["logs", "--no-color"]);
 

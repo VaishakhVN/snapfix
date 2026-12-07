@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -14,7 +15,8 @@ public sealed class ClosureTests(IntegrationFixture fixture)
 {
     private const string StaleEdit = "urn:snapfix:problem:stale-edit";
 
-    private static readonly DateOnly Monday = new(2026, 6, 1);
+    /// <summary>A Monday a few weeks ahead: the list shows only closures of the last 90 days and later (ADR 0021).</summary>
+    private static readonly DateOnly Monday = NextMonday(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(21));
     private static readonly CreateClosureRequest Holiday = new(Monday, Monday.AddDays(3), null, null, "  Holiday ");
     private static readonly CreateClosureRequest Lunch = new(Monday, Monday, 730, 785, null);
 
@@ -194,8 +196,8 @@ public sealed class ClosureTests(IntegrationFixture fixture)
         request.Content = JsonContent.Create(new
         {
             tenantId = shopB.TenantId,
-            firstDate = "2026-06-01",
-            lastDate = "2026-06-01",
+            firstDate = Monday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            lastDate = Monday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             startMinute = (int?)null,
             endMinute = (int?)null,
             reason = (string?)null,
@@ -457,10 +459,12 @@ public sealed class ClosureTests(IntegrationFixture fixture)
         Assert.Equal([expected, expected, expected], [post.StatusCode, put.StatusCode, delete.StatusCode]);
     }
 
+    private static DateOnly NextMonday(DateOnly from) => from.AddDays(((int)DayOfWeek.Monday - (int)from.DayOfWeek + 7) % 7);
+
     /// <summary>Feeds the closures as read from the API to the real generator.</summary>
     private static string[] StartsWith(IEnumerable<ClosureResponse> closures)
     {
-        var date = new LocalDate(2026, 6, 1);
+        var date = LocalDate.FromDateOnly(Monday);
         var slots = SlotGenerator.Generate(new SlotRequest
         {
             Zone = DateTimeZone.Utc,
@@ -469,7 +473,7 @@ public sealed class ClosureTests(IntegrationFixture fixture)
             ServiceMinutes = 30,
             Capacity = 1,
             Occupied = [],
-            Now = Instant.FromUtc(2026, 5, 31, 0, 0),
+            Now = date.PlusDays(-1).AtMidnight().InUtc().ToInstant(),
             From = date,
             To = date,
             Policy = SlotPolicy.Default,
@@ -524,8 +528,8 @@ public sealed class ClosureTests(IntegrationFixture fixture)
         var fields = new Dictionary<string, string?>
         {
             ["version"] = "1",
-            ["firstDate"] = "\"2026-06-01\"",
-            ["lastDate"] = "\"2026-06-01\"",
+            ["firstDate"] = $"\"{Monday:yyyy-MM-dd}\"",
+            ["lastDate"] = $"\"{Monday:yyyy-MM-dd}\"",
             ["startMinute"] = "null",
             ["endMinute"] = "null",
             ["reason"] = "null",

@@ -511,6 +511,7 @@ public sealed class PhotoTests(IntegrationFixture fixture)
         services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
         services.AddJobs(configuration);
         services.AddBlobStorage(configuration);
+        services.AddScoped<IShopStatus, ShopStatus>();
         services.AddConversationsModule();
         return services.BuildServiceProvider(validateScopes: true);
     }

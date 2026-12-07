@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-07 (M6 Part A and Part B PRs 1–7 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; Part B PR 8 proposed, not started). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-07 (M6 Part A and Part B PRs 1–7 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; Part B PR 8, shop activation and list limits, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -108,7 +108,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 - Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
   deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
 - Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
-  ADR 0020). Enforcing `tenants.is_active` and the list limits remain for B8.
+  ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 (in review, ADR 0021).
 - **Upgrades**: built in B4 (ADR 0017). What remains after it:
   - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
     failure, and one rollback, recorded by the owner;
@@ -180,7 +180,9 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
    upgrade scripts can print "Upgraded" when SnapFix never became healthy. A separate fix for that is proposed, not
    approved. #86 needs updating from `main` again before it can merge.
-11. **Part B PR 8 (tenant activation and list limits): proposed, not started.** It needs the owner's approval. The rest of
+11. **Part B PR 8, shop activation and list limits: in review** (ADR 0021), on `m6b-pr8-tenant-activation`. Approved
+   2026-12-07 with all six recommendations. **Do not merge it without the owner's approval.** The handoff PR
+   [#87](https://github.com/VaishakhVN/snapfix/pull/87) merged as `6110a0b`; `main` CI passed on it and on B7's `6b31a4c`. The rest of
    "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
    [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
 

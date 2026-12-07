@@ -107,6 +107,10 @@ Requirements: docs/plan.md.
   photo clean-up is retried by hand; any other dead job is only marked handled, never resent. Each action is one conditional
   UPDATE, logged after it commits. Retention never touches unfinished, leased or unresolved dead jobs. A stuck runner never
   fails readiness.
+- Shops (ADR 0021): only `admin deactivate-shop`/`activate-shop` change `is_active`. Deactivating replaces every stamp and
+  withdraws queued replies in one transaction; reactivating revives neither. An inactive shop is checked uncached at sign-in,
+  on every request, at ingestion (opt-outs only), in turns (after the hazard check) and before every hand-over. List limits
+  are counted under `ListLimits.LockAsync`. Inbox paging polls only the newest page and fills gaps; never refetch every page.
 - Upgrades (ADR 0017): in production `up` never migrates, and the API starts only on a database at exactly its own version
   (`DatabaseVersionGate`). Only the upgrade script migrates: lock, pinned images, backup with the app's role kept out, then
   migrate. Never restart an older version unless the database is at exactly its version. Backup, restore and upgrade share

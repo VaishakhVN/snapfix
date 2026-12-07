@@ -24,6 +24,7 @@ internal sealed class IngestInboundMessage(
     ITenantContext tenant,
     ChannelEndpointDirectory endpoints,
     IShopLocaleReader locales,
+    IShopStatus shops,
     ContactConsent consent,
     PhotoProcessor processor,
     BlobStore blobs,
@@ -51,6 +52,19 @@ internal sealed class IngestInboundMessage(
             || await endpoints.FindTenantAsync(message.Channel, message.To, cancellationToken) != tenantId)
         {
             return new IngestResult(IngestOutcome.UnknownEndpoint);
+        }
+
+        // An inactive shop keeps nothing but an opt-out, so that it still applies if the shop is reactivated (ADR 0021).
+        // A deactivation after this check is caught later: an inactive shop's turns call no model and its replies are
+        // withdrawn before any hand-over.
+        if (!await shops.IsActiveAsync(tenantId, cancellationToken))
+        {
+            if (OptOutKeywords.Parse(message.Text) is null)
+            {
+                return new IngestResult(IngestOutcome.ShopInactive);
+            }
+
+            message = message with { Photos = [] };
         }
 
         var photos = new List<StoredPhoto>();

@@ -126,6 +126,8 @@ public static class SimulatorEndpoints
             IngestOutcome.Invalid => TypedResults.ValidationProblem(new Dictionary<string, string[]>(result.Errors!)),
             IngestOutcome.UnknownEndpoint => TypedResults.Problem(
                 statusCode: StatusCodes.Status404NotFound, title: "Endpoint not found."),
+            IngestOutcome.ShopInactive => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict, title: "This shop is inactive. Nothing was stored."),
             IngestOutcome.StorageUnavailable => TypedResults.Problem(
                 statusCode: StatusCodes.Status503ServiceUnavailable, title: "The photos could not be stored. Try again."),
             _ => throw new InvalidOperationException($"Unexpected outcome {result.Outcome}."),
