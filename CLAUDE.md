@@ -13,6 +13,13 @@ Requirements: docs/plan.md.
   `cd web && npm run e2e` (README). Tests that write use `createDisposableShop`, never a seeded shop.
 - Frontend tooling needs Node >= 22.22. On older Node, run it in `node:24` via Docker.
 
+## Working efficiently (owner's request)
+- Read only the files a change needs; search before reading whole files.
+- During development run targeted tests (`--filter`); keep tool output short (tail, grep for results).
+- No redundant audits or polling: wait on one background watch, not repeated checks.
+- Keep progress reports brief. The full required CI checks are the final verification.
+- None of this lowers security standards, acceptance criteria or test coverage.
+
 ## Architecture rules (enforced by tests)
 - One API project; modules live in `src/SnapFix.Api/Modules/<Name>`. A module may use another
   module only through its `Contracts` namespace (`ArchitectureTests`).
@@ -96,6 +103,10 @@ Requirements: docs/plan.md.
   their own shop's Staff and Counter accounts (`/api/accounts`), never an owner; a disabled account is refused at sign-in and
   on every request (`ShopSignInManager`); a temporary staff password admits only the session and the password change. The security stamp is checked on every request (`ValidationInterval` zero): do not cache it. Password
   changes are rate limited per account, never per address. Security events log IDs only.
+- Jobs (ADR 0020): `/api/jobs` is owner-only and platform-scoped: name the shop from the cookie in every statement. Only a
+  photo clean-up is retried by hand; any other dead job is only marked handled, never resent. Each action is one conditional
+  UPDATE, logged after it commits. Retention never touches unfinished, leased or unresolved dead jobs. A stuck runner never
+  fails readiness.
 - Upgrades (ADR 0017): in production `up` never migrates, and the API starts only on a database at exactly its own version
   (`DatabaseVersionGate`). Only the upgrade script migrates: lock, pinned images, backup with the app's role kept out, then
   migrate. Never restart an older version unless the database is at exactly its version. Backup, restore and upgrade share

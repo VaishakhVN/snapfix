@@ -279,7 +279,10 @@ public sealed class JobStoreTests(IntegrationFixture fixture)
             s.GetRequiredService<JobStore>().TryFinishAsync(job, Ct)));
     }
 
-    /// <summary>jobs has no row-level security, so a new column here is a security decision.</summary>
+    /// <summary>
+    /// jobs has no row-level security, so a new column here is a security decision. The resolution columns (ADR 0020) hold
+    /// a fixed value, a time and the owner's ID: no customer data.
+    /// </summary>
     [Fact]
     public async Task The_table_holds_only_ids_status_and_timing()
     {
@@ -290,7 +293,8 @@ public sealed class JobStoreTests(IntegrationFixture fixture)
             connection);
 
         Assert.Equal(
-            "attempts,available_at,created_at,finished_at,id,kind,lease_expires_at,lease_token,ordering_key,sequence,status,subject_id,tenant_id",
+            "attempts,available_at,created_at,finished_at,id,kind,lease_expires_at,lease_token,ordering_key,resolution,resolved_at,"
+            + "resolved_by,sequence,status,subject_id,tenant_id",
             await command.ExecuteScalarAsync(Ct));
     }
 

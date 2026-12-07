@@ -52,4 +52,25 @@ public sealed class Job
     public DateTimeOffset? LeaseExpiresAt { get; private set; }
 
     public DateTimeOffset? FinishedAt { get; private set; }
+
+    /// <summary>
+    /// What an owner did about the job after it was dead-lettered (ADR 0020): <see cref="JobResolution.Retried"/> or
+    /// <see cref="JobResolution.Handled"/>. A dead job needs attention while it has none, or died again after it.
+    /// </summary>
+    public string? Resolution { get; private set; }
+
+    public DateTimeOffset? ResolvedAt { get; private set; }
+
+    /// <summary>The owner's account. An ID only.</summary>
+    public Guid? ResolvedBy { get; private set; }
+}
+
+/// <summary>What an owner did about a dead-lettered job (ADR 0020).</summary>
+public static class JobResolution
+{
+    /// <summary>Made due again, with every attempt available. Only for kinds that are safe to run again.</summary>
+    public const string Retried = "Retried";
+
+    /// <summary>Acknowledged: the job is not run again.</summary>
+    public const string Handled = "Handled";
 }

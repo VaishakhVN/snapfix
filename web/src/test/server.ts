@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import type { Session, Shop } from "../api/client";
+import type { JobStatus, Session, Shop } from "../api/client";
 
 export const TOKEN = { token: "test-token", headerName: "X-XSRF-TOKEN" };
 
@@ -36,6 +36,19 @@ export const server = setupServer(
   http.get("*/api/auth/me", () => problem(401, "Unauthorized")),
 );
 
+export const healthyJobs: JobStatus = {
+  needsAttention: false,
+  deadJobs: [],
+  hasMoreDeadJobs: false,
+  oldestUnfinishedSince: null,
+  oldestDueSince: null,
+  isBehind: false,
+  lanes: [
+    { lane: "Delivery", isStuck: false, busySince: null },
+    { lane: "Assistant", isStuck: false, busySince: null },
+  ],
+};
+
 export const signedIn = [
   http.get("*/api/auth/me", () => HttpResponse.json(session)),
   http.get("*/api/shop", () => HttpResponse.json(shop)),
@@ -44,4 +57,5 @@ export const signedIn = [
   http.get("*/api/proposals", () => HttpResponse.json({ items: [], hasMore: false })),
   http.get("*/api/appointments", () => HttpResponse.json({ items: [], hasMore: false })),
   http.get("*/api/conversations/:id/intake", () => HttpResponse.json({ fields: [] })),
+  http.get("*/api/jobs/status", () => HttpResponse.json(healthyJobs)),
 ];

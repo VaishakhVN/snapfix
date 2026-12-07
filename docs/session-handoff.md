@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-05 (M6 Part A and Part B PRs 1–6 merged; Upgrade is the sixth required check; a test-synchronization fix in review; the next Part B PR proposed, not started). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-07 (M6 Part A and Part B PRs 1–6 merged; #83 and #84 merged; Part B PR 7, minimum job operations, in review; the intermittent Upgrade check failure under separate investigation). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -107,7 +107,8 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
   and refuse another (ADR 0015); they do not make Azurite the permanent store.
 - Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
   deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
-- Minimum operations: job alerts, resolving a job by hand, enforcing `tenants.is_active`, the list limits.
+- Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (in review,
+  ADR 0020). Enforcing `tenants.is_active` and the list limits remain for B8.
 - **Upgrades**: built in B4 (ADR 0017). What remains after it:
   - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
     failure, and one rollback, recorded by the owner;
@@ -167,14 +168,17 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    head `4881d3d` with all six required checks and CodeQL green, after the owner's approval. `main` CI on `05a4036`: all six
    passed. The review found that the migrated-restore check compared whole rows as text, so the first migration to add
    columns to a table with rows failed it without losing data; it now compares the previous version's columns.
-8. **Test synchronization fix: in review** as [#83](https://github.com/VaishakhVN/snapfix/pull/83) (see "Minor development
-   issues"). Not to be merged without the owner's approval.
-9. **Next Part B PR: proposed, not started.** It needs the owner's approval first; the rest of "Part B outstanding" needs
-   approval PR by PR. The remaining scope is frozen. Dependabot [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays
-   separate.
+8. **Test synchronization fix: merged** as `ffda2cf` ([#83](https://github.com/VaishakhVN/snapfix/pull/83)) and the B6
+   handoff as `2e4ef7e` ([#84](https://github.com/VaishakhVN/snapfix/pull/84)), each at its reviewed head with all six
+   required checks green (owner's approval, 2026-12-07). `main` CI on `2e4ef7e`: all six passed.
+9. **Part B PR 7, minimum job operations: in review** (ADR 0020), on `m6b-pr7-job-operations`. **Do not merge it without the
+   owner's approval.** The rest of "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
+   [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
+10. **Intermittent Upgrade check failure** ("The previous version started on the partly upgraded database", once on CI; a
+   rerun passed): investigated in a separate session. Its outcome decides whether a production fix is needed.
 
 ## Minor development issues
-- **Intermittent bookings test: test synchronization, not a UI race; fix in review as #83.** `bookings.test.tsx` › "lose
+- **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
   their acceptance when a poll brings other terms" failed once on CI (#82). Repeated 300 times per route, it failed 45–111
   of 600 locally. Every failure still showed the old terms with acceptance checked, and 50 ms later the new terms with
   acceptance cleared: the screen never showed new terms with an old acceptance. React Query hands results to components

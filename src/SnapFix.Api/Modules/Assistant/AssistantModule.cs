@@ -49,7 +49,7 @@ public static class AssistantModule
         services.AddSingleton<TurnLimits>();
         services.AddScoped<TurnEndings>();
         services.AddScoped<IInboundMessageListener, TurnTrigger>();
-        services.AddJobHandler<TurnRunner>(TurnRunner.Kind, JobLane.Assistant);
+        services.AddJobHandler<TurnRunner>(TurnRunner.Kind, JobLane.Assistant, label: "Assistant turn");
         if (provider == FakeProvider)
         {
             services.AddSingleton<IAssistantModel>(new FakeAssistantModel(DemoScript.Next));

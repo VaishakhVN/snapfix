@@ -31,6 +31,9 @@ public sealed class JobOptions
 
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>How often finished jobs past their retention are deleted (ADR 0020).</summary>
+    public TimeSpan RetentionInterval { get; set; } = TimeSpan.FromHours(1);
+
     /// <summary>Of the delivery lane.</summary>
     public TimeSpan Lease { get; set; } = TimeSpan.FromSeconds(60);
 
@@ -50,6 +53,7 @@ public sealed class JobOptions
     /// </summary>
     public bool IsValid =>
         IsBetween(PollInterval, TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(1))
+        && IsBetween(RetentionInterval, TimeSpan.FromMinutes(1), TimeSpan.FromDays(1))
         && IsValidTiming(HandlerTimeout, Lease)
         && IsValidTiming(Assistant.HandlerTimeout, Assistant.Lease)
         && Assistant.Slots is >= 1 and <= 8;

@@ -33,6 +33,7 @@ export function PageLayout({ children }: { children: ReactNode }) {
             <NavLink to="/settings/services">Services</NavLink>
             <NavLink to="/settings/assistant">Assistant</NavLink>
             {isOwner && <NavLink to="/settings/accounts">Accounts</NavLink>}
+            {isOwner && <NavLink to="/settings/jobs">Background tasks</NavLink>}
             {session.data?.simulatorEnabled && <NavLink to="/simulator">Simulator</NavLink>}
             <NavLink to="/account/password">Change password</NavLink>
           </nav>

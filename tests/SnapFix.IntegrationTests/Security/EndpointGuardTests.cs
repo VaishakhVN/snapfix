@@ -25,7 +25,12 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
     /// and the 404 catch-all.
     /// </summary>
     private static readonly HashSet<string> PlatformEndpoints =
-        ["GetAntiforgeryToken", "Login", "Logout", "ChangePassword", "GetSession", "ApiNotFound"];
+        [
+            "GetAntiforgeryToken", "Login", "Logout", "ChangePassword", "GetSession", "ApiNotFound",
+
+            // jobs has no RLS: these name the shop from the cookie in every statement (ADR 0020).
+            "GetJobStatus", "RetryJob", "MarkJobHandled",
+        ];
 
     /// <summary>Ingestion must open its own transaction (ADR 0005, section 3).</summary>
     private static readonly HashSet<string> OwnTransactionEndpoints = ["SendSimulatorMessage"];
