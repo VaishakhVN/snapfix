@@ -241,6 +241,10 @@ no old sign-in. A staff member must choose their own password at the first sign-
 nothing else until then; a counter device keeps the password the owner set. Owners themselves are managed only here, on
 the shop's computer.
 
+Each of these changes writes a security log line (`account-created`, `account-disabled`, `account-enabled`,
+`password-reset-by-owner`) with IDs only. The line is written just before the change is saved, so it shows what the owner
+did, not that it was saved: the account list is the record.
+
 **An owner who forgot their password** gets a new one on the shop's computer
 ([ADR 0018](docs/adr/0018-owner-recovery-and-session-revocation.md)). Type the new password when asked; it is hidden, and is
 never an argument:

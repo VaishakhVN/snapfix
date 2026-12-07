@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-05 (M6 Part A and Part B PRs 1–5 merged; Upgrade is the sixth required check; Part B PR 6, owner-managed staff and device accounts, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-05 (M6 Part A and Part B PRs 1–6 merged; Upgrade is the sixth required check; a test-synchronization fix in review; the next Part B PR proposed, not started). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -35,7 +35,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 | B3 | HTTPS on the shop's network, [#76](https://github.com/VaishakhVN/snapfix/pull/76) | **Merged** as `5b7b99b` |
 | B4 | Safe upgrades on the shop's computer, [#80](https://github.com/VaishakhVN/snapfix/pull/80) | **Merged** as `e790c34` (2026-12-05) |
 | B5 | Owner password recovery, own password change, immediate session revocation ([ADR 0018](adr/0018-owner-recovery-and-session-revocation.md)), [#81](https://github.com/VaishakhVN/snapfix/pull/81) | **Merged** as `e82b9e7` (2026-12-05) |
-| B6 | Owner-managed staff and device accounts ([ADR 0019](adr/0019-owner-managed-accounts.md)), branch `m6b-pr6-account-management` | **In review**. Not to be merged without the owner's approval |
+| B6 | Owner-managed staff and device accounts ([ADR 0019](adr/0019-owner-managed-accounts.md)), [#82](https://github.com/VaishakhVN/snapfix/pull/82) | **Merged** as `05a4036` (2026-12-05) |
 
 ### Part B PR 1: what it adds
 - **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
@@ -67,7 +67,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 
 ### Part B outstanding (later PRs, each needs approval)
 - **Owner password recovery**: built in B5 (ADR 0018): `admin reset-password` on the shop's computer, owners only.
-- **Owner-managed staff and device accounts**: built in B6 (in review, ADR 0019). The owner's decisions (2026-12-05):
+- **Owner-managed staff and device accounts**: built in B6 (merged, ADR 0019). The owner's decisions (2026-12-05):
   - a staff password reset by the owner is temporary: the person must change it at their next sign-in;
   - counter device accounts need no interactive change;
   - owner recovery stays the shop-computer admin command only;
@@ -75,8 +75,9 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
   - tenant isolation is kept, and a disabled account's sessions end at once (B5's stamp check);
   - a disabled counter device's open sessions stay visible to staff.
 
-  Accepted limitations recorded in ADR 0019: an owner can learn that an email is in use somewhere in SnapFix (never where);
-  the security log line is written before the commit; staff and devices are disabled, never deleted or re-roled;
+  Limitations the owner accepted for now (ADR 0019): an owner can learn that an email is in use somewhere in SnapFix
+  (never where); the `account-*` security log lines are written before the request commits, so they are **not proof of a
+  committed change** (the account's row is the record); staff and devices are disabled, never deleted or re-roled;
   `admin add-staff` does not force a password change.
 - HTTPS on the shop's network: built in B3 (ADR 0016). **Device and shop-network verification remains** (owner,
   2026-12-04; each needs the shop's own hardware):
@@ -162,12 +163,26 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 6. **Part B PR 5: merged** as `e82b9e7` ([#81](https://github.com/VaishakhVN/snapfix/pull/81)) on 2026-12-05, at the exact
    head `5dcb806` with all six required checks and CodeQL green, after the owner's approval. `main` CI on `e82b9e7`: all six
    passed.
-7. **Part B PR 6: in review** (ADR 0019). Approved 2026-12-05, implemented on `m6b-pr6-account-management`. **Do not merge it
-   without the owner's approval.** The rest of "Part B outstanding" needs approval PR by PR. Dependabot
-   [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
+7. **Part B PR 6: merged** as `05a4036` ([#82](https://github.com/VaishakhVN/snapfix/pull/82)) on 2026-12-05, at the exact
+   head `4881d3d` with all six required checks and CodeQL green, after the owner's approval. `main` CI on `05a4036`: all six
+   passed. The review found that the migrated-restore check compared whole rows as text, so the first migration to add
+   columns to a table with rows failed it without losing data; it now compares the previous version's columns.
+8. **Test synchronization fix: in review** as [#83](https://github.com/VaishakhVN/snapfix/pull/83) (see "Minor development
+   issues"). Not to be merged without the owner's approval.
+9. **Next Part B PR: proposed, not started.** It needs the owner's approval first; the rest of "Part B outstanding" needs
+   approval PR by PR. The remaining scope is frozen. Dependabot [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays
+   separate.
 
 ## Minor development issues
-- **Three intermittent backend failures: causes found, fixed in #78 (in review).** Each fix is evidenced and
+- **Intermittent bookings test: test synchronization, not a UI race; fix in review as #83.** `bookings.test.tsx` › "lose
+  their acceptance when a poll brings other terms" failed once on CI (#82). Repeated 300 times per route, it failed 45–111
+  of 600 locally. Every failure still showed the old terms with acceptance checked, and 50 ms later the new terms with
+  acceptance cleared: the screen never showed new terms with an old acceptance. React Query hands results to components
+  in a `setTimeout(0)` batch that `act` does not wait for. `refetchAndRender` (`web/src/test/queries.ts`) waits for that
+  batch through the same notify manager. **Lesson:** after a refetch in a test, use `refetchAndRender` or `findBy`, not
+  `act(() => refetchQueries(...))` followed by a synchronous DOM assertion. Other test files still use that pattern
+  (listed in #83); none has failed on CI.
+- **Three intermittent backend failures: causes found, fixed in #78 (merged as `4dc13a9`).** Each fix is evidenced and
   mutation-checked in the PR.
   - **Counter "race"** (`CounterTests.A_late_confirmation…`, `Pending 0`; seen on #74 and on `main` at `5b7b99b`). It was
     not a race. The test read `jobs` by kind alone, and `jobs` has no row-level security, so it read other tests'
