@@ -1,6 +1,7 @@
 # ADR 0019: Owner-managed staff and device accounts (Milestone 6, Part B, PR 6)
 
-- Status: **Proposed**. The owner approved the scope and its safeguards on 2026-12-05; the implementation awaits review.
+- Status: **Accepted**. The owner approved the scope and its safeguards on 2026-12-05; merged as `05a4036` (#82) on 2026-12-05.
+  The owner accepted the limitations below for now.
 - Date: 2026-12-05
 - Builds on ADR 0003 (cookie authentication), ADR 0013 (counter devices), ADR 0014 (`admin` commands) and ADR 0018 (session
   revocation by security stamp, security logs).
@@ -79,8 +80,13 @@ its request stay in the staff inbox. The device itself is signed out at its next
 ### 6. Security events
 `SecurityEvents.AccountChange` logs `account-created`, `account-disabled`, `account-enabled` and
 `password-reset-by-owner`, with the owner's, the account's and the shop's IDs only: never an email, a password, a cookie, a
-token or a stamp. A test reads every log line of each change for them. The event is logged after the update, inside the
-request's transaction; a commit that then fails would leave a logged event without the change.
+token or a stamp. A test reads every log line of each change for them.
+
+**These four events are not proof that a change was committed.** Each is written after the account's update, but inside
+the request's transaction, which commits only when the response is complete. A commit that then fails leaves the event
+without the change. Read them as "the owner made this change and SnapFix wrote it", and take the account's row as the
+record of what holds: `disabled_at`, `must_change_password`, the lockout and the security stamp. This differs from
+ADR 0018's `password-reset-by-admin` and `password-changed`, which are logged after an update that has already committed.
 
 ## Tests
 - `AccountTests` (integration): the list holds only this shop's staff and devices; staff, devices and anonymous requests are
@@ -106,7 +112,8 @@ request's transaction; a commit that then fails would leave a logged event witho
 ## Limitations and open items
 - **Email-in-use oracle, owners only.** Emails are unique across SnapFix, so an owner learns that an email is in use
   somewhere, but never where. A shop-hosted install normally has one shop.
-- The security log line is written before the request's transaction commits (see 6).
+- The `account-*` log lines are written before the request's transaction commits, so they are not proof of a committed
+  change (see 6). Logging after the commit would need a hook in the tenant transaction; not done.
 - Staff and devices cannot be deleted, renamed or have their role changed; removing someone is disabling them.
 - `admin add-staff` does not flag the new account; the owner may reset it in the app to force a change.
 - The sign-in rate limit shared by every device under Docker Desktop stays an open concern (ADR 0016, handoff).
