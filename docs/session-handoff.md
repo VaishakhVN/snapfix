@@ -180,6 +180,18 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     now "Ruth", and the test refuses hex-only markers.
   - **Lesson for new tests:** filter `jobs` by tenant, subject or a per-test kind, and never run DDL on a shared table
     during the run.
+- **Upgrade test "The previous version started on the partly upgraded database" (once, on #84's first run): a Compose
+  flaw, not a product defect.** CI's Compose 5.1.3 may exit 0 when `up --wait --wait-timeout` times out
+  (docker/compose 06f4f9d6 fixed it in August 2026; reproduced on Linux with 5.1.3, 3 runs in 12). With the database
+  closed to the app, the old API's version gate retries for 60 s, crashes with 53300 and is restarted by Docker. Compose
+  notices only if it polls during the brief "unhealthy" moment of that restart; otherwise it waits out the 90 s, which the
+  failing run's timing matches. Diagnostics showed that the API never listened, never answered `/health/ready` and never
+  became healthy, and that the database stayed closed. The three checks that expect a refusal now watch the container
+  themselves (`apiRefuses`): no HTTP answer, never healthy, no "Now listening", and a crash in `DatabaseVersionGate`
+  followed by Docker's restart. Mutation-checked with the gate disabled: all three fail. Two fail because the API listened.
+  The part-way check fails because the API crashed outside its gate (on the stopped photo store), which `up --wait` would
+  have accepted as a refusal.
+  **Lesson:** never take `up --wait`'s exit status as proof that something did not start.
 
 ## Carried forward
 Mapped by subject in plan section 7:
