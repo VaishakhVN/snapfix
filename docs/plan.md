@@ -390,8 +390,8 @@ ADRs and earlier documents keep their wording. Read their milestone numbers thro
 | HEIC decision | M7 | Before the counter accepts photos |
 | Monitoring of dead-lettered jobs, failed cleanups and the oldest unfinished job; resolving a job by hand; a stuck runner reported (not in readiness); deleting old jobs (ADR 0005) | M7 | M6 Part B PR 7 (ADR 0020, merged) |
 | Retention of the model audit (ADR 0009) | M7 | With live AI (M5, deferred) |
-| Enforcing `tenants.is_active` everywhere (ADR 0005) | Decide by M7 | M6 Part B PR 8 (ADR 0021, in review) |
-| Inbox page limit and list limits (ADR 0021, B8 in review); tax presentation of estimates (handoff, not in B8) | Before production | M6 Part B |
+| Enforcing `tenants.is_active` everywhere (ADR 0005) | Decide by M7 | M6 Part B PR 8 (ADR 0021, merged) |
+| Inbox page limit and list limits (ADR 0021, B8 merged); tax presentation of estimates (handoff, not in B8) | Before production | M6 Part B |
 | Retention, export and erasure, including job rows, intake, offers, model invocations and an audited way around the append-only triggers (ADR 0005, ADR 0009) | M8 | Decided in M6 Part B for the pilot's country; built there if required, otherwise M8+ |
 | Provider authentication before routing; idempotency and reconciliation of every real provider; opt-out languages and legal review; media fetched in a job (ADR 0005) | M8 | M8+, with the first real channel. The counter is not a provider channel: its shop comes from the device's sign-in |
 | No real customer before a real channel (ADR 0011) | M8 | Customers are served at the counter from M6. A model still answers no customer until the deferred M5 criteria are met |

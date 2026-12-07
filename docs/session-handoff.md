@@ -108,7 +108,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 - Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
   deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
 - Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
-  ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 (in review, ADR 0021).
+  ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 (merged, ADR 0021; one open gap, item 11).
 - **Upgrades**: built in B4 (ADR 0017). What remains after it:
   - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
     failure, and one rollback, recorded by the owner;
@@ -180,11 +180,25 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
    upgrade scripts can print "Upgraded" when SnapFix never became healthy. A separate fix for that is proposed, not
    approved. #86 needs updating from `main` again before it can merge.
-11. **Part B PR 8, shop activation and list limits: in review** (ADR 0021), on `m6b-pr8-tenant-activation`. Approved
-   2026-12-07 with all six recommendations. **Do not merge it without the owner's approval.** The handoff PR
-   [#87](https://github.com/VaishakhVN/snapfix/pull/87) merged as `6110a0b`; `main` CI passed on it and on B7's `6b31a4c`. The rest of
-   "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
-   [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
+11. **Part B PR 8, shop activation and list limits: merged** as `780be4e` ([#88](https://github.com/VaishakhVN/snapfix/pull/88))
+   on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
+   deviations and limitations in ADR 0021. `main` CI on it
+   failed once (two 30-second timeouts, see item 12) and passed on a rerun of the failed jobs.
+   - **Open gap (found 2026-12-07, fix proposed, not built):** an assistant turn that was pending when the shop was
+     deactivated can still finish after reactivation. Deactivation does not touch pending turns, and the turn's
+     completion does not recheck the shop. Two ways:
+     - its job runs only after reactivation: the model may run (message under two minutes old) or the Expired handoff
+       is sent;
+     - its model call was in flight: the completion queues a reply after the withdrawal sweep, and the reply is sent if
+       the shop is reactivated before its delivery runs.
+     Until fixed, do not claim that reactivation never resumes an earlier conversation turn.
+   - The rest of "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
+     [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
+
+12. **Cross-shop test lock: fix open as [#89](https://github.com/VaishakhVN/snapfix/pull/89)** (test only, all checks green at
+   `bbd06a7`, not merged without approval). `DeliveryTests` locked `consent_events` in ACCESS EXCLUSIVE mode, which stalled
+   a booking test running in parallel until both timed out. It now locks only its own reply's row. A mutation that skips
+   the lease check still fails it.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
