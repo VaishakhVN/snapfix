@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Assistant;
@@ -94,7 +95,8 @@ public sealed partial class TurnTests
 
     /// <summary>
     /// A turn that holds the switch, and queues a reply, finishes before a deactivation goes on, which then withdraws that
-    /// reply. The reply references the shop as the deactivation holds it: neither waits for the other in a cycle.
+    /// reply. The reply's job references the shop while the deactivation holds the shop's row: neither waits for the other
+    /// in a cycle.
     /// </summary>
     [Fact]
     public async Task A_deactivation_waits_for_a_turn_holding_the_switch_and_withdraws_its_reply()
@@ -117,6 +119,9 @@ public sealed partial class TurnTests
                 INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, origin, status, text, received_at)
                 VALUES ({reply}, {turns.Shop.TenantId}, {conversation}, 'Simulated', 'Outbound', 'Assistant', 'Queued', 'hi', now())
                 """, Ct);
+            // As a queued reply's delivery: a job references the shop, so it takes a key share of the shop's row.
+            await s.GetRequiredService<JobEnqueuer>().EnqueueAsync(
+                $"deliver-{Guid.NewGuid():N}", reply, conversation, TimeSpan.Zero, Ct);
             await transaction.CommitAsync(Ct);
             return true;
         });
