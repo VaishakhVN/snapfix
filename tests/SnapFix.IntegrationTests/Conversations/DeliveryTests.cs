@@ -4,11 +4,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
-using SnapFix.Api.Modules.Shops;
-using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Domain;
+using SnapFix.Api.Modules.Shops;
+using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Jobs;
 
