@@ -8,7 +8,11 @@ namespace SnapFix.Api.Infrastructure.Jobs;
 /// handler is registered.
 /// </summary>
 public sealed class JobRunnerService(
-    JobRunner runner, JobHandlerRegistry registry, IOptions<JobOptions> options, ILogger<JobRunnerService> logger)
+    JobRunner runner,
+    JobHandlerRegistry registry,
+    IOptions<JobOptions> options,
+    JobRunnerHeartbeat heartbeat,
+    ILogger<JobRunnerService> logger)
     : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
@@ -24,20 +28,25 @@ public sealed class JobRunnerService(
             for (var slot = 0; slot < options.Value.For(lane).Slots; slot++)
             {
                 // Task.Run, so that no loop runs on the host's startup path before its first await.
-                loops.Add(Task.Run(() => RunLaneAsync(lane, stoppingToken), CancellationToken.None));
+                var number = slot;
+                heartbeat.Idle(lane, number);
+                loops.Add(Task.Run(() => RunLaneAsync(lane, number, stoppingToken), CancellationToken.None));
             }
         }
 
         return Task.WhenAll(loops);
     }
 
-    private async Task RunLaneAsync(JobLane lane, CancellationToken stoppingToken)
+    private async Task RunLaneAsync(JobLane lane, int slot, CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                if (!await runner.RunNextAsync(lane, stoppingToken))
+                heartbeat.Busy(lane, slot);
+                var ran = await runner.RunNextAsync(lane, stoppingToken);
+                heartbeat.Idle(lane, slot);
+                if (!ran)
                 {
                     await Task.Delay(options.Value.PollInterval, stoppingToken);
                 }
@@ -50,6 +59,7 @@ public sealed class JobRunnerService(
             catch (Exception exception)
 #pragma warning restore CA1031
             {
+                heartbeat.Idle(lane, slot);
                 logger.LogError(exception, "The {JobLane} lane could not claim a job", lane);
                 await Task.Delay(options.Value.PollInterval, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }

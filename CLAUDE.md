@@ -13,6 +13,13 @@ Requirements: docs/plan.md.
   `cd web && npm run e2e` (README). Tests that write use `createDisposableShop`, never a seeded shop.
 - Frontend tooling needs Node >= 22.22. On older Node, run it in `node:24` via Docker.
 
+## Working efficiently (owner's request)
+- Read only the files a change needs; search before reading whole files.
+- During development run targeted tests (`--filter`); keep tool output short (tail, grep for results).
+- No redundant audits or polling: wait on one background watch, not repeated checks.
+- Keep progress reports brief. The full required CI checks are the final verification.
+- None of this lowers security standards, acceptance criteria or test coverage.
+
 ## Architecture rules (enforced by tests)
 - One API project; modules live in `src/SnapFix.Api/Modules/<Name>`. A module may use another
   module only through its `Contracts` namespace (`ArchitectureTests`).

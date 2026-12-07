@@ -225,6 +225,19 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("ordering_key");
 
+                    b.Property<string>("Resolution")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("resolution");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by");
+
                     b.Property<long>("Sequence")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
@@ -249,6 +262,10 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_jobs");
 
+                    b.HasIndex("FinishedAt")
+                        .HasDatabaseName("ix_jobs_finished_at")
+                        .HasFilter("status IN ('Succeeded', 'Dead')");
+
                     b.HasIndex("Sequence")
                         .IsUnique()
                         .HasDatabaseName("ix_jobs_sequence");
@@ -256,6 +273,10 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("AvailableAt", "Sequence")
                         .HasDatabaseName("ix_jobs_available_at_sequence")
                         .HasFilter("status IN ('Pending', 'Running')");
+
+                    b.HasIndex("TenantId", "FinishedAt")
+                        .HasDatabaseName("ix_jobs_tenant_id_finished_at")
+                        .HasFilter("status = 'Dead'");
 
                     b.HasIndex("TenantId", "OrderingKey", "Sequence")
                         .HasDatabaseName("ix_jobs_tenant_id_ordering_key_sequence")
@@ -268,6 +289,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_jobs_finished", "(status IN ('Succeeded', 'Dead')) = (finished_at IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_jobs_lease", "(status = 'Running') = (lease_token IS NOT NULL) AND (status = 'Running') = (lease_expires_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_jobs_resolution", "resolution IN ('Retried', 'Handled') AND resolved_at IS NOT NULL AND resolved_by IS NOT NULL OR resolution IS NULL AND resolved_at IS NULL AND resolved_by IS NULL");
 
                             t.HasCheckConstraint("ck_jobs_status", "status IN ('Pending', 'Running', 'Succeeded', 'Dead')");
                         });

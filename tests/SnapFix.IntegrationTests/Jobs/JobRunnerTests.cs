@@ -482,6 +482,7 @@ public sealed class JobRunnerTests(IntegrationFixture fixture)
             new JobRunner(scopes, registry, options, NullLogger<JobRunner>.Instance),
             registry,
             options,
+            new JobRunnerHeartbeat(TimeProvider.System, options),
             NullLogger<JobRunnerService>.Instance);
     }
 

@@ -155,6 +155,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The shop's jobs that need attention, and this process's lanes. Metadata only. */
+        get: operations["GetJobStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a dead photo clean-up due again. The runner then runs it under a lease like any job. Only a dead job that needs attention changes, once: repeating it, or two owners at once, is refused with 409 and runs nothing more. */
+        post: operations["RetryJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{id}/handled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Records that the owner dealt with a dead job that is never run again by hand, such as a reply that could not be delivered. Nothing is sent. Only once: repeating it is refused with 409. */
+        post: operations["MarkJobHandled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shop": {
         parameters: {
             query?: never;
@@ -1124,6 +1175,36 @@ export interface components {
             /** @description The shop currency the owner saw when entering the prices. Required with prices; omitted or null without them. It is checked against the shop, never used to choose a currency. */
             currency?: null | string;
         };
+        DeadJobResponse: {
+            /**
+             * Format: uuid
+             * @description The job.
+             */
+            id: string;
+            /** @description The job's kind, as SnapFix names it. */
+            kind: string;
+            /** @description What to call it. */
+            label: string;
+            /**
+             * Format: int32
+             * @description How many attempts it used.
+             */
+            attempts: number | string;
+            /**
+             * Format: date-time
+             * @description When it was added.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it was dead-lettered.
+             */
+            failedAt: string;
+            /** @description What the owner may do: "Retry", or "MarkHandled" (it is never run again by hand). */
+            action: string;
+            /** @description It was retried before, and failed again. */
+            wasRetried: boolean;
+        };
         HttpValidationProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -1168,6 +1249,39 @@ export interface components {
              * @description When.
              */
             recordedAt: string;
+        };
+        JobLaneResponse: {
+            /** @description "Delivery" or "Assistant". */
+            lane: string;
+            /** @description A loop has been on one job well past its timeout. Reported only: SnapFix keeps answering ready. */
+            isStuck: boolean;
+            /**
+             * Format: date-time
+             * @description When the lane's longest-running current job began, if any.
+             */
+            busySince: null | string;
+        };
+        JobStatusResponse: {
+            /** @description Whether anything below needs the owner: a dead job, a shop that is behind, or a stuck lane. */
+            needsAttention: boolean;
+            /** @description Dead-lettered jobs that need attention, newest first. Metadata only. */
+            deadJobs: components["schemas"]["DeadJobResponse"][];
+            /** @description More dead jobs need attention than are listed. */
+            hasMoreDeadJobs: boolean;
+            /**
+             * Format: date-time
+             * @description When the shop's oldest pending or running job was added, if any.
+             */
+            oldestUnfinishedSince: null | string;
+            /**
+             * Format: date-time
+             * @description Since when the shop's longest-waiting due job has been due, if any.
+             */
+            oldestDueSince: null | string;
+            /** @description A job has been due for more than 15 minutes without finishing. */
+            isBehind: boolean;
+            /** @description This process's runner lanes. */
+            lanes: components["schemas"]["JobLaneResponse"][];
         };
         LoginRequest: {
             email: string;
@@ -1963,6 +2077,156 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetJobStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatusResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RetryJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    MarkJobHandled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

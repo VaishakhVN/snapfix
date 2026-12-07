@@ -20,12 +20,14 @@ public static class ConversationsModule
         services.AddScoped<IOutboundChannel, SimulatedChannel>();
         services.AddScoped<IOutboundChannel, CounterChannel>();
         services.AddScoped<CounterSessions>();
-        services.AddJobHandler<DeliverReply>(DeliverReply.Kind);
+        services.AddJobHandler<DeliverReply>(DeliverReply.Kind, label: "Reply delivery");
         services.AddSingleton<PhotoDecodeGate>();
         services.AddSingleton<PhotoProcessor>();
         services.AddSingleton<ModelImagePreparer>();
         services.AddScoped<ITurnPhotos, TurnPhotos>();
-        services.AddJobHandler<DeleteUnreferencedPhoto>(DeleteUnreferencedPhoto.Kind);
+        // Safe to run again (it deletes only an unreferenced photo, and only from SnapFix's own store), so an owner may retry it.
+        services.AddJobHandler<DeleteUnreferencedPhoto>(
+            DeleteUnreferencedPhoto.Kind, manualAction: JobManualAction.Retry, label: "Photo clean-up");
         return services;
     }
 }
