@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using SnapFix.Api.Infrastructure.Storage;
-using SnapFix.Api.Modules.Conversations.Domain;
 using SnapFix.Api.Operations;
 using SnapFix.IntegrationTests.Fixtures;
 
@@ -174,8 +173,8 @@ public sealed class JobOperationsTests(IntegrationFixture fixture)
     {
         var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
         var photo = Guid.NewGuid();
-        var blobs = fixture.Api.Services.GetRequiredService<BlobStore>();
-        await blobs.UploadAsync(MessagePhoto.BlobName(shop.TenantId, photo), [1], "image/png", Ct);
+        var store = fixture.Api.Services.GetRequiredService<PhotoStore>();
+        await store.UploadAsync(shop.TenantId, photo, [1], Ct);
         var job = await InsertDeadAsync(shop.TenantId, Cleanup, photo);
         using var owner = await OwnerAsync(shop);
         var ownerId = await OwnerIdAsync(shop);
@@ -187,7 +186,7 @@ public sealed class JobOperationsTests(IntegrationFixture fixture)
         // The API's own runner claims it like any other job.
         await WaitForAsync(async () => (await RowAsync(job)).StartsWith("Succeeded", StringComparison.Ordinal));
         Assert.Equal($"Succeeded|1|Retried|{ownerId}|true", await RowAsync(job));
-        Assert.Null(await blobs.DownloadAsync(MessagePhoto.BlobName(shop.TenantId, photo), 16, Ct));
+        Assert.Null(await store.DownloadAsync(shop.TenantId, photo, 16, Ct));
         Assert.Empty((await StatusAsync(owner)).DeadJobs);
 
         using var again = await ActAsync(owner, job, "retry");

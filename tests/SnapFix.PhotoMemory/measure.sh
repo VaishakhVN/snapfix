@@ -17,11 +17,7 @@ formats=("$@")
 for format in "${formats[@]}"; do
   docker rm -f snapfix-photo-memory >/dev/null 2>&1 || true
   run -d --name snapfix-photo-memory --memory 2g --memory-swap 2g \
-    -e Storage__ServiceEndpoint=http://azurite:10000/devstoreaccount1 \
-    -e Storage__PublicEndpoint=http://127.0.0.1:10000/devstoreaccount1 \
-    -e Storage__AccountName=devstoreaccount1 \
-    -e Storage__AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw== \
-    -e Storage__AllowHttpLinks=true -e Logging__LogLevel__Default=Warning \
+    -e Photos__Root=/out/store -e Logging__LogLevel__Default=Warning \
     "$image" /out/host/SnapFix.PhotoMemory.dll >/dev/null
   run --rm "$image" /out/host/SnapFix.PhotoMemory.dll load http://snapfix-photo-memory:8080 /out/photos "$format" || true
   docker inspect -f 'status {{.State.Status}}, killed for memory: {{.State.OOMKilled}}' snapfix-photo-memory
