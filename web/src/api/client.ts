@@ -29,7 +29,6 @@ export type MessagePreview = Omit<components["schemas"]["MessagePreview"], "phot
 export type MessagePage = Omit<components["schemas"]["MessagePage"], "items"> & { items: Message[] };
 export type Message = Omit<components["schemas"]["MessageResponse"], "photos"> & { photos: Photo[] };
 export type Photo = { id: string; width: number; height: number };
-export type PhotoLink = components["schemas"]["PhotoLinkResponse"];
 export type ReplyRequest = components["schemas"]["ReplyRequest"];
 export type SimulatorEndpoint = components["schemas"]["SimulatorEndpointResponse"];
 export type SimulatorContact = components["schemas"]["SimulatorContactResponse"];

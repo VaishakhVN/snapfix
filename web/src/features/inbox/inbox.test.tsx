@@ -48,8 +48,6 @@ function backend() {
     isOptedOut: false,
     replies: [] as ReplyRequest[],
     polls: 0,
-    links: 0,
-    linkLifetimeMs: 300_000,
     /** Replaces the answer to a poll or reply. */
     onPoll: null as null | ((id: string) => Response | Promise<Response | undefined> | undefined),
     onReply: null as null | (() => Response | Promise<Response | undefined> | undefined),
@@ -84,13 +82,6 @@ function backend() {
       });
       state.messages[String(params.id)]?.unshift(saved);
       return HttpResponse.json({ messageId: saved.id }, { status: 201 });
-    }),
-    http.get("*/api/conversations/:id/photos/:photoId/link", () => {
-      state.links += 1;
-      return HttpResponse.json({
-        url: `https://storage.test/${state.links}`,
-        expiresAt: new Date(Date.now() + state.linkLifetimeMs).toISOString(),
-      });
     }),
   );
   return state;
@@ -654,45 +645,30 @@ describe("photos", () => {
     return state;
   };
   const image = () => screen.findByRole("img", { name: "Photo 1 from the customer" });
+  const path = `/api/conversations/${A}/photos/p1`;
 
-  it("asks for a link only on demand, and keeps it out of the page's polling", async () => {
-    const state = withPhoto();
+  it("loads a photo from the API only on demand, and keeps it out of the page's polling", async () => {
+    withPhoto();
     const { poll } = await open();
-    expect(state.links).toBe(0);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
     await userEvent.click(button("Show photo 1"));
-    expect(await image()).toHaveAttribute("src", "https://storage.test/1");
+    expect(await image()).toHaveAttribute("src", path);
     await poll();
-    expect(await image()).toHaveAttribute("src", "https://storage.test/1");
-    expect(state.links).toBe(1);
+    expect(await image()).toHaveAttribute("src", path);
   });
 
-  it.each([
-    ["reuses a link", 300_000, 1],
-    ["renews a link that is about to expire", 20_000, 2],
-  ])("%s when the conversation is opened again", async (_, lifetime, links) => {
-    const state = withPhoto();
-    state.linkLifetimeMs = lifetime;
+  it("says a photo that cannot be shown is not available, and tries again on request", async () => {
+    withPhoto();
     await open();
     await userEvent.click(button("Show photo 1"));
-    await image();
-    await userEvent.click(screen.getByRole("link", { name: "Back to the inbox" }));
-    await userEvent.click(await screen.findByRole("link", { name: `+1555${A.slice(-4)}` }));
-    await userEvent.click(await screen.findByRole("button", { name: "Show photo 1" }));
-    expect(await image()).toHaveAttribute("src", `https://storage.test/${links}`);
-    expect(state.links).toBe(links);
-  });
-
-  it("gets one new link when the photo fails, then offers to try again", async () => {
-    const state = withPhoto();
-    await open();
-    await userEvent.click(button("Show photo 1"));
-    fireEvent.error(await image());
-    await waitFor(async () => expect(await image()).toHaveAttribute("src", "https://storage.test/2"));
-    fireEvent.error(await image());
-    expect(await screen.findByText("Could not show photo 1.")).toBeInTheDocument();
-    expect(state.links).toBe(2);
+    const first = await image();
+    fireEvent.error(first);
+    expect(await screen.findByText("Photo 1 is not available.")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
     await userEvent.click(button("Try again"));
-    expect(await image()).toHaveAttribute("src", "https://storage.test/3");
+    const second = await image();
+    expect(second).toHaveAttribute("src", path);
+    expect(second).not.toBe(first); // a new element, so that the browser asks again
   });
 });
 
