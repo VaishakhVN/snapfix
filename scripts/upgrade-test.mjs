@@ -22,11 +22,15 @@
 //   version with the same data, and running the upgrade again finishes it;
 // - a successful upgrade runs exactly the images it built, even when snapfix/*:local is re-tagged during it, and keeps the
 //   sign-ins (Data Protection keys), the HTTPS certificate, the env file and the data;
-// - afterwards, the previous version's upgrade script refuses to downgrade, and the previous API refuses to start.
-import { createHash, randomBytes } from "node:crypto";
+// - afterwards, the previous version's upgrade script refuses to downgrade, and the previous API refuses to start;
+// - from the last release that kept photos in Azurite (ADR 0022): an installation with photos is refused before anything
+//   stops (through every shell); interrupted, the previous release runs again with its Azurite store (through every shell);
+//   an upgrade without photos backs up with the previous release's tool, removes the Azurite container, keeps its volume and
+//   runs this version; and that backup restores with the previous release's own scripts and images (the rollback).
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostScripts, shells, until } from "./lib/host-scripts.mjs";
 import { Browser, certificateFolders, checks, expect, run, SHOP_HOST, strongPassword } from "./lib/production-test.mjs";
@@ -34,7 +38,12 @@ import { Browser, certificateFolders, checks, expect, run, SHOP_HOST, strongPass
 const PROJECT = "snapfix-upgrade-test";
 const ROLLBACK = `${PROJECT}-rollback`;
 const RESTORE_REFUSED = `${PROJECT}-refused`;
+const LEGACY = `${PROJECT}-azurite`;
+const LEGACY_ROLLBACK = `${LEGACY}-rollback`;
 const PROJECTS = [PROJECT, ROLLBACK, RESTORE_REFUSED];
+// The last release that kept photos in Azurite (before ADR 0022), and its photo store's image.
+const AZURITE_RELEASE = "6506b1d816ff34b31b614c2f9b40414fd6b7c21d";
+const AZURITE_STORE = "mcr.microsoft.com/azure-storage/azurite:3.38.0";
 const IMAGES = ["api", "migrator", "backup"];
 const CURRENT_TAG = "upgrade-test-current";
 const NEXT_TAG = "upgrade-test-next";
@@ -43,7 +52,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "snapfix-upgrade-test-"));
 const next = join(work, "next");
 const slash = (path) => path.replaceAll("\\", "/");
-const ports = { http: 18280, https: 18643, rollbackHttp: 18281, rollbackHttps: 18644 };
+const ports = { http: 18280, https: 18643, rollbackHttp: 18281, rollbackHttps: 18644, legacyHttp: 18282, legacyHttps: 18645 };
 
 const migrationsDir = ["src", "SnapFix.Api", "Infrastructure", "Persistence", "Migrations"];
 const currentMigrations = readdirSync(join(root, ...migrationsDir))
@@ -242,7 +251,7 @@ function backToThisVersion() {
   { from: next, tag: NEXT_TAG });
   for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:${CURRENT_TAG}`, `snapfix/${image}:local`]);
   sql("ALTER ROLE snapfix_app CONNECTION LIMIT -1");
-  mustCompose(["up", "-d", "--wait", "--no-deps", "azurite", "api"]);
+  mustCompose(["up", "-d", "--wait", "--no-deps", "api"]);
   expect(latest() === currentLatest, `Could not go back to this version: the database is at ${latest()}.`);
 }
 
@@ -529,7 +538,152 @@ async function main() {
     const old = compose(["run", "--rm", "--no-deps", "api"], { tag: CURRENT_TAG });
     expect(old.status !== 0 && /must never run against it/.test(output(old)), `The previous API started: ${describe(old)}`);
   });
+
+  if (!only || only.test("from the Azurite store")) await fromTheAzuriteStore();
 }
+
+// ---- From the Azurite photo store (ADR 0022) ---------------------------------------------------------------------------
+
+const previousRelease = join(work, "azurite-release");
+const legacyEnvFile = join(work, "azurite.env");
+const legacyBackups = join(work, "azurite-backups");
+const legacyEnv = { SNAPFIX_ENV_FILE: legacyEnvFile };
+// Both models, so that `down -v` removes this version's volumes and the Azurite one.
+const bothModels = ["docker-compose.prod.yml", "docker-compose.legacy-azurite.yml"].join(delimiter);
+function legacyCompose(args, { project = LEGACY, from = root, input, env } = {}) {
+  return run("docker", ["compose", "--env-file", legacyEnvFile, "-p", project, ...args],
+    { cwd: from, input, env: { ...baseEnv, ...legacyEnv, SNAPFIX_IMAGE_TAG: "local", ...env } });
+}
+const legacySql = (query, project = LEGACY) => {
+  const result = legacyCompose(["exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "snapfix", "-X", "-qAt", "-v",
+    "ON_ERROR_STOP=1", "-f", "-"], { project, input: query });
+  if (result.status !== 0) throw new Error(`SQL failed: ${result.stderr}`);
+  return result.stdout.trim();
+};
+const containerOf = (service, project = LEGACY) => run("docker", ["ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`,
+  "--filter", `label=com.docker.compose.service=${service}`]).stdout.trim();
+const runningOf = (service) => {
+  const id = containerOf(service);
+  return id !== "" && run("docker", ["inspect", "-f", "{{.State.Running}}", id]).stdout.trim() === "true";
+};
+const imageOf = (service) => {
+  const id = containerOf(service);
+  return id ? run("docker", ["inspect", "-f", "{{.Image}}", id]).stdout.trim() : "";
+};
+const volumeExists = (name) => run("docker", ["volume", "inspect", name]).status === 0;
+function removeLegacy() {
+  for (const project of [LEGACY, LEGACY_ROLLBACK]) {
+    legacyCompose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project, env: { COMPOSE_FILE: bothModels } });
+  }
+}
+
+/** The previous release's files, from git (fetched if the checkout is shallow). */
+function checkOutAzuriteRelease() {
+  if (run("git", ["cat-file", "-e", `${AZURITE_RELEASE}^{commit}`], { cwd: root }).status !== 0) {
+    const fetched = run("git", ["fetch", "--no-tags", "--depth=1", "origin", AZURITE_RELEASE], { cwd: root });
+    expect(fetched.status === 0, `Fetching ${AZURITE_RELEASE} failed: ${fetched.stderr}`);
+  }
+  mkdirSync(previousRelease);
+  const archive = run("git", ["archive", "--format=tar", "-o", join(work, "azurite-release.tar"), AZURITE_RELEASE], { cwd: root });
+  expect(archive.status === 0, `git archive failed: ${archive.stderr}`);
+  const unpacked = run("tar", ["-xf", join(work, "azurite-release.tar"), "-C", previousRelease]);
+  expect(unpacked.status === 0, `Unpacking the previous release failed: ${unpacked.stderr}`);
+}
+
+/** A conversation with one photo, as the Azurite release stored it (the row is what an upgrade looks at). */
+function addLegacyPhoto() {
+  const [tenant, customer, contact, conversation, message, photo] = Array.from({ length: 6 }, () => randomUUID());
+  legacySql(`
+    BEGIN;
+    INSERT INTO tenants (id, created_at, is_active) VALUES ('${tenant}', now(), true);
+    INSERT INTO customers (id, tenant_id, created_at) VALUES ('${customer}', '${tenant}', now());
+    INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
+    VALUES ('${contact}', '${tenant}', '${customer}', 'Simulated', '+15550100');
+    INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at) VALUES ('${conversation}', '${tenant}', '${contact}', now());
+    INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, received_at)
+    VALUES ('${message}', '${tenant}', '${conversation}', 'Simulated', 'Inbound', '${message}', now());
+    INSERT INTO message_photos (id, tenant_id, message_id, position, content_type, width, height)
+    VALUES ('${photo}', '${tenant}', '${message}', 0, 'image/jpeg', 2, 1);
+    COMMIT;`);
+}
+
+async function fromTheAzuriteStore() {
+  removeLegacy();
+  checkOutAzuriteRelease();
+  mkdirSync(legacyBackups);
+  writeFileSync(legacyEnvFile, readFileSync(envFile, "utf8")
+    .replace(/^SNAPFIX_PROJECT=.*$/m, `SNAPFIX_PROJECT=${LEGACY}`)
+    .replace(/^SNAPFIX_HTTP_PORT=.*$/m, `SNAPFIX_HTTP_PORT=${ports.legacyHttp}`)
+    .replace(/^SNAPFIX_HTTPS_PORT=.*$/m, `SNAPFIX_HTTPS_PORT=${ports.legacyHttps}`)
+    .replace(/^SNAPFIX_BACKUP_DIR=.*$/m, `SNAPFIX_BACKUP_DIR=${slash(legacyBackups)}`));
+  const previousScript = (sh, script, options = {}) =>
+    scripts.runScript(sh, script, { ...options, from: previousRelease, env: { ...legacyEnv, ...options.env } });
+  const upgrade = (sh, env = {}) => scripts.runScript(sh, "upgrade/upgrade", { env: { ...legacyEnv, ...env } });
+
+  console.log(`Installing the Azurite release (${AZURITE_RELEASE})…`);
+  let result = previousScript(shell0(), "upgrade/upgrade");
+  expect(result.status === 0 && /Installed/.test(result.stderr), `Installing the Azurite release: ${describe(result)}`);
+  expect(legacyCompose(["run", "--rm", "-T", "backup", "init-destination"], { from: previousRelease }).status === 0,
+    "The Azurite release's backup destination could not be made.");
+  const previousApi = imageOf("api");
+  expect(previousApi && runningOf("azurite"), "The Azurite release is not running with its photo store.");
+  addLegacyPhoto();
+
+  await check("from the Azurite store, an installation with photos is refused before anything stops, through every shell", async () => {
+    const started = run("docker", ["inspect", "-f", "{{.State.StartedAt}}", containerOf("api")]).stdout.trim();
+    for (const sh of shells) {
+      const refused = upgrade(sh);
+      expect(refused.status === 1 && /REFUSED: this installation keeps 1 photos in the older Azurite photo store/.test(refused.stderr)
+        && /Nothing was changed/.test(refused.stderr), `${sh.name}: ${describe(refused)}`);
+      expect(runningOf("azurite") && imageOf("api") === previousApi, `${sh.name}: the Azurite release was stopped or changed.`);
+      expect(run("docker", ["inspect", "-f", "{{.State.StartedAt}}", containerOf("api")]).stdout.trim() === started,
+        `${sh.name}: the API was restarted.`);
+    }
+    expect(legacySql("SELECT count(*) FROM message_photos") === "1", "The photo's row changed.");
+  });
+
+  // From here on, an installation without photos: the row goes, as its clean-up job would remove it.
+  legacySql("DELETE FROM message_photos");
+
+  await check("from the Azurite store, an interrupted upgrade runs the previous release again with its store, through every shell",
+    async () => {
+      for (const sh of shells) {
+        const failed = upgrade(sh, { SNAPFIX_TEST_FAULT: "before-backup:fail" });
+        expect(failed.status === 1 && /the previous version runs again/.test(failed.stderr), `${sh.name}: ${describe(failed)}`);
+        expect(runningOf("api") && runningOf("azurite") && imageOf("api") === previousApi,
+          `${sh.name}: the Azurite release does not run again with its store.`);
+      }
+    });
+
+  await check("from the Azurite store, an upgrade without photos keeps the old store's volume and a backup the old release reads, "
+    + "and the rollback restores it", async () => {
+    const before = legacySql("SELECT count(*) FROM conversations");
+    const upgraded = upgrade(shell0());
+    expect(upgraded.status === 0 && /The old Azurite container was removed/.test(upgraded.stderr), describe(upgraded));
+    expect(containerOf("azurite") === "", "The old Azurite container is still there.");
+    expect(volumeExists(`${LEGACY}_blobdata`) && volumeExists(`${LEGACY}_photos`), "A photo volume is missing.");
+    expect(runningOf("api") && imageOf("api") !== previousApi, "This version does not run.");
+    const backup = /Backup taken and read back: (snapfix-\d{8}T\d{6}Z\.age)/.exec(upgraded.stderr)?.[1];
+    const stamp = /before-upgrade-(\d{8}T\d{6}Z)/.exec(upgraded.stderr)?.[1];
+    expect(backup && stamp, "The upgrade does not name its backup and the previous images.");
+    const manifest = tool(`age -d -i /w/key/snapfix-backup-identity.txt /w/azurite-backups/${backup} | tar -xOf - manifest.txt`);
+    expect(manifest.includes(`photo_store=${AZURITE_STORE}
+`) && /^storage_account=/m.test(manifest),
+      "The backup before the upgrade is not in the old release's format.");
+
+    // The rollback, as README "Rolling back" says past ADR 0022: the previous release's files, its images, its restore.
+    legacyCompose(["stop"]);
+    for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:before-upgrade-${stamp}`, `snapfix/${image}:local`]);
+    const restored = previousScript(shell0(), "backup/restore", { options: {
+      backup: join(legacyBackups, backup), identity, project: LEGACY_ROLLBACK,
+      "http-port": ports.rollbackHttp, "https-port": ports.rollbackHttps,
+    } });
+    expect(restored.status === 0, `The old release's restore: ${describe(restored)}`);
+    expect(legacySql("SELECT count(*) FROM conversations", LEGACY_ROLLBACK) === before, "The rolled-back data differs.");
+    expect(containerOf("azurite", LEGACY_ROLLBACK) !== "", "The rolled-back installation has no Azurite store.");
+  });
+}
+const shell0 = () => shells[0];
 
 try {
   await main();
@@ -543,7 +697,8 @@ try {
   }
   if (process.env.KEEP_UPGRADE_TEST !== "1") {
     for (const project of PROJECTS) compose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project });
-    try { tool("rm -rf /w/backups/* /w/key/* /w/ca/* /w/tls/* /w/tls/.issue.*"); } catch { /* the image may not exist */ }
+    if (existsSync(legacyEnvFile)) removeLegacy();
+    try { tool("rm -rf /w/backups/* /w/azurite-backups/* /w/key/* /w/ca/* /w/tls/* /w/tls/.issue.*"); } catch { /* the image may not exist */ }
     const tags = run("docker", ["images", "--format", "{{.Repository}}:{{.Tag}}"]).stdout.split("\n")
       .filter((ref) => /^snapfix\/(api|migrator|backup):(upgrade-|before-upgrade-)/.test(ref));
     // snapfix/*:local back to this version, as the other production tests expect to find it.

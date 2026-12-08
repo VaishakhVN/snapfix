@@ -22,7 +22,6 @@
 //   - a renewed certificate is served after a restart, and earlier sign-ins still work.
 // The stack's HTTPS port is published on this computer's network address (SNAPFIX_TEST_LAN_IP overrides it) while it runs.
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,8 +37,6 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "snapfix-prod-smoke-"));
 const httpsPort = Number(process.env.SMOKE_HTTPS_PORT ?? 18443);
 const httpPort = Number(process.env.SMOKE_HTTP_PORT ?? 18080);
-const publishedAzuriteKey =
-  "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
 
 // ---- Setup ------------------------------------------------------------------------------------------------------------
 
@@ -56,9 +53,6 @@ writeFileSync(envFile, [
   `SNAPFIX_APP_PASSWORD=${strongPassword()}`,
   `SNAPFIX_HOSTNAME=${SHOP_HOST}`,
   `SNAPFIX_LAN_IP=${lan}`,
-  "STORAGE_ACCOUNT_NAME=smokephotos",
-  `STORAGE_ACCOUNT_KEY=${randomBytes(64).toString("base64")}`,
-  "STORAGE_PUBLIC_ENDPOINT=https://localhost:10443/smokephotos",
   `SNAPFIX_HTTP_PORT=${httpPort}`,
   `SNAPFIX_HTTPS_PORT=${httpsPort}`,
   `SNAPFIX_TLS_DIR=${slash(folders.tls)}`,
@@ -185,8 +179,7 @@ async function main() {
     ["a live assistant provider", "Assistant__Provider=Anthropic", "Assistant:Provider"],
     ["live AI access", "Assistant__Anthropic__LiveAccess=true", "Assistant:Anthropic:LiveAccess"],
     ["antiforgery over http", "Security__AllowAntiforgeryOverHttp=true", "Security:AllowAntiforgeryOverHttp"],
-    ["photo links over http", "Storage__AllowHttpLinks=true", "Storage:AllowHttpLinks"],
-    ["Azurite's published key", `Storage__AccountKey=${publishedAzuriteKey}`, "Storage:AccountKey"],
+    ["a relative photo folder", "Photos__Root=photos", "Photos:Root"],
     ["any host allowed", "AllowedHosts=*", "AllowedHosts"],
     ["no persisted keys", "DataProtection__KeysPath=", "DataProtection:KeysPath"],
     ["the counter, before the wording review", "Counter__Enabled=true", "Counter:HazardWordingReviewed"],

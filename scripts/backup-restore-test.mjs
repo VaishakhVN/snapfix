@@ -257,7 +257,7 @@ async function main() {
   const unprepared = mustCompose(LIVE, ["run", "--rm", "-T", "backup", "create"], { env: olderEnv }).trim().split("\n").pop();
   expect(NAME_RE.test(unprepared), `The backup before the API started is named ${unprepared}.`);
   // Made now: the older installation's backups below may retire this one (retention).
-    tool(`set -e; t=$(mktemp -d); age -d -i /w/key-a/snapfix-backup-identity.txt /w/older-backups/${unprepared} | tar -xf - -C "$t"
+  tool(`set -e; t=$(mktemp -d); age -d -i /w/key-a/snapfix-backup-identity.txt /w/older-backups/${unprepared} | tar -xf - -C "$t"
     cd "$t"; sed -i 's|^photo_store=.*|photo_store=${LEGACY_STORE}|' manifest.txt
     mkdir -p photos/__blobstorage__; printf '{}' > photos/__azurite_db_blob__.json; printf 'x' > photos/__blobstorage__/blob
     sha256sum photos/__azurite_db_blob__.json photos/__blobstorage__/blob >> checksums.sha256
