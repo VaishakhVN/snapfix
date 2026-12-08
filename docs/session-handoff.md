@@ -103,8 +103,8 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     migration back) and checks that the migrator upgrades it and keeps every row. B2 introduces the backup format, so no
     earlier release can make a backup;
   - an off-site copy (rotating disks) is the shop's routine; `.env.production` is kept apart from the backups by hand.
-- The photo store on the shop's computer: Azurite is an emulator. Photo links need HTTPS. Backups record the store's image
-  and refuse another (ADR 0015); they do not make Azurite the permanent store.
+- The photo store on the shop's computer: built in B10 (ADR 0022, in review). Photos are files on the `photos` volume, served
+  only by the authenticated API; Azurite is gone from every active configuration. Encryption at rest is still open.
 - Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
   deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
 - Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
@@ -199,8 +199,11 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    owner accepted its limitations: a turn whose start check passed just before a deactivation committed can still make one
    model call during it (its result is discarded), and changing the assistant switch waits for a turn transaction that is
    checking or writing. **Revisit the in-flight model-call window before live AI is enabled.**
-14. **Next: B10, production photo storage and authenticated HTTPS photo access: proposed, not approved.** Do not start it
-   without the owner's approval. Encryption at rest and tax presentation remain separate decisions.
+14. **Part B PR 10, photos as files served by the API: open for review, not merged** (ADR 0022). Approved 2026-12-07 as
+   option B (files on a Docker volume). Dev and demo photos in Azurite are not migrated; their volumes stay. The upgrade
+   from Azurite refuses an installation with photos, backs up with the previous release's tool and keeps the `blobdata`
+   volume; older Azurite backups restore only without photos, otherwise with their own release (README "Older backups").
+   Encryption at rest, tax presentation, HEIC and counter photo intake remain separate decisions.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose

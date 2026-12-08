@@ -229,6 +229,9 @@ Limitations:
 **Storage.** One private container; names are random IDs under the tenant ID. Storage has no RLS, so a name
 is used only after an RLS-protected lookup of its `message_photos` row.
 
+*Storage and links superseded by [ADR 0022](0022-photos-as-files-served-by-the-api.md): photos are files served by the
+API, and there are no links.*
+
 **Links.** A separate endpoint returns one read-only link for one photo, valid 5 minutes, HTTPS-only except
 locally. The client reuses it, so polling does not download photos again. Links are never logged. **Anyone holding
 a link can use it until it expires** (accepted).

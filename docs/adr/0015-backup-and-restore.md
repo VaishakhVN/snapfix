@@ -109,6 +109,9 @@ The photo files are read from the stopped store's volume straight into the encry
   being retired.
 
 ### 5. The photo store
+*Settled by [ADR 0022](0022-photos-as-files-served-by-the-api.md): photos are files (`photo_store=files-v1`), the storage
+account is no longer recorded, and older Azurite backups restore only without photos. The rest of this section describes
+the Azurite store as it was.*
 Which store a shop keeps photos in is still open (M6 Part B). This PR does **not** settle that Azurite is the permanent store.
 - A backup's photo section is the current store's own data directory, and the manifest names the store's exact image. A
   restore refuses a backup made with another store, so a future change cannot silently mix formats.

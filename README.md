@@ -16,7 +16,7 @@ integration and end-to-end tests.
 | API | ASP.NET Core (.NET 10), EF Core + Npgsql, ASP.NET Core Identity (cookie auth) |
 | Web | React 19, TypeScript, Vite, TanStack Query, React Router |
 | Database | PostgreSQL 17 with row-level security |
-| Photos | Azure Blob Storage (Azurite locally), SkiaSharp |
+| Photos | Files on a Docker volume, served only by the API ([ADR 0022](docs/adr/0022-photos-as-files-served-by-the-api.md)); SkiaSharp |
 | Tests | xUnit v3, Testcontainers, NetArchTest, Vitest + Testing Library + MSW, Playwright |
 | Delivery | Docker (multi-stage), docker compose, GitHub Actions |
 
@@ -59,11 +59,11 @@ customer, and so do 3 minutes without a touch.
 
 ### Inner-loop development
 
-Use the compose database and photo storage (Azurite) with a hot-reloading API and SPA (requires .NET SDK 10 and Node ≥ 22.22):
+Use the compose database with a hot-reloading API and SPA (requires .NET SDK 10 and Node ≥ 22.22):
 
 ```bash
-docker compose up -d postgres migrate azurite
-dotnet run --project src/SnapFix.Api        # http://localhost:5080
+docker compose up -d postgres migrate
+dotnet run --project src/SnapFix.Api        # http://localhost:5080; photos in %LOCALAPPDATA%\SnapFix\photos (or ~/.local/share)
 cd web && npm install && npm run dev        # http://localhost:5173 (proxies /api)
 ```
 
@@ -106,7 +106,7 @@ does not trust the CA yet, or something is impersonating SnapFix. Stop, and chec
 address. Put it in `SNAPFIX_LAN_IP`. Keep `SNAPFIX_HOSTNAME=snapfix.home.arpa` unless you need another name. Never forward a
 port to SnapFix on the router, and turn off UPnP if the router allows it.
 
-**2. The firewall.** HTTPS is published on `SNAPFIX_LAN_IP` only; the database and the photo store are not published.
+**2. The firewall.** HTTPS is published on `SNAPFIX_LAN_IP` only; the database is not published, and photos reach devices only through the API.
 - **Windows.** Use `scripts\https\windows-firewall.ps1`. It never changes anything unless run with `-Apply`, as
   administrator.
   - **Why it is needed.** Docker Desktop's backend forwards every port that any container publishes. When Windows asks
@@ -291,7 +291,7 @@ minutes. Changing it signs you out everywhere else.
 
 Each backup is one encrypted file on a disk the shop already has, such as a USB disk ([ADR 0015](docs/adr/0015-backup-and-restore.md)). A backup holds:
 - the database;
-- the photo store's data;
+- the photos (files of the `photos` volume, which only the API reads and serves);
 - a manifest and checksums.
 
 Backups are encrypted with [age](https://age-encryption.org) to **public keys**. The shop's computer never needs the private
@@ -394,8 +394,17 @@ A restore refuses:
 - a wrong key;
 - a damaged, truncated or altered backup;
 - a backup from a newer SnapFix (restore with that version or a later one);
-- a backup with another photo store or another `STORAGE_ACCOUNT_NAME`;
+- a backup with another photo store;
+- an older backup that keeps photos in Azurite (see "Older backups" below);
 - an existing project.
+
+**Older backups.** Until ADR 0022, photos were kept in Azurite, and backups hold Azurite's files. Such a backup restores into
+this version only if it records no photos; then Azurite's files are left out and the restore says so. A backup that records
+photos is refused, and nothing is created. It is not lost: restore it with the release that made it. Check out that
+release's files (`git checkout <its tag>`), build its images with its upgrade script or `docker compose -f
+docker-compose.prod.yml --env-file .env.production --profile tools build`, keep `STORAGE_ACCOUNT_NAME`, `STORAGE_ACCOUNT_KEY`
+and `STORAGE_PUBLIC_ENDPOINT` in the env file, and restore with that release's `restore.ps1` or `restore.sh`. Never delete
+an older installation's `<project>_blobdata` volume while its backups may be needed.
 
 **6. Drill it.** Before the shop relies on SnapFix, and then every few months:
 1. restore the latest backup into a new project, beside the running one;
@@ -428,9 +437,17 @@ While SnapFix keeps running, the script builds the new version and pins it for t
 - checks the stored shop profiles (the preflight);
 - checks the backup destination and the key.
 
-Then it stops the API and the photo store. It closes the database to the app, takes a backup and reads it back, upgrades
-the database, and starts the new version. No customer data can change between the backup and the upgrade.
-Sign-ins, the HTTPS certificate, `.env.production` and all data are kept.
+Then it stops the API. It closes the database to the app, takes a backup and reads it back, upgrades the database, and
+starts the new version. No customer data can change between the backup and the upgrade. Sign-ins, the HTTPS certificate,
+`.env.production` and all data are kept.
+
+**Photos before files** (ADR 0022). An installation from before ADR 0022 kept photos in Azurite. The upgrade to files
+moves no photo: it refuses, before stopping anything, an installation that still records photos (production made none:
+its simulator is off and the counter takes no photos). Without photos, it takes the backup with the previous version's own
+tool, so that the backup stays in that version's format and that version can restore it. Once the new version runs, it
+removes the old Azurite container and keeps its `<project>_blobdata` volume. If the upgrade fails before the migration, the
+previous version starts again with its Azurite store (`docker-compose.legacy-azurite.yml`). Keep `STORAGE_ACCOUNT_NAME`,
+`STORAGE_ACCOUNT_KEY` and `STORAGE_PUBLIC_ENDPOINT` in `.env.production` until no rollback past this version is needed.
 
 | Exit code | Meaning |
 |---|---|
@@ -477,6 +494,8 @@ upgrade was left in, and either finishes or starts the previous version again.
    ```
 3. Restore that backup into a new project ("Backups", step 5), check it, and put it into use as described there.
 4. Go back to the previous version's files too (`git checkout <previous tag>`). Otherwise the next upgrade upgrades again.
+   Rolling back past ADR 0022 (photos in Azurite), do this **first**, before step 3, and restore with that version's scripts:
+   its files bring back its Azurite store, which the backup from before the upgrade needs.
 
 Everyone signs in again after a rollback, as after any restore. The previous version's images stay until you remove them:
 `docker image rm snapfix/api:before-upgrade-<time>` (and `migrator`, `backup`), once the new version has run well for a while.
@@ -496,7 +515,7 @@ migration, a health check that fails, a migration that fails part-way, the rollb
 
 It also runs the cert tool and the HTTPS checks, as a device on the shop's network would: trusting only the shop's CA, by
 name and by address; refused without the CA, under another name or Host, over plain HTTP or TLS 1.0 and 1.1, and to the
-database and the photo store; and a renewal that keeps sign-ins. It publishes HTTPS on this computer's private address for
+database; and a renewal that keeps sign-ins. It publishes HTTPS on this computer's private address for
 the run (or `SNAPFIX_TEST_LAN_IP`). CI runs it as **Production smoke**.
 
 ## Tests
@@ -505,7 +524,7 @@ the run (or `SNAPFIX_TEST_LAN_IP`). CI runs it as **Production smoke**.
 dotnet test SnapFix.slnx                    # unit + integration (needs Docker for Testcontainers)
 (cd web && npm test)                        # frontend unit tests
 
-# End-to-end (Playwright), on a stack and database of its own. It uses ports 8080, 5432 and 10000.
+# End-to-end (Playwright), on a stack and database of its own. It uses ports 8080 and 5432.
 export COMPOSE_PROJECT_NAME=snapfix-e2e     # PowerShell: $env:COMPOSE_PROJECT_NAME = "snapfix-e2e"
 docker compose up -d --build --wait
 (cd web && npm run e2e)
@@ -520,7 +539,7 @@ project in `down -v`, as above: a bare one can delete the everyday database.
 | Suite | What it proves |
 |---|---|
 | `tests/SnapFix.UnitTests` | Tenant context rules, domain validation, EF tenant guards, slot generation, photo cleaning, hazard and reply rules, module boundaries (architecture tests) |
-| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and Azurite: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, messages, photos, opt-out, jobs and delivery (including killed processes), bookings and their races, assistant turns, health, OpenAPI contract |
+| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and a temporary photo folder: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, messages, photos, opt-out, jobs and delivery (including killed processes), bookings and their races, assistant turns, health, OpenAPI contract |
 | `web/src/**/*.test.tsx` | Every screen, including polling, lost answers and conflicts; route guard; API client (antiforgery header, retry, problem details) |
 | `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags, configuring a shop and seeing its availability, the customer-to-staff round trip with photos, opt-out, the assistant from first message to confirmed appointment |
 
