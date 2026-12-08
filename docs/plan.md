@@ -139,7 +139,7 @@ Login → see your own shop. RLS proven. CI green.
 ### M3 — Conversations, simulated channel, photos, job runner
 - **Build:** the messaging model from §1.4, plus customers and contacts.
   - **Customer Simulator** page: available only in Development or to staff with a feature flag. It lets you pick a shop endpoint, type a message, attach a photo, and see outbound replies.
-  - Blob storage via Azurite: EXIF/GPS metadata stripped, image type and size checked, read through short-lived SAS URLs.
+  - Blob storage via Azurite: EXIF/GPS metadata stripped, image type and size checked, read through short-lived SAS URLs. (Superseded by ADR 0022: files served by the API.)
   - Postgres job table + outbox runner (retries with backoff, dead-letter status).
   - **Staff inbox:** list and thread views, and manual staff replies.
 - **Demo:** a simulated customer sends text plus a photo → it shows up in the inbox → staff reply → the reply appears in the simulator.
