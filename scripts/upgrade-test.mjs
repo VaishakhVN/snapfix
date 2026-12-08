@@ -597,6 +597,9 @@ function addLegacyPhoto() {
   legacySql(`
     BEGIN;
     INSERT INTO tenants (id, created_at, is_active) VALUES ('${tenant}', now(), true);
+    INSERT INTO shop_profiles (id, tenant_id, name, time_zone, currency, locale)
+    VALUES (gen_random_uuid(), '${tenant}', 'Azurite Repair', 'Europe/London', 'GBP', 'en-GB');
+    INSERT INTO shop_schedules (tenant_id, version) VALUES ('${tenant}', 1);
     INSERT INTO customers (id, tenant_id, created_at) VALUES ('${customer}', '${tenant}', now());
     INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
     VALUES ('${contact}', '${tenant}', '${customer}', 'Simulated', '+15550100');
@@ -650,7 +653,7 @@ async function fromTheAzuriteStore() {
     async () => {
       for (const sh of shells) {
         const failed = upgrade(sh, { SNAPFIX_TEST_FAULT: "before-backup:fail" });
-        expect(failed.status === 1 && /the previous version runs again/.test(failed.stderr), `${sh.name}: ${describe(failed)}`);
+        expect(failed.status === 1 && /FAILED at 'backup'.*the previous version runs again/.test(failed.stderr), `${sh.name}: ${describe(failed)}`);
         expect(runningOf("api") && runningOf("azurite") && imageOf("api") === previousApi,
           `${sh.name}: the Azurite release does not run again with its store.`);
       }
