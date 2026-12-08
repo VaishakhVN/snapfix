@@ -7,16 +7,10 @@ using SnapFix.Api.Modules.Conversations.Domain;
 
 namespace SnapFix.Api.Modules.Conversations.Photos;
 
-/// <summary>A link that anyone holding it can use until it expires.</summary>
-public sealed record PhotoLinkResponse(string Url, DateTimeOffset ExpiresAt)
-{
-    /// <summary>Leaves out the link, so that logging a response cannot leak it.</summary>
-    public override string ToString() => nameof(PhotoLinkResponse);
-}
-
 public static class PhotoEndpoints
 {
-    public static readonly TimeSpan LinkLifetime = TimeSpan.FromMinutes(5);
+    /// <summary>The only types a stored photo can have: every photo is decoded and re-encoded before it is stored.</summary>
+    private static readonly HashSet<string> StoredTypes = ["image/jpeg", "image/png", "image/webp"];
 
     public static void MapPhotoEndpoints(this RouteGroupBuilder api)
     {
@@ -24,38 +18,50 @@ public static class PhotoEndpoints
             .WithTags("Conversations")
             .RequireAuthorization()
             .RequireTenant()
-            .MapGet("/{id:guid}/photos/{photoId:guid}/link", GetLink)
-            .WithName("GetPhotoLink")
+            .MapGet("/{id:guid}/photos/{photoId:guid}", GetPhoto)
+            .WithName("GetPhoto")
+            .Produces(StatusCodes.Status200OK, contentType: "image/jpeg", additionalContentTypes: ["image/png", "image/webp"])
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    /// <summary>Returns a link to one photo, valid for 5 minutes.</summary>
-    internal static async Task<Results<Ok<PhotoLinkResponse>, ProblemHttpResult>> GetLink(
+    /// <summary>
+    /// One photo of the conversation, served by the API itself over its HTTPS (ADR 0022). 404 for a photo of another
+    /// conversation or shop, and for one whose file is not in this store (for example, one from before it).
+    /// </summary>
+    internal static async Task<Results<FileContentHttpResult, ProblemHttpResult>> GetPhoto(
         Guid id,
         Guid photoId,
         AppDbContext db,
         ITenantContext tenant,
-        BlobStore blobs,
-        TimeProvider time,
+        PhotoStore store,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
-        // The lookup is the only thing that ties a file to a shop: storage has no row-level security.
-        var exists = await (
+        // The lookup is the only thing that ties a file to a shop: the store has no row-level security.
+        var contentType = await (
             from photo in db.Set<MessagePhoto>()
             join message in db.Set<Message>() on photo.MessageId equals message.Id
             where photo.Id == photoId && message.ConversationId == id
-            select photo.Id).AnyAsync(cancellationToken);
-        if (!exists)
+            select photo.ContentType).SingleOrDefaultAsync(cancellationToken);
+        if (contentType is null || !StoredTypes.Contains(contentType))
         {
-            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Photo not found.");
+            return NotFound();
         }
 
-        response.Headers.CacheControl = "no-store";
-        var expiresAt = time.GetUtcNow() + LinkLifetime;
-        var link = blobs.CreateReadLink(MessagePhoto.BlobName(tenant.TenantId, photoId), expiresAt);
-        return TypedResults.Ok(new PhotoLinkResponse(link.AbsoluteUri, expiresAt));
+        var content = await store.DownloadAsync(tenant.TenantId, photoId, PhotoRules.MaxStoredBytes, cancellationToken);
+        if (content is null)
+        {
+            return NotFound();
+        }
+
+        // Never cached: a sign-in that ends must not leave photos behind on a shared device.
+        response.Headers.CacheControl = "private, no-store";
+        response.Headers.ContentDisposition = "inline";
+        return TypedResults.File(content, contentType);
     }
+
+    private static ProblemHttpResult NotFound() =>
+        TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Photo not available.");
 }

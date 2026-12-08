@@ -75,7 +75,14 @@ builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantCon
 builder.Services.AddScoped<TenantUnitOfWork>();
 builder.Services.AddScoped<ShopActivation>();
 builder.Services.AddJobs(builder.Configuration);
-builder.Services.AddBlobStorage(builder.Configuration);
+if (builder.Environment.IsDevelopment() && string.IsNullOrEmpty(builder.Configuration["Photos:Root"]))
+{
+    // `dotnet run` outside Docker: a folder of this user's. Compose sets Photos__Root to its volume.
+    builder.Configuration["Photos:Root"] = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SnapFix", "photos");
+}
+
+builder.Services.AddPhotoStore(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IClock>(SystemClock.Instance); // scheduling works in NodaTime instants
 
@@ -208,11 +215,7 @@ app.Map("/api/{**rest}", () => TypedResults.NotFound())
     .ExcludeFromDescription();
 app.MapFallbackToFile("index.html");
 
-// Tests share one storage account, which their fixture prepares.
-if (!app.Environment.IsEnvironment("Testing"))
-{
-    await app.Services.GetRequiredService<BlobStore>().EnsureContainerAsync(CancellationToken.None);
-}
+app.Services.GetRequiredService<PhotoStore>().Prepare(app.Services.GetRequiredService<TimeProvider>());
 
 await DevSeeder.SeedAsync(app, CancellationToken.None);
 

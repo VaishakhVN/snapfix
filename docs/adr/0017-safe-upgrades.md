@@ -77,7 +77,8 @@ Before any downtime, while SnapFix runs:
 3. run the profile preflight with the new API, and `backup check`.
 
 Then:
-4. stop the API and the photo store;
+4. stop the API and the photo store (since [ADR 0022](0022-photos-as-files-served-by-the-api.md), the API only; the
+   upgrade from Azurite is described there);
 5. `block-app`: `ALTER ROLE snapfix_app CONNECTION LIMIT 0`, and end its sessions. The migrator still connects. Like the
    backup's own database-wide limit, this outlives a crash;
 6. take a backup with the existing tool (`backup create`), which writes, reads back and verifies it;

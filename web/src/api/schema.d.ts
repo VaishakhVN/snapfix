@@ -553,15 +553,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/conversations/{id}/photos/{photoId}/link": {
+    "/api/conversations/{id}/photos/{photoId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Returns a link to one photo, valid for 5 minutes. */
-        get: operations["GetPhotoLink"];
+        /** One photo of the conversation, served by the API itself over its HTTPS (ADR 0022). 404 for a photo of another conversation or shop, and for one whose file is not in this store (for example, one from before it). */
+        get: operations["GetPhoto"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1338,12 +1338,6 @@ export interface components {
             origin: null | string;
             /** @description In the order sent. */
             photos: components["schemas"]["PhotoResponse"][];
-        };
-        /** @description A link that anyone holding it can use until it expires. */
-        PhotoLinkResponse: {
-            url: string;
-            /** Format: date-time */
-            expiresAt: string;
         };
         /** @description Its link comes from a separate route. */
         PhotoResponse: {
@@ -3795,7 +3789,7 @@ export interface operations {
             };
         };
     };
-    GetPhotoLink: {
+    GetPhoto: {
         parameters: {
             query?: never;
             header?: never;
@@ -3812,9 +3806,7 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["PhotoLinkResponse"];
-                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

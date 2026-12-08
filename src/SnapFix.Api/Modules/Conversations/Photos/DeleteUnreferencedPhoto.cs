@@ -14,7 +14,7 @@ namespace SnapFix.Api.Modules.Conversations.Photos;
 /// Once this job has been claimed, no message can come to refer to its photo any more: saving one first locks the
 /// job and requires that it has never been due (<see cref="JobEnqueuer.TryHoldBackAsync"/>).
 /// </remarks>
-internal sealed class DeleteUnreferencedPhoto(AppDbContext db, TenantUnitOfWork unitOfWork, BlobStore blobs) : IJobHandler
+internal sealed class DeleteUnreferencedPhoto(AppDbContext db, TenantUnitOfWork unitOfWork, PhotoStore photos) : IJobHandler
 {
     public const string Kind = "delete-unreferenced-photo";
 
@@ -30,7 +30,7 @@ internal sealed class DeleteUnreferencedPhoto(AppDbContext db, TenantUnitOfWork 
 
         if (!isReferenced)
         {
-            await blobs.DeleteAsync(MessagePhoto.BlobName(job.TenantId, job.SubjectId), cancellationToken);
+            await photos.DeleteAsync(job.TenantId, job.SubjectId, cancellationToken);
         }
 
         return _ => Task.CompletedTask;

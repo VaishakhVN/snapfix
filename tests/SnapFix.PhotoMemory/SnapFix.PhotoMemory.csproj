@@ -3,5 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SnapFix.Api\SnapFix.Api.csproj" />
     <Compile Include="..\SnapFix.UnitTests\Conversations\TestPhotos.cs" />
+    <PackageReference Include="System.IO.Hashing" />
   </ItemGroup>
 </Project>

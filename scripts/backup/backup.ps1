@@ -3,8 +3,8 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup\backup.ps1     (from Task Scheduler; see README)
 #
-# Uses .env.production in the repository's root, or SNAPFIX_ENV_FILE. The API and the photo store stop for the backup, so
-# that nothing changes while it is taken, and they always start again, whatever happened. Exit codes: 0 done, 1 the backup
+# Uses .env.production in the repository's root, or SNAPFIX_ENV_FILE. The API stops for the backup, so
+# that nothing changes while it is taken, and it always starts again, whatever happened. Exit codes: 0 done, 1 the backup
 # failed (earlier backups are untouched), 2 not configured, 3 SnapFix did not come back up (act now).
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..\..')
@@ -42,8 +42,8 @@ if (-not (Invoke-Compose run --rm -T backup check)) {
 
 $status = 1
 try {
-    Write-Step 'Stopping the API and the photo store'
-    if (Invoke-Compose stop api azurite) {
+    Write-Step 'Stopping the API'
+    if (Invoke-Compose stop api) {
         Write-Step 'Taking the backup'
         if (Invoke-Compose run --rm -T backup create) { $status = 0 }
     }
@@ -51,8 +51,6 @@ try {
 finally {
     # Runs on success, on failure and on Ctrl+C.
     $up = $true
-    Write-Step 'Starting the photo store'
-    if (-not (Invoke-Compose up -d --wait azurite)) { $up = $false }
     Write-Step 'Reopening the database'
     if (-not (Invoke-Compose run --rm -T backup unlock)) { $up = $false }
     Write-Step 'Starting the API'

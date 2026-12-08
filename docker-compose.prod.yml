@@ -13,12 +13,9 @@
 #
 # HTTPS (ADR 0016): staff devices and the tablet use https://SNAPFIX_HOSTNAME or https://SNAPFIX_LAN_IP, with a certificate from
 # the shop's own CA (the "cert" tool below; README "HTTPS on the shop's network"). Only that port is published on the shop's
-# network, on that one address. Plain HTTP is published on this computer only (127.0.0.1). The database and the photo store
-# publish nothing. The counter stays off until the hazard wording is reviewed.
+# network, on that one address. Plain HTTP is published on this computer only (127.0.0.1). The database publishes nothing, and
+# photos are files on the "photos" volume that only the API reads and serves (ADR 0022). The counter stays off until the hazard wording is reviewed.
 name: ${SNAPFIX_PROJECT:-snapfix-prod}
-
-# The photo store's image, also recorded in every backup: a backup's photo section restores only into the same store.
-x-photo-store: &photo-store mcr.microsoft.com/azure-storage/azurite:3.38.0
 
 # The backup tool (Dockerfile target "backup", ADR 0015). Never started by `up`: the host scripts run it. Only the backup
 # service builds its image: several builds of one tag would race for it (ADR 0017).
@@ -29,8 +26,8 @@ x-backup-tool: &backup-tool
     PGHOST: postgres
     PGUSER: postgres
     PGPASSWORD: ${POSTGRES_PASSWORD:?set in the env file}
-    SNAPFIX_PHOTO_STORE: *photo-store
-    STORAGE_ACCOUNT_NAME: ${STORAGE_ACCOUNT_NAME:?set in the env file}
+    # The photo store's format, recorded in every backup: a backup's photo section restores only into the same format.
+    SNAPFIX_PHOTO_STORE: files-v1
     SNAPFIX_BACKUP_RECIPIENTS: ${SNAPFIX_BACKUP_RECIPIENTS:-}
     SNAPFIX_BACKUP_KEEP_DAILY: ${SNAPFIX_BACKUP_KEEP_DAILY:-7}
     SNAPFIX_BACKUP_KEEP_WEEKLY: ${SNAPFIX_BACKUP_KEEP_WEEKLY:-4}
@@ -75,22 +72,6 @@ services:
       postgres:
         condition: service_healthy
 
-  # Photos, with an account and key of the shop's own. Which store a shop keeps photos in is still open (M6 Part B).
-  azurite:
-    image: *photo-store
-    command: azurite-blob --blobHost 0.0.0.0 --location /data --silent --disableTelemetry
-    environment:
-      AZURITE_ACCOUNTS: ${STORAGE_ACCOUNT_NAME:?set in the env file}:${STORAGE_ACCOUNT_KEY:?set in the env file}
-    volumes:
-      - blobdata:/data
-    # No published port.
-    healthcheck:
-      test: ["CMD", "nc", "-z", "127.0.0.1", "10000"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-    restart: unless-stopped
-
   api:
     image: snapfix/api:${SNAPFIX_IMAGE_TAG:-local}
     build:
@@ -111,14 +92,13 @@ services:
       Tls__LanAddress: ${SNAPFIX_LAN_IP}
       Tls__CaCertificatePath: /var/lib/snapfix/tls/ca.crt
       DataProtection__KeysPath: /var/lib/snapfix/keys
-      Storage__ServiceEndpoint: http://azurite:10000/${STORAGE_ACCOUNT_NAME}
-      Storage__PublicEndpoint: ${STORAGE_PUBLIC_ENDPOINT:?set in the env file}
-      Storage__AccountName: ${STORAGE_ACCOUNT_NAME}
-      Storage__AccountKey: ${STORAGE_ACCOUNT_KEY}
+      # Photos are files here, private to the API, and reach staff only through it (ADR 0022).
+      Photos__Root: /var/lib/snapfix/photos
       # Off until a qualified review of the hazard wording; even when on, it starts only with Counter__HazardWordingReviewed.
       Counter__Enabled: "false"
     volumes:
       - dpkeys:/var/lib/snapfix/keys
+      - photos:/var/lib/snapfix/photos
       - type: bind
         source: *tls-dir
         target: /var/lib/snapfix/tls
@@ -131,8 +111,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      azurite:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "bash", "-c", 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && head -n1 <&3 | grep -q " 200 "']
       interval: 3s
@@ -140,14 +118,14 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Takes a backup into SNAPFIX_BACKUP_DIR. Reads the photo store's data, which the host script has stopped.
+  # Takes a backup into SNAPFIX_BACKUP_DIR. Reads the photos, while the host script has the API stopped.
   backup:
     <<: *backup-tool
     build:
       context: .
       target: backup
     volumes:
-      - blobdata:/photos:ro
+      - photos:/photos:ro
       # Unset, this is an empty volume without the destination marker, and every backup is refused.
       - ${SNAPFIX_BACKUP_DIR:-backup-destination-unset}:/backups
     depends_on:
@@ -175,18 +153,18 @@ services:
   restore-check:
     <<: *backup-tool
 
-  # Restores into a fresh project: its empty photo store and its new, empty database.
+  # Restores into a fresh project: its empty photo volume and its new, empty database.
   restore:
     <<: *backup-tool
     volumes:
-      - blobdata:/photos
+      - photos:/photos
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
   pgdata:
-  blobdata:
+  photos:
   dpkeys:
   backup-destination-unset:
   ca-not-connected:

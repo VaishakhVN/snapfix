@@ -7,13 +7,7 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1
 image=snapfix-e2e-api network=snapfix-e2e_default
 here=$(pwd -W 2>/dev/null || pwd)
-storage=(
-  -e Storage__ServiceEndpoint=http://azurite:10000/devstoreaccount1
-  -e Storage__PublicEndpoint=http://127.0.0.1:10000/devstoreaccount1
-  -e Storage__AccountName=devstoreaccount1
-  -e Storage__AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
-  -e Storage__AllowHttpLinks=true
-)
+storage=(-e Photos__Root=/out/store)
 
 dotnet publish -c Release -o out/host -v q
 mkdir -p out/photos

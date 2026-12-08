@@ -24,7 +24,7 @@ export const messagesQueryKey = (conversationId: string) => ["messages", convers
 
 const conversationPath = (id: string) => `/api/conversations/${encodeURIComponent(id)}`;
 export const repliesPath = (id: string) => `${conversationPath(id)}/replies`;
-export const photoLinkPath = (id: string, photoId: string) => `${conversationPath(id)}/photos/${photoId}/link`;
+export const photoPath = (id: string, photoId: string) => `${conversationPath(id)}/photos/${encodeURIComponent(photoId)}`;
 
 /** A conversation moves to the top when something happens in it: it is unchanged only with the same activity time. */
 export const useConversations = () =>

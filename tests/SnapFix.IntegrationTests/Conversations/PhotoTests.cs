@@ -22,19 +22,15 @@ using SnapFix.IntegrationTests.Jobs;
 
 namespace SnapFix.IntegrationTests.Conversations;
 
-/// <summary>Photos from ingestion to link and cleanup, against real PostgreSQL and Azurite.</summary>
+/// <summary>Photos from ingestion to the API and cleanup, against real PostgreSQL and the file store.</summary>
 public sealed class PhotoTests(IntegrationFixture fixture)
 {
     private const string Sender = "+15550100";
     private static readonly byte[] Png = CreatePng();
-    private static readonly HttpClient Http = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static StorageOptions Storage => new ConfigurationBuilder()
-        .AddInMemoryCollection(IntegrationFixture.StorageSettings).Build().GetSection("Storage").Get<StorageOptions>()!;
-
-    private BlobStore Blobs => fixture.Api.Services.GetRequiredService<BlobStore>();
+    private PhotoStore Store => fixture.Api.Services.GetRequiredService<PhotoStore>();
 
     [Fact]
     public async Task Photos_are_stored_with_their_message_in_order_and_kept_by_the_cleanup()
@@ -56,9 +52,7 @@ public sealed class PhotoTests(IntegrationFixture fixture)
 
         foreach (var photo in photos)
         {
-            using var response = await OpenAsync(shop, photo);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+            Assert.NotNull(await FileAsync(shop, photo));
         }
     }
 
@@ -130,35 +124,35 @@ public sealed class PhotoTests(IntegrationFixture fixture)
         Assert.Equal((2, 4, 4), (kept.Count, all.Count, all.Distinct().Count()));
         foreach (var photo in all)
         {
-            using var response = await OpenAsync(shop, photo);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode); // the loser deleted nothing itself
+            Assert.NotNull(await FileAsync(shop, photo)); // the loser deleted nothing itself
         }
 
         await RunCleanupsAsync(shop);
 
         foreach (var photo in all)
         {
-            using var response = await OpenAsync(shop, photo);
-            Assert.Equal(kept.Contains(photo) ? HttpStatusCode.OK : HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal(kept.Contains(photo), await FileAsync(shop, photo) is not null);
         }
     }
 
     [Fact]
-    public async Task A_file_is_never_overwritten()
+    public async Task A_file_is_never_overwritten_and_leaves_no_partial_file()
     {
-        var name = $"{Guid.NewGuid()}/{Guid.NewGuid()}";
-        await Blobs.UploadAsync(name, [1], "image/png", Ct);
+        var (shop, photo) = (Guid.NewGuid(), Guid.NewGuid());
+        await Store.UploadAsync(shop, photo, [1], Ct);
 
-        await Assert.ThrowsAsync<StorageException>(() => Blobs.UploadAsync(name, [2], "image/png", Ct));
+        await Assert.ThrowsAsync<StorageException>(() => Store.UploadAsync(shop, photo, [2], Ct));
 
-        Assert.Equal([1], await Http.GetByteArrayAsync(Blobs.CreateReadLink(name, DateTimeOffset.UtcNow.AddMinutes(1)), Ct));
+        Assert.Equal([1], await FileAsync(shop, photo));
+        Assert.Equal([photo.ToString("D")], Directory.GetFiles(Path.Combine(IntegrationFixture.PhotoRoot, shop.ToString("D")))
+            .Select(Path.GetFileName));
     }
 
     [Fact]
     public async Task A_failed_upload_stores_no_message_and_leaves_its_cleanup()
     {
         var shop = await NewShopAsync();
-        await using var services = NewServices(MissingContainer(), new RecordingLogs());
+        await using var services = NewServices(UnusableStore(), new RecordingLogs());
 
         Assert.Equal(IngestOutcome.StorageUnavailable, (await IngestAsync(shop, "1", "text", [Png], services: services)).Outcome);
 
@@ -177,15 +171,11 @@ public sealed class PhotoTests(IntegrationFixture fixture)
 
         Assert.Equal("0/0", await CountsAsync(shop));
         var photo = Assert.Single(await CleanupSubjectsAsync(shop));
-        using (var before = await OpenAsync(shop, photo))
-        {
-            Assert.Equal(HttpStatusCode.OK, before.StatusCode);
-        }
+        Assert.NotNull(await FileAsync(shop, photo));
 
         await RunCleanupsAsync(shop);
 
-        using var after = await OpenAsync(shop, photo);
-        Assert.Equal(HttpStatusCode.NotFound, after.StatusCode);
+        Assert.Null(await FileAsync(shop, photo));
     }
 
     /// <summary>The message waits for its contact, after uploading, while its cleanup becomes due and runs.</summary>
@@ -226,17 +216,13 @@ public sealed class PhotoTests(IntegrationFixture fixture)
         await using var claim = new NpgsqlCommand(
             $"SELECT count(*) FROM (SELECT 1 FROM jobs WHERE subject_id = '{photo}' FOR UPDATE SKIP LOCKED) j", claimer);
         Assert.Equal(0L, await claim.ExecuteScalarAsync(Ct)); // no claim can take it
-        using (var during = await OpenAsync(shop, photo))
-        {
-            Assert.Equal(HttpStatusCode.OK, during.StatusCode);
-        }
+        Assert.NotNull(await FileAsync(shop, photo));
 
         await blocker.ExecuteAsync("ROLLBACK", Ct);
 
         Assert.Equal(IngestOutcome.Stored, (await ingesting).Outcome);
         await RunCleanupsAsync(shop);
-        using var after = await OpenAsync(shop, photo);
-        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+        Assert.NotNull(await FileAsync(shop, photo));
     }
 
     [Fact]
@@ -300,7 +286,7 @@ public sealed class PhotoTests(IntegrationFixture fixture)
     {
         var shop = await NewShopAsync();
         var photo = Guid.NewGuid();
-        await Blobs.UploadAsync(MessagePhoto.BlobName(shop, photo), [1], "image/png", Ct);
+        await Store.UploadAsync(shop, photo, [1], Ct);
         await using var scope = fixture.Api.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Set(shop);
         var handler = scope.ServiceProvider.GetRequiredService<DeleteUnreferencedPhoto>();
@@ -308,38 +294,39 @@ public sealed class PhotoTests(IntegrationFixture fixture)
         await handler.HandleAsync(new JobContext(Guid.NewGuid(), shop, photo, 1), Ct);
         await handler.HandleAsync(new JobContext(Guid.NewGuid(), shop, photo, 2), Ct);
 
-        using var response = await OpenAsync(shop, photo);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null(await FileAsync(shop, photo));
     }
 
     [Fact]
-    public async Task Owner_and_staff_get_a_link_that_opens_the_photo_and_is_not_cached()
+    public async Task Owner_and_staff_get_the_photo_from_the_API_and_it_is_not_cached()
     {
         var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
         await IngestAsync(shop.TenantId, "1", "", [Png]);
-        var path = await LinkPathAsync(shop.TenantId);
+        var path = await PhotoPathAsync(shop.TenantId);
+        var stored = await FileAsync(shop.TenantId, (await PhotoIdsAsync(shop.TenantId)).Single());
 
         foreach (var email in new[] { shop.OwnerEmail, await shop.AddStaffAsync(fixture.Api.Services) })
         {
             using var client = fixture.Api.CreateApiClient();
             await client.SignInAsync(email, shop.OwnerPassword, Ct);
             using var response = await client.Http.GetAsync(path, Ct);
-            var link = (await response.Content.ReadFromJsonAsync<PhotoLinkResponse>(Ct))!;
 
-            Assert.True(response.Headers.CacheControl?.NoStore);
-            Assert.InRange(link.ExpiresAt - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(4.5), TimeSpan.FromMinutes(5));
-            Assert.NotEmpty(await Http.GetByteArrayAsync(new Uri(link.Url), Ct));
-            Assert.DoesNotContain("sig=", link.ToString(), StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(stored, await response.Content.ReadAsByteArrayAsync(Ct));
+            Assert.True(response.Headers.CacheControl?.NoStore); // the antiforgery layer makes it "no-store, no-cache"
+            Assert.Equal("inline", response.Content.Headers.ContentDisposition?.DispositionType);
+            Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
         }
     }
 
     [Fact]
-    public async Task Links_need_a_sign_in_and_the_right_shop_conversation_and_photo()
+    public async Task Photos_need_a_sign_in_and_the_right_shop_conversation_and_photo()
     {
         var a = await TestShop.CreateAsync(fixture.Api.Services, Ct);
         var b = await TestShop.CreateAsync(fixture.Api.Services, Ct);
         await IngestAsync(a.TenantId, "1", "", [Png]);
-        var path = await LinkPathAsync(a.TenantId);
+        var path = await PhotoPathAsync(a.TenantId);
         var photo = (await PhotoIdsAsync(a.TenantId)).Single();
         using var anonymous = fixture.Api.CreateApiClient();
         using var other = fixture.Api.CreateApiClient();
@@ -349,9 +336,13 @@ public sealed class PhotoTests(IntegrationFixture fixture)
 
         Assert.Equal(HttpStatusCode.Unauthorized, await GetAsync(anonymous, path));
         Assert.Equal(HttpStatusCode.NotFound, await GetAsync(other, path));
-        Assert.Equal(HttpStatusCode.NotFound, await GetAsync(owner, $"/api/conversations/{Guid.NewGuid()}/photos/{photo}/link"));
+        Assert.Equal(HttpStatusCode.NotFound, await GetAsync(owner, $"/api/conversations/{Guid.NewGuid()}/photos/{photo}"));
         Assert.Equal(HttpStatusCode.NotFound, await GetAsync(owner, path.Replace($"{photo}", $"{Guid.NewGuid()}", StringComparison.Ordinal)));
         Assert.Equal(HttpStatusCode.OK, await GetAsync(owner, path));
+
+        // The other shop's own file of the same name is never served to it: the lookup comes first.
+        await Store.UploadAsync(b.TenantId, photo, [1], Ct);
+        Assert.Equal(HttpStatusCode.NotFound, await GetAsync(other, path));
 
         static async Task<HttpStatusCode> GetAsync(ApiClient client, string path)
         {
@@ -360,87 +351,143 @@ public sealed class PhotoTests(IntegrationFixture fixture)
         }
     }
 
-    /// <summary>Tried against the storage itself, not only read from the link's parameters.</summary>
+    /// <summary>A photo from before this store (Azurite, in development and the demo) is reported, not an error.</summary>
     [Fact]
-    public async Task A_link_can_only_read_its_own_blob()
+    public async Task A_photo_whose_file_is_missing_is_not_available()
     {
-        var name = $"{Guid.NewGuid()}/{Guid.NewGuid()}";
-        var other = $"{Guid.NewGuid()}/{Guid.NewGuid()}";
-        await Blobs.UploadAsync(name, [1], "image/png", Ct);
-        await Blobs.UploadAsync(other, [2], "image/png", Ct);
-        var link = Blobs.CreateReadLink(name, DateTimeOffset.UtcNow.AddMinutes(5));
-        var container = $"{Storage.PublicEndpoint}/{Storage.Container}";
+        var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
+        await IngestAsync(shop.TenantId, "1", "", [Png]);
+        var path = await PhotoPathAsync(shop.TenantId);
+        await Store.DeleteAsync(shop.TenantId, (await PhotoIdsAsync(shop.TenantId)).Single(), Ct);
+        using var owner = fixture.Api.CreateApiClient();
+        await owner.SignInAsync(shop, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, await SendAsync(HttpMethod.Get, link));
-        Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(HttpMethod.Get, new Uri($"{container}/{other}{link.Query}")));
-        Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(HttpMethod.Delete, link));
-        Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(HttpMethod.Put, link));
-        Assert.NotEqual(HttpStatusCode.OK, await SendAsync(HttpMethod.Get, new Uri($"{container}{link.Query}&restype=container&comp=list")));
-        Assert.NotEqual(HttpStatusCode.OK, await SendAsync(HttpMethod.Get, new Uri($"{container}/{name}"))); // unsigned
-        Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(HttpMethod.Get, Blobs.CreateReadLink(name, DateTimeOffset.UtcNow.AddMinutes(-1))));
-        Assert.Contains("sr=b", link.Query.TrimStart('?').Split('&'));
-        Assert.Contains("sp=r", link.Query.TrimStart('?').Split('&'));
-        Assert.Equal(HttpStatusCode.OK, await SendAsync(HttpMethod.Get, link)); // and it is still there
+        using var response = await owner.Http.GetAsync(path, Ct);
 
-        static async Task<HttpStatusCode> SendAsync(HttpMethod method, Uri uri)
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("Photo not available.", (await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct))?.Title);
+    }
+
+    /// <summary>A file larger than any stored photo is refused, not served.</summary>
+    [Fact]
+    public async Task A_file_larger_than_a_stored_photo_is_not_read()
+    {
+        var (shop, photo) = (Guid.NewGuid(), Guid.NewGuid());
+        await Store.UploadAsync(shop, photo, new byte[17], Ct);
+
+        await Assert.ThrowsAsync<StorageException>(() => Store.DownloadAsync(shop, photo, 16, Ct));
+    }
+
+    [Fact]
+    public void A_path_is_made_only_from_the_two_IDs_and_stays_in_the_store()
+    {
+        var (shop, photo) = (Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Equal(
+            Path.Combine(Path.GetFullPath(IntegrationFixture.PhotoRoot), shop.ToString("D"), photo.ToString("D")),
+            Store.PathOf(shop, photo));
+        Assert.Throws<ArgumentException>(() => Store.PathOf(Guid.Empty, photo));
+        Assert.Throws<ArgumentException>(() => Store.PathOf(shop, Guid.Empty));
+    }
+
+    [Fact]
+    public async Task Files_and_folders_are_private_to_the_API()
+    {
+        if (OperatingSystem.IsWindows())
         {
-            using var request = new HttpRequestMessage(method, uri);
-            if (method == HttpMethod.Put)
+            Assert.Skip("File modes exist on Linux, where SnapFix runs.");
+        }
+        else
+        {
+            var (shop, photo) = (Guid.NewGuid(), Guid.NewGuid());
+            await Store.UploadAsync(shop, photo, [1], Ct);
+
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Store.PathOf(shop, photo)));
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                File.GetUnixFileMode(Path.GetDirectoryName(Store.PathOf(shop, photo))!));
+        }
+    }
+
+    [Fact]
+    public void Preparing_marks_an_empty_folder_and_refuses_anything_else()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"snapfix-store-{Guid.NewGuid():N}");
+        try
+        {
+            NewStore(root).Prepare(TimeProvider.System); // missing: created and marked
+            Assert.Equal(PhotoStore.MarkerContent, File.ReadAllText(Path.Combine(root, PhotoStore.MarkerName)));
+            NewStore(root).Prepare(TimeProvider.System); // again: fine
+
+            File.WriteAllText(Path.Combine(root, PhotoStore.MarkerName), "another 2\n");
+            Assert.Throws<StorageException>(() => NewStore(root).Prepare(TimeProvider.System));
+
+            File.Delete(Path.Combine(root, PhotoStore.MarkerName));
+            File.WriteAllText(Path.Combine(root, "__azurite_db_blob__.json"), "{}");
+            Assert.Throws<StorageException>(() => NewStore(root).Prepare(TimeProvider.System)); // not a photo store
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Preparing_removes_only_partial_files_left_long_ago()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"snapfix-store-{Guid.NewGuid():N}");
+        try
+        {
+            NewStore(root).Prepare(TimeProvider.System);
+            Directory.CreateDirectory(Path.Combine(root, "shop"));
+            var old = Path.Combine(root, "shop", "a.1.partial");
+            var recent = Path.Combine(root, "shop", "b.2.partial");
+            var photo = Path.Combine(root, "shop", "c");
+            foreach (var file in new[] { old, recent, photo })
             {
-                request.Headers.Add("x-ms-blob-type", "BlockBlob");
-                request.Content = new ByteArrayContent([9]);
+                File.WriteAllBytes(file, [1]);
+                File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddHours(-2));
             }
 
-            using var response = await Http.SendAsync(request, Ct);
-            return response.StatusCode;
+            File.SetLastWriteTimeUtc(recent, DateTime.UtcNow.AddMinutes(-30));
+
+            NewStore(root).Prepare(TimeProvider.System);
+
+            Assert.False(File.Exists(old));
+            Assert.True(File.Exists(recent)); // perhaps another process's write in progress
+            Assert.True(File.Exists(photo));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 
     [Theory]
-    [InlineData("https://photos.example.test/a", false, true, "spr=https")]
-    [InlineData("http://127.0.0.1:10000/a", true, true, "spr=https,http")]
-    [InlineData("http://127.0.0.1:10000/a", false, false, "")]
-    [InlineData("https://photos.example.test/a?x=1", false, false, "")]
-    [InlineData("https://photos.example.test; script-src *", false, false, "")]
-    [InlineData("", false, false, "")]
-    public void Links_are_https_unless_explicitly_allowed(string endpoint, bool allowHttp, bool isValid, string protocol)
-    {
-        var options = Storage;
-        options.PublicEndpoint = endpoint;
-        options.AllowHttpLinks = allowHttp;
-
-        Assert.Equal(isValid, options.IsValid);
-        if (isValid)
-        {
-            var link = new BlobStore(Options.Create(options)).CreateReadLink("x", DateTimeOffset.UtcNow.AddMinutes(1));
-            Assert.Contains(protocol, Uri.UnescapeDataString(link.Query).TrimStart('?').Split('&'));
-        }
-    }
-
-    [Fact]
-    public async Task The_API_does_not_start_without_storage_settings()
+    [InlineData("")]
+    [InlineData("photos")]
+    public async Task The_API_does_not_start_without_an_absolute_photo_folder(string root)
     {
         await using var api = new SnapFixApiFactory(
-            fixture.AppConnectionString(), new Dictionary<string, string> { ["Storage:AccountKey"] = "" });
+            fixture.AppConnectionString(), new Dictionary<string, string> { ["Photos:Root"] = root });
 
         Assert.Throws<OptionsValidationException>(() => api.Services);
     }
 
     [Fact]
-    public async Task The_content_security_policy_allows_images_from_storage_and_nothing_else()
+    public async Task The_content_security_policy_allows_images_from_the_API_only()
     {
         using var client = fixture.Api.CreateClient();
         using var response = await client.GetAsync(new Uri("/health/live", UriKind.Relative), Ct);
 
-        var origin = new Uri(Storage.PublicEndpoint).GetLeftPart(UriPartial.Authority);
         Assert.Equal(
-            $"default-src 'self'; img-src 'self' {origin}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+            "default-src 'self'; img-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
             response.Headers.GetValues("Content-Security-Policy").Single());
     }
 
     /// <summary>At the most detailed level, through success and failure.</summary>
     [Fact]
-    public async Task Links_and_credentials_are_never_logged()
+    public async Task The_store_s_paths_are_never_logged()
     {
         var logs = new RecordingLogs();
         var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
@@ -450,17 +497,17 @@ public sealed class PhotoTests(IntegrationFixture fixture)
             l.ClearProviders().SetMinimumLevel(LogLevel.Trace).AddFilter<RecordingLogs>(null, LogLevel.Trace).AddProvider(logs)));
         using var client = new ApiClient(logged.CreateClient(new() { BaseAddress = new Uri("https://localhost") }));
         await client.SignInAsync(shop, Ct);
-        var link = (await client.Http.GetFromJsonAsync<PhotoLinkResponse>(await LinkPathAsync(shop.TenantId), Ct))!;
+        using var response = await client.Http.GetAsync(await PhotoPathAsync(shop.TenantId), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        await using var services = NewServices(MissingContainer(), logs);
+        await using var services = NewServices(UnusableStore(), logs);
         await IngestAsync(shop.TenantId, "2", "", [Png], services: services);
 
-        var signature = new Uri(link.Url).Query.Split("sig=")[1];
         Assert.Contains(logs.Lines, l => l.Contains("could not be stored", StringComparison.Ordinal));
         Assert.Contains(logs.Lines, l => l.Contains("/photos/", StringComparison.Ordinal)); // the request was recorded
-        foreach (var secret in new[] { signature, Uri.UnescapeDataString(signature), "sig=", Storage.AccountKey })
+        foreach (var secret in new[] { Path.GetFullPath(IntegrationFixture.PhotoRoot), Path.GetTempPath(), "snapfix-test-photos" })
         {
-            Assert.DoesNotContain(logs.Lines, l => l.Contains(secret, StringComparison.Ordinal));
+            Assert.DoesNotContain(logs.Lines, l => l.Contains(secret, StringComparison.OrdinalIgnoreCase));
         }
     }
 
@@ -480,8 +527,17 @@ public sealed class PhotoTests(IntegrationFixture fixture)
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
     }
 
-    private static Dictionary<string, string?> MissingContainer() =>
-        new(IntegrationFixture.StorageSettings) { ["Storage:Container"] = "missing" };
+    /// <summary>A store whose folder is a file: nothing can be written into it.</summary>
+    private static Dictionary<string, string?> UnusableStore()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"snapfix-not-a-folder-{Guid.NewGuid():N}");
+        File.WriteAllBytes(file, []);
+        return new(IntegrationFixture.StorageSettings) { ["Photos:Root"] = file };
+    }
+
+    private static PhotoStore NewStore(string root) => new(Options.Create(new PhotoStoreOptions { Root = root }));
+
+    private Task<byte[]?> FileAsync(Guid shop, Guid photo) => Store.DownloadAsync(shop, photo, PhotoRules.MaxStoredBytes, Ct);
 
     private static Task<bool> TryHoldBackAsync(JobHarness harness, Guid tenant, Guid job) =>
         harness.InTenantAsync(tenant, async services =>
@@ -510,7 +566,7 @@ public sealed class PhotoTests(IntegrationFixture fixture)
         services.AddScoped<TenantUnitOfWork>();
         services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
         services.AddJobs(configuration);
-        services.AddBlobStorage(configuration);
+        services.AddPhotoStore(configuration);
         services.AddScoped<IShopStatus, ShopStatus>();
         services.AddConversationsModule();
         return services.BuildServiceProvider(validateScopes: true);
@@ -552,11 +608,8 @@ public sealed class PhotoTests(IntegrationFixture fixture)
         Assert.Fail("It never happened.");
     }
 
-    private Task<HttpResponseMessage> OpenAsync(Guid shop, Guid photo) =>
-        Http.GetAsync(Blobs.CreateReadLink(MessagePhoto.BlobName(shop, photo), DateTimeOffset.UtcNow.AddMinutes(1)), Ct);
-
-    private Task<string> LinkPathAsync(Guid shop) => ReadAsync(shop, """
-        SELECT '/api/conversations/' || m.conversation_id || '/photos/' || p.id || '/link'
+    private Task<string> PhotoPathAsync(Guid shop) => ReadAsync(shop, """
+        SELECT '/api/conversations/' || m.conversation_id || '/photos/' || p.id
         FROM message_photos p JOIN messages m ON m.id = p.message_id
         """);
 

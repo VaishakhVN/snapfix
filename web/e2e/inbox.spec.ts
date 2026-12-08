@@ -18,7 +18,7 @@ async function signIn(page: Page, email: string) {
 test("staff see a customer's photo and reply, and another shop sees neither", async ({ page, browser }) => {
   const shop = createDisposableShop();
   const other = createDisposableShop();
-  const conversationId = (await addPhoto(shop, png)).split("/")[3];
+  const conversationId = addPhoto(shop, png).split("/")[3];
 
   await signIn(page, shop.staffEmail);
   await page.getByRole("link", { name: "Inbox" }).click();

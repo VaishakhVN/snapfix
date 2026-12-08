@@ -9,9 +9,7 @@ public static class ProductionGuard
 {
     public const string DataProtectionKeysPath = "DataProtection:KeysPath";
 
-    /// <summary>Azurite's published development key, which anyone can read.</summary>
-    public const string PublishedAzuriteKey =
-        "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+    public const string PhotosRoot = "Photos:Root";
 
     public static bool Applies(IHostEnvironment environment) =>
         !environment.IsDevelopment() && !environment.IsEnvironment("Testing");
@@ -31,7 +29,6 @@ public static class ProductionGuard
         MustBeOff("Seed:Enabled", "the demo seeder creates accounts with a published password.");
         MustBeOff("Simulator:Enabled", "the simulator writes as any customer.");
         MustBeOff("Security:AllowAntiforgeryOverHttp", "sign-in protection needs HTTPS.");
-        MustBeOff("Storage:AllowHttpLinks", "photo links need HTTPS.");
         MustBeOff("Assistant:Anthropic:LiveAccess", "no live AI provider is approved.");
 
         if (!string.IsNullOrWhiteSpace(configuration["Assistant:Provider"]))
@@ -52,9 +49,10 @@ public static class ProductionGuard
             problems.Add($"{DataProtectionKeysPath} must be an absolute path on persistent storage, so that sign-ins survive a restart.");
         }
 
-        if (configuration["Storage:AccountKey"] == PublishedAzuriteKey)
+        var photos = configuration[PhotosRoot];
+        if (string.IsNullOrWhiteSpace(photos) || !Path.IsPathRooted(photos))
         {
-            problems.Add("Storage:AccountKey must not be Azurite's published development key.");
+            problems.Add($"{PhotosRoot} must be an absolute path on persistent storage, so that photos survive a restart.");
         }
 
         problems.AddRange(TlsCertificateCheck.Check(configuration, now));

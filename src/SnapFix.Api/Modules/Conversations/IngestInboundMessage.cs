@@ -27,7 +27,7 @@ internal sealed class IngestInboundMessage(
     IShopStatus shops,
     ContactConsent consent,
     PhotoProcessor processor,
-    BlobStore blobs,
+    PhotoStore store,
     JobEnqueuer jobs,
     IEnumerable<IInboundMessageListener> listeners,
     ILogger<IngestInboundMessage> logger)
@@ -153,8 +153,7 @@ internal sealed class IngestInboundMessage(
         {
             foreach (var photo in photos)
             {
-                await blobs.UploadAsync(
-                    MessagePhoto.BlobName(tenantId, photo.Id), photo.Photo.Content, photo.Photo.ContentType, cancellationToken);
+                await store.UploadAsync(tenantId, photo.Id, photo.Photo.Content, cancellationToken);
             }
 
             return null;

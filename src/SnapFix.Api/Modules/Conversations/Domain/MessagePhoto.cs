@@ -2,7 +2,7 @@ using SnapFix.Api.Infrastructure.Tenancy;
 
 namespace SnapFix.Api.Modules.Conversations.Domain;
 
-/// <summary>A message's cleaned photo. The file's name follows from the IDs and is never sent to a client.</summary>
+/// <summary>A message's cleaned photo. Its file is named from the IDs (PhotoStore) and its path is never sent to a client.</summary>
 public sealed class MessagePhoto : ITenantOwned
 {
     private MessagePhoto()
@@ -24,6 +24,4 @@ public sealed class MessagePhoto : ITenantOwned
     public int Width { get; private set; }
 
     public int Height { get; private set; }
-
-    public static string BlobName(Guid tenantId, Guid photoId) => $"{tenantId}/{photoId}";
 }

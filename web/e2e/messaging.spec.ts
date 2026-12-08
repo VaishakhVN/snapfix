@@ -74,7 +74,7 @@ test("STOP prevents replies and START allows them again", async ({ page }) => {
 test("owners and staff see their own shop's messages and nothing of another's", async ({ page, browser }) => {
   const shop = createDisposableShop();
   const other = createDisposableShop();
-  const link = await addPhoto(shop, png);
+  const link = addPhoto(shop, png);
   const messages = link.replace(/photos\/.*/, "messages");
 
   for (const email of [shop.ownerEmail, shop.staffEmail, other.ownerEmail, other.staffEmail]) {

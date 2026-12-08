@@ -11,7 +11,7 @@ using SnapFix.IntegrationTests.Scheduling;
 
 namespace SnapFix.IntegrationTests.Assistant;
 
-/// <summary>Photos reach the model (ADR 0010): through ingestion, the real runner and Azurite, with a scripted fake.</summary>
+/// <summary>Photos reach the model (ADR 0010): through ingestion, the real runner and the file store, with a scripted fake.</summary>
 public sealed partial class TurnTests
 {
     private const string Images = "SELECT coalesce(string_agg(image_count || '/' || image_bytes, ',' ORDER BY reserved_at, number), '') FROM model_invocations";
@@ -117,7 +117,7 @@ public sealed partial class TurnTests
         var photo = Guid.Parse(await turns.ReadAsync("SELECT id::text FROM message_photos WHERE position = 1"));
         await turns.Shop.InScopeAsync(async s =>
         {
-            await s.GetRequiredService<BlobStore>().DeleteAsync(MessagePhoto.BlobName(turns.Shop.TenantId, photo), Ct);
+            await s.GetRequiredService<PhotoStore>().DeleteAsync(turns.Shop.TenantId, photo, Ct);
             return true;
         });
 

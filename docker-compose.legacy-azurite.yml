@@ -1,0 +1,49 @@
+# Only for going back to a release from before photos moved to files (ADR 0022): rolling back an upgrade past it, or
+# restoring one of its backups with its own tools (README "Older backups"). Used on top of docker-compose.prod.yml, with
+# SNAPFIX_IMAGE_TAG naming that release. It brings back that release's Azurite photo store on the original "blobdata" volume,
+# which an upgrade keeps. Never published. A current release never uses this file.
+x-legacy-store: &legacy-store
+  SNAPFIX_PHOTO_STORE: mcr.microsoft.com/azure-storage/azurite:3.38.0
+  STORAGE_ACCOUNT_NAME: ${STORAGE_ACCOUNT_NAME:?set in the env file (kept from the older release)}
+
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+    command: azurite-blob --blobHost 0.0.0.0 --location /data --silent --disableTelemetry
+    environment:
+      AZURITE_ACCOUNTS: ${STORAGE_ACCOUNT_NAME:?set in the env file}:${STORAGE_ACCOUNT_KEY:?set in the env file}
+    volumes:
+      - blobdata:/data
+    # No published port.
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "10000"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    environment:
+      Storage__ServiceEndpoint: http://azurite:10000/${STORAGE_ACCOUNT_NAME}
+      Storage__PublicEndpoint: ${STORAGE_PUBLIC_ENDPOINT:?set in the env file (kept from the older release)}
+      Storage__AccountName: ${STORAGE_ACCOUNT_NAME}
+      Storage__AccountKey: ${STORAGE_ACCOUNT_KEY}
+    depends_on:
+      azurite:
+        condition: service_healthy
+
+  backup:
+    environment: *legacy-store
+    volumes:
+      - blobdata:/photos:ro
+
+  restore-check:
+    environment: *legacy-store
+
+  restore:
+    environment: *legacy-store
+    volumes:
+      - blobdata:/photos
+
+volumes:
+  blobdata:
