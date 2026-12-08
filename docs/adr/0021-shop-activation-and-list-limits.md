@@ -20,10 +20,11 @@ conversation or message when newer ones arrive. How estimates show tax stays out
 ## Activation
 
 - **Deactivating** is one transaction:
-  1. it locks the shop's row and sets `is_active` to false;
-  2. it replaces every account's security stamp, so no cookie from before works again;
-  3. it withdraws every reply still queued, as staff withdraw one.
-  A reactivation changes only `is_active`, so it brings back no sign-in and no reply. Both commands log
+  1. it locks the shop's row (`FOR NO KEY UPDATE`) and sets `is_active` to false;
+  2. it advances the assistant switch's version, so that no turn from before applies again (B9, below);
+  3. it replaces every account's security stamp, so no cookie from before works again;
+  4. it withdraws every reply still queued, as staff withdraw one.
+  A reactivation changes only `is_active`, so it brings back no turn, sign-in or reply. Both commands log
   `shop-deactivated` or `shop-reactivated` (IDs and a count only) after the commit. Running one twice changes nothing.
 - **Sign-in and every request.** `ShopSignInManager` refuses an account of an inactive shop at sign-in and on every request,
   next to the disabled check, reading `tenants` fresh each time (`IShopStatus`, never cached). This is a second, independent
@@ -31,7 +32,16 @@ conversation or message when newer ones arrive. How estimates show tax stays out
 - **Inbound messages.** An inactive shop stores nothing (`IngestOutcome.ShopInactive`) except an opt-out, which is stored
   without photos so that it still applies after a reactivation.
 - **Assistant turns.** After the hazard check, which must come first (ADR 0007), an inactive shop's turn is discarded:
-  no model call and no reply.
+  no model call and no reply. The turn trigger checks too, for a message whose ingestion overlapped a deactivation.
+- **Stale turns after a reactivation (B9, found after B8 merged).** Every turn is bound to the switch's version (ADR 0007),
+  and every check of it, at the start, before a fallback and in the final writes, compares that version. Deactivating
+  advances it, so a turn queued or in flight across a deactivation and reactivation calls no model, sends no fallback
+  and queues no reply. Each check holds the switch (`FOR SHARE`) until its transaction ends, and deactivation advances
+  the version before withdrawing replies, so it waits for a turn that is writing and then withdraws what that turn
+  queued. The shop's row is not locked `FOR UPDATE`: a turn that holds the switch enqueues a delivery job, which
+  references the shop and takes a key share of its row, and must not wait for the deactivation that waits for it. A
+  hazard in such a turn is still handed to staff, without its text to the customer, as for any turn that no longer
+  applies.
 - **Delivery.** `DeliverReply` checks the shop first. For an inactive shop it withdraws the reply and commits, then asks
   the channel whether an earlier attempt handed it over; otherwise the reply ends as Cancelled. A withdrawal and an
   attempt update the same message row, so whichever commits first is seen by the other (ADR 0005). A reply withdrawn

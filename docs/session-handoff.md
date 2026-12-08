@@ -184,14 +184,9 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
    deviations and limitations in ADR 0021. `main` CI on it
    failed once (two 30-second timeouts, see item 12) and passed on a rerun of the failed jobs.
-   - **Open gap (found 2026-12-07; fix approved as B9, in progress):** an assistant turn that was pending when the shop was
-     deactivated can still finish after reactivation. Deactivation does not touch pending turns, and the turn's
-     completion does not recheck the shop. Two ways:
-     - its job runs only after reactivation: the model may run (message under two minutes old) or the Expired handoff
-       is sent;
-     - its model call was in flight: the completion queues a reply after the withdrawal sweep, and the reply is sent if
-       the shop is reactivated before its delivery runs.
-     Until fixed, do not claim that reactivation never resumes an earlier conversation turn.
+   - **Gap found 2026-12-07, fixed in B9 (in review, `m6b-pr9-stale-turns`):** an assistant turn pending at deactivation
+     could finish after reactivation. Deactivating now advances the switch's version, which every turn is bound to
+     (ADR 0021). **Do not merge B9 without the owner's approval.**
    - The rest of "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
      [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
 

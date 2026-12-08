@@ -108,7 +108,8 @@ Requirements: docs/plan.md.
   UPDATE, logged after it commits. Retention never touches unfinished, leased or unresolved dead jobs. A stuck runner never
   fails readiness.
 - Shops (ADR 0021): only `admin deactivate-shop`/`activate-shop` change `is_active`. Deactivating replaces every stamp and
-  withdraws queued replies in one transaction; reactivating revives neither. An inactive shop is checked uncached at sign-in,
+  withdraws queued replies in one transaction, after advancing the switch's version (turns hold it `FOR SHARE`); the shop
+  row is locked `FOR NO KEY UPDATE`. Reactivating revives no turn, sign-in or reply. An inactive shop is checked uncached at sign-in,
   on every request, at ingestion (opt-outs only), in turns (after the hazard check) and before every hand-over. List limits
   are counted under `ListLimits.LockAsync`. Inbox paging polls only the newest page and fills gaps; never refetch every page.
 - Upgrades (ADR 0017): in production `up` never migrates, and the API starts only on a database at exactly its own version

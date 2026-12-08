@@ -14,9 +14,10 @@ public enum ShopActivationOutcome
 
 /// <summary>
 /// Deactivates and reactivates a shop (ADR 0021), only through the admin command on the shop's computer. Deactivating is one
-/// transaction: the shop's row, then every account's security stamp, so that no sign-in from before survives a later
-/// reactivation, then every reply still queued, withdrawn as staff withdraw one, so that none is sent after a reactivation.
-/// Reactivating changes the shop's row only: it revives no sign-in and no reply.
+/// transaction: the shop's row; the assistant switch's version, so that no turn from before applies again (each turn is bound
+/// to it); every account's security stamp, so that no sign-in from before survives a later reactivation; then every reply
+/// still queued, withdrawn as staff withdraw one, so that none is sent after a reactivation. Reactivating changes the shop's
+/// row only: it revives no turn, sign-in or reply.
 /// </summary>
 public sealed class ShopActivation(AppDbContext db, TenantContext tenant, TenantUnitOfWork unitOfWork)
 {
@@ -37,6 +38,11 @@ public sealed class ShopActivation(AppDbContext db, TenantContext tenant, Tenant
 
         await db.Database.ExecuteSqlAsync(
             $"UPDATE tenants SET is_active = false WHERE id = {tenantId}", cancellationToken);
+
+        // Waits for a turn that holds the switch (TurnEndings.ReadSettingsAsync) to commit, so that a reply it queued is
+        // withdrawn below. Any later turn check sees the new version, or the inactive shop, and stops.
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE assistant_settings SET version = version + 1 WHERE tenant_id = {tenantId}", cancellationToken);
         await db.Database.ExecuteSqlAsync(
             $"""
             UPDATE users SET security_stamp = upper(replace(gen_random_uuid()::text, '-', '')),
@@ -77,10 +83,14 @@ public sealed class ShopActivation(AppDbContext db, TenantContext tenant, Tenant
         return ShopActivationOutcome.Done;
     }
 
-    /// <summary>The shop's row, locked, so that two commands cannot interleave. Null if there is no such shop.</summary>
+    /// <summary>
+    /// The shop's row, locked, so that two commands cannot interleave. Null if there is no such shop. Not FOR UPDATE: a row
+    /// that references the shop takes a key share of it, and a turn may insert one while it holds the switch, which
+    /// deactivation waits for.
+    /// </summary>
     private async Task<bool?> LockAsync(Guid tenantId, CancellationToken cancellationToken) =>
         (await db.Database.SqlQuery<bool>(
-                $"SELECT is_active AS \"Value\" FROM tenants WHERE id = {tenantId} FOR UPDATE")
+                $"SELECT is_active AS \"Value\" FROM tenants WHERE id = {tenantId} FOR NO KEY UPDATE")
             .ToListAsync(cancellationToken))
         .Cast<bool?>().SingleOrDefault();
 }
