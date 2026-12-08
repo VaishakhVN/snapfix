@@ -67,7 +67,7 @@ public sealed class ProductionGuardTests : IClassFixture<ProductionGuardTests.Ce
     [InlineData("DataProtection:KeysPath", "")]
     [InlineData("DataProtection:KeysPath", "keys")]
     [InlineData("Photos:Root", "")]
-    [InlineData("Photos:Root", "photos")]
+    [InlineData("Photos:Root", "relative-folder")] // a value that the message never contains as a word
     public void Each_development_setting_is_refused_by_its_name_and_never_its_value(string key, string? value)
     {
         var problem = Assert.Single(Check((key, value)));
