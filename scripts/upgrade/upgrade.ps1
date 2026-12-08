@@ -163,7 +163,7 @@ $rollbackHere = ("$(Get-PreviousStatus)" -like 'current *')
 
 # An installation from before ADR 0022 still has its Azurite container. Its photos cannot move to this version's store:
 # refuse while any exist, before anything stops.
-$config = Get-At local config
+$config = Get-At local config --format yaml # two words: Get-At splats one word as its characters
 $project = if ($config) { "$($config | Where-Object { $_ -like 'name: *' } | Select-Object -First 1)".Substring(6) } else { '' }
 if (-not $project) {
     Write-Step 'Upgrade not started: the Compose project could not be read. SnapFix was not stopped.'
