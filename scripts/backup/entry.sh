@@ -23,9 +23,17 @@ case "$name" in
     ;;
   database.dump) target=/work/database.dump ;;
   photos/?*)
-    if [[ "${SNAPFIX_ENTRY_MODE:-}" == apply ]]; then
-      umask 022
-      target="/photos/${name#photos/}"
+    # The manifest comes first. Only a backup of this installation's photo store writes photos: an older backup's Azurite
+    # files are checked but never written (snapfix-backup.sh decides whether such a backup may restore at all).
+    [[ -f /work/manifest.txt ]] || { echo "the backup's manifest does not come first" >&2; exit 1; }
+    store=$(grep -m1 '^photo_store=' /work/manifest.txt | cut -d= -f2- || true)
+    if [[ "$store" == "${SNAPFIX_PHOTO_STORE:?}" ]]; then
+      rel=${name#photos/}
+      # The API's layout only: its marker, or SHOP/PHOTO named by two GUIDs (PhotoStore.PathOf).
+      guid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+      [[ "$rel" == .snapfix-photo-store || "$rel" =~ ^$guid/$guid$ ]] ||
+        { echo "unexpected photo name in the backup" >&2; exit 1; }
+      [[ "${SNAPFIX_ENTRY_MODE:-}" == apply ]] && target="/photos/$rel"
     fi
     ;;
   *) echo "unexpected entry in the backup" >&2; exit 1 ;;

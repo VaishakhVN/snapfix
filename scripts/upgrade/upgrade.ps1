@@ -5,9 +5,13 @@
 #
 # Uses .env.production in the repository's root, or SNAPFIX_ENV_FILE. While SnapFix keeps running, it builds this version
 # under a tag of its own (pinned until the end), reads the database's version, and refuses a database from a newer SnapFix or
-# one it does not recognise. It checks the stored profiles and the backup destination. Then it stops the API and the photo
-# store, keeps the app's database role out, takes a verified backup, migrates, and starts this version. No customer data can
-# change between the backup and the migration. A new installation (an empty database) is installed without a backup.
+# one it does not recognise. It checks the stored profiles and the backup destination. Then it stops the API, keeps the app's
+# database role out, takes a verified backup, migrates, and starts this version. No customer data can change between the
+# backup and the migration. A new installation (an empty database) is installed without a backup.
+#
+# From a release that kept photos in Azurite (before ADR 0022), it upgrades only an installation without photos, and refuses
+# any other before stopping anything. It takes the backup with the previous release's own tool, so that the backup stays
+# restorable by that release; it removes the old Azurite container only once this version runs, and keeps its volume.
 #
 # Exit codes:
 #   0  installed or upgraded (also when the database was at this version already): SnapFix runs this version
@@ -54,6 +58,17 @@ function Get-At {
     $lines = @(& docker compose --env-file $envFile @rest)
     if ($LASTEXITCODE -ne 0) { return $null }
     return , $lines
+}
+# The previous release's Compose model, when it kept photos in Azurite (docker-compose.legacy-azurite.yml, ADR 0022).
+function Invoke-LegacyAt {
+    $files = $env:COMPOSE_FILE
+    $env:COMPOSE_FILE = "$files;docker-compose.legacy-azurite.yml"
+    try { return (Invoke-At @args) } finally { $env:COMPOSE_FILE = $files }
+}
+function Get-LegacyAt {
+    $files = $env:COMPOSE_FILE
+    $env:COMPOSE_FILE = "$files;docker-compose.legacy-azurite.yml"
+    try { return (Get-At @args) } finally { $env:COMPOSE_FILE = $files }
 }
 function Invoke-Tool { return (Invoke-At $pin run --rm -T --no-deps backup @args) }
 function Get-Tool { $lines = Get-At $pin run --rm -T --no-deps backup @args; if ($null -eq $lines) { return $null }; return "$($lines | Select-Object -Last 1)" }
@@ -146,9 +161,38 @@ elseif ($version -notlike 'behind *' -and $version -notlike 'current *') {
 # partly or fully upgraded database. Then the first stopped upgrade's names are the way back.
 $rollbackHere = ("$(Get-PreviousStatus)" -like 'current *')
 
+# An installation from before ADR 0022 still has its Azurite container. Its photos cannot move to this version's store:
+# refuse while any exist, before anything stops.
+$config = Get-At local config
+$project = if ($config) { "$($config | Where-Object { $_ -like 'name: *' } | Select-Object -First 1)".Substring(6) } else { '' }
+if (-not $project) {
+    Write-Step 'Upgrade not started: the Compose project could not be read. SnapFix was not stopped.'
+    exit 1
+}
+$legacyStore = @(& docker ps -aq --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.service=azurite')
+$legacy = ($legacyStore.Count -gt 0)
+if ($legacy) {
+    $photos = Get-Tool photo-count
+    if (-not $photos) {
+        Write-Step 'Upgrade not started: the photos could not be counted. SnapFix was not stopped.'
+        exit 1
+    }
+    if ($photos -ne '0') {
+        Write-Step "REFUSED: this installation keeps $photos photos in the older Azurite photo store, which this version cannot read. Nothing was changed, and SnapFix was not stopped (README `"Upgrades`", `"Photos before files`")."
+        exit 1
+    }
+    Write-Step 'Photos move from Azurite to files: this installation has none. Its Azurite volume is kept for a rollback.'
+}
+# The previous release takes the backup when it is the way back: then that release can restore it.
+$oldTool = ($legacy -and $rollbackHere)
+
 function Write-Instructions {
     $name = if ($backupName) { $backupName } else { "the newest backup taken before $stamp" }
     Write-Step 'To finish the upgrade: fix the cause shown above, then run this script again. It takes a new backup first.'
+    if ($legacy) {
+        Write-Step 'The previous version kept photos in Azurite: go back to its files FIRST (git checkout <previous tag>), then follow'
+        Write-Step "  README `"Rolling back`" with that version's scripts. Its Azurite volume (${project}_blobdata) was kept."
+    }
     if (-not $rollbackHere) {
         Write-Step 'To go back to the previous version instead: this run started on a database that an earlier upgrade had already changed,'
         Write-Step "  so this run's backup is NOT a way back. Use the images (before-upgrade-<time>) and the backup that the FIRST upgrade"
@@ -173,16 +217,23 @@ try {
     Write-Step 'Checking the stored shop profiles against this version (nothing is stopped yet)'
     if (-not (Invoke-At $pin run --rm -T --no-deps api preflight)) { throw 'Fix the profiles above first.' }
     Write-Step 'Checking the backup destination, the key and the free space'
-    if (-not (Invoke-At $pin run --rm -T backup check)) { throw 'Backups must work first.' }
+    $checked = if ($oldTool) { Invoke-LegacyAt $before run --rm -T backup check } else { Invoke-At $pin run --rm -T backup check }
+    if (-not $checked) { throw 'Backups must work first.' }
 
     $stage = 'backup'
-    Write-Step 'Stopping the API and the photo store'
-    if (-not (Invoke-At local stop api azurite)) { throw 'SnapFix did not stop.' }
+    if ($legacy) {
+        Write-Step 'Stopping the API and the old photo store'
+        if (-not (Invoke-LegacyAt local stop api azurite)) { throw 'SnapFix did not stop.' }
+    }
+    else {
+        Write-Step 'Stopping the API'
+        if (-not (Invoke-At local stop api)) { throw 'SnapFix did not stop.' }
+    }
     if (-not (Test-HostFault 'before-backup')) { throw 'test fault' }
     Write-Step 'Closing the database to the app'
     if (-not (Invoke-Tool block-app)) { throw 'The database could not be closed to the app.' }
     Write-Step 'Taking the backup'
-    $created = Get-At $pin run --rm -T backup create
+    $created = if ($oldTool) { Get-LegacyAt $before run --rm -T backup create } else { Get-At $pin run --rm -T backup create }
     if ($null -eq $created) { throw 'The backup failed.' }
     $backupName = "$($created | Select-Object -Last 1)"
     if ($backupName -notmatch '^snapfix-[0-9]{8}T[0-9]{6}Z\.age$') { throw 'The backup gave no name.' }
@@ -200,10 +251,15 @@ try {
     Set-LocalImages 'pinned'
     if (-not (Invoke-Tool unblock-app)) { throw 'The app could not be let in again.' }
     Write-Step 'Starting this version'
-    if (-not (Invoke-At local up -d --wait --wait-timeout 300 azurite)) { throw 'The photo store did not start.' }
     if (-not (Invoke-At local up -d --wait --wait-timeout 300 --no-deps --force-recreate api)) { throw 'This version did not start.' }
     if ((Get-ApiImage) -ne $pinned['api']) { throw 'The API runs another image than the one built for this upgrade.' }
     $status = 0
+    if ($legacy) {
+        # Its volume stays: the previous version's way back (README "Rolling back").
+        $null = & docker rm -f @legacyStore 2>$null
+        if ($LASTEXITCODE -ne 0) { Write-Step 'The old Azurite container could not be removed; remove it by hand.' }
+        else { Write-Step "The old Azurite container was removed. Its volume ${project}_blobdata is kept for a rollback." }
+    }
 }
 catch {
     Write-Step "ERROR: $($_.Exception.Message)"
@@ -226,14 +282,18 @@ finally {
             # The database is at exactly the previous version's own: it may run again, as it was.
             Set-LocalImages $before
             $up = (Invoke-Tool unblock-app)
-            if ($up) { $up = (Invoke-At local up -d --wait --wait-timeout 300 azurite) }
-            if ($up) { $up = (Invoke-At local up -d --wait --wait-timeout 300 --no-deps --force-recreate api) }
+            if ($legacy) {
+                if ($up) { $up = (Invoke-LegacyAt local up -d --wait --wait-timeout 300 azurite) }
+                if ($up) { $up = (Invoke-LegacyAt local up -d --wait --wait-timeout 300 --no-deps --force-recreate api) }
+            }
+            elseif ($up) { $up = (Invoke-At local up -d --wait --wait-timeout 300 --no-deps --force-recreate api) }
             if ($up) {
                 Write-Step "Upgrade FAILED at '$stage'. The database is as it was, and the previous version runs again."
             }
             else {
                 Write-Step "ATTENTION: the upgrade failed at '$stage' and the previous version did not start again. The database is as it was."
-                Write-Step "Run this script again, or start the previous version: docker compose --env-file $envFile up -d --wait"
+                $files = if ($legacy) { '-f docker-compose.prod.yml -f docker-compose.legacy-azurite.yml ' } else { '' }
+                Write-Step "Run this script again, or start the previous version: docker compose $files--env-file $envFile up -d --wait"
                 $status = 4
             }
         }
@@ -243,7 +303,6 @@ finally {
                 Set-LocalImages 'pinned'
                 $null = Invoke-At local stop api
                 $null = Invoke-Tool unblock-app
-                $null = Invoke-At local up -d --wait --wait-timeout 300 azurite
                 Write-Step "ATTENTION: the database was upgraded, but the upgrade stopped at '$stage' before this version was running. SnapFix is NOT running."
             }
             else {

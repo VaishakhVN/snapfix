@@ -4,8 +4,8 @@
 #
 #   scripts/backup/backup.sh            (from cron or a systemd timer; see README)
 #
-# Uses .env.production in the repository's root, or SNAPFIX_ENV_FILE. The API and the photo store stop for the backup, so
-# that nothing changes while it is taken, and they always start again, whatever happened. Exit codes: 0 done, 1 the backup
+# Uses .env.production in the repository's root, or SNAPFIX_ENV_FILE. The API stops for the backup, so
+# that nothing changes while it is taken, and it always starts again, whatever happened. Exit codes: 0 done, 1 the backup
 # failed (earlier backups are untouched), 2 not configured, 3 SnapFix did not come back up (act now).
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 2
@@ -30,8 +30,6 @@ status=1
 recover() {
   trap - EXIT INT TERM
   local up=0
-  log "Starting the photo store"
-  compose up -d --wait azurite || up=1
   log "Reopening the database"
   compose run --rm -T backup unlock || up=1
   log "Starting the API"
@@ -46,8 +44,8 @@ recover() {
 trap recover EXIT
 trap 'exit' INT TERM
 
-log "Stopping the API and the photo store"
-if compose stop api azurite; then
+log "Stopping the API"
+if compose stop api; then
   log "Taking the backup"
   compose run --rm -T backup create && status=0
 fi
