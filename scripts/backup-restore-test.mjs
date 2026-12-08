@@ -157,7 +157,9 @@ const PHOTO_ROOT = "/var/lib/snapfix/photos";
 const LEGACY_STORE = "mcr.microsoft.com/azure-storage/azurite:3.38.0";
 
 /** A photo in a new conversation of the shop: its row, and its file written as the API's own user. Returns its API path. */
+let photoCount = 0;
 function addPhoto(project, shop, bytes) {
+  const address = `+1555010${String(photoCount++).padStart(4, "0")}`;
   const [customer, contact, conversation, message, photo] = Array.from({ length: 5 }, () => randomUUID());
   mustCompose(project, ["exec", "-T", "api", "sh", "-c",
     `umask 077 && mkdir -p ${PHOTO_ROOT}/${shop} && cat > ${PHOTO_ROOT}/${shop}/${photo}`], { input: bytes });
@@ -165,7 +167,7 @@ function addPhoto(project, shop, bytes) {
     BEGIN;
     INSERT INTO customers (id, tenant_id, created_at) VALUES ('${customer}', '${shop}', now());
     INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
-    VALUES ('${contact}', '${shop}', '${customer}', 'Simulated', '+15550100');
+    VALUES ('${contact}', '${shop}', '${customer}', 'Simulated', '${address}');
     INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at) VALUES ('${conversation}', '${shop}', '${contact}', now());
     INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, received_at)
     VALUES ('${message}', '${shop}', '${conversation}', 'Simulated', 'Inbound', '${message}', now());
