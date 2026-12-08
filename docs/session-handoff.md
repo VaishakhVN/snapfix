@@ -103,7 +103,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     migration back) and checks that the migrator upgrades it and keeps every row. B2 introduces the backup format, so no
     earlier release can make a backup;
   - an off-site copy (rotating disks) is the shop's routine; `.env.production` is kept apart from the backups by hand.
-- The photo store on the shop's computer: built in B10 (ADR 0022, in review). Photos are files on the `photos` volume, served
+- The photo store on the shop's computer: built in B10 (ADR 0022, merged). Photos are files on the `photos` volume, served
   only by the authenticated API; Azurite is gone from every active configuration. Encryption at rest is still open.
 - Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
   deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
@@ -117,6 +117,10 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     removed by hand;
   - **full application-version downgrade protection, outstanding until numbered releases are introduced** (owner,
     2026-12-05). Only downgrades that cross a migration are refused. No Git-dependent workaround.
+  - **The database restarts during a refused upgrade (outstanding operational issue, owner 2026-12-08).** The upgrade
+    scripts run `up -d postgres` before any check that can refuse. When the database's Compose definition changed (as
+    in B10), Docker recreates the postgres container, so even an upgrade that is refused "before anything stops" restarts
+    the database briefly. The API stays up and reconnects. Seen in the B10 upgrade test; not yet fixed.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
@@ -199,11 +203,15 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    owner accepted its limitations: a turn whose start check passed just before a deactivation committed can still make one
    model call during it (its result is discarded), and changing the assistant switch waits for a turn transaction that is
    checking or writing. **Revisit the in-flight model-call window before live AI is enabled.**
-14. **Part B PR 10, photos as files served by the API: open for review, not merged** (ADR 0022). Approved 2026-12-07 as
-   option B (files on a Docker volume). Dev and demo photos in Azurite are not migrated; their volumes stay. The upgrade
+14. **Part B PR 10, photos as files served by the API: merged** as `7b56840` ([#93](https://github.com/VaishakhVN/snapfix/pull/93))
+   on 2026-12-08, at the exact head `90a46b0` with all six required checks and CodeQL green; `main` CI passed on it. The
+   owner accepted the documented limitations, including that existing Azurite photos are not migrated (ADR 0022). Keep the
+   recovery path for older backups and the `blobdata` rollback volumes. Option B (files on a Docker volume). Dev and demo photos in Azurite are not migrated; their volumes stay. The upgrade
    from Azurite refuses an installation with photos, backs up with the previous release's tool and keeps the `blobdata`
    volume; older Azurite backups restore only without photos, otherwise with their own release (README "Older backups").
    Encryption at rest, tax presentation, HEIC and counter photo intake remain separate decisions.
+15. **Next: B11, sign-in key protection and the shared sign-in rate limit: proposed, not approved.** Do not start it
+   without the owner's approval. #86 stays separate.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
