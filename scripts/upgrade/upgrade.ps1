@@ -62,12 +62,12 @@ function Get-At {
 # The previous release's Compose model, when it kept photos in Azurite (docker-compose.legacy-azurite.yml, ADR 0022).
 function Invoke-LegacyAt {
     $files = $env:COMPOSE_FILE
-    $env:COMPOSE_FILE = "$files;docker-compose.legacy-azurite.yml"
+    $env:COMPOSE_FILE = "$files$([IO.Path]::PathSeparator)docker-compose.legacy-azurite.yml" # ";" on Windows, ":" elsewhere
     try { return (Invoke-At @args) } finally { $env:COMPOSE_FILE = $files }
 }
 function Get-LegacyAt {
     $files = $env:COMPOSE_FILE
-    $env:COMPOSE_FILE = "$files;docker-compose.legacy-azurite.yml"
+    $env:COMPOSE_FILE = "$files$([IO.Path]::PathSeparator)docker-compose.legacy-azurite.yml" # ";" on Windows, ":" elsewhere
     try { return (Get-At @args) } finally { $env:COMPOSE_FILE = $files }
 }
 function Invoke-Tool { return (Invoke-At $pin run --rm -T --no-deps backup @args) }
