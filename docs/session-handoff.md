@@ -108,7 +108,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 - Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
   deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
 - Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
-  ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 (merged, ADR 0021; one open gap, item 11).
+  ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 and B9 (merged, ADR 0021).
 - **Upgrades**: built in B4 (ADR 0017). What remains after it:
   - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
     failure, and one rollback, recorded by the owner;
@@ -184,9 +184,8 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
    deviations and limitations in ADR 0021. `main` CI on it
    failed once (two 30-second timeouts, see item 12) and passed on a rerun of the failed jobs.
-   - **Gap found 2026-12-07, fixed in B9 (in review, `m6b-pr9-stale-turns`):** an assistant turn pending at deactivation
-     could finish after reactivation. Deactivating now advances the switch's version, which every turn is bound to
-     (ADR 0021). **Do not merge B9 without the owner's approval.**
+   - **Gap found 2026-12-07, fixed by B9:** an assistant turn pending at deactivation could finish after reactivation.
+     Deactivating now advances the switch's version, which every turn is bound to (ADR 0021).
    - The rest of "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
      [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
 
@@ -194,6 +193,14 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    head `bbd06a7`). `DeliveryTests` locked `consent_events` in ACCESS EXCLUSIVE mode, which stalled
    a booking test running in parallel until both timed out. It now locks only its own reply's row. A mutation that skips
    the lease check still fails it.
+
+13. **Part B PR 9, stale turns after reactivation: merged** as `6713c65` ([#91](https://github.com/VaishakhVN/snapfix/pull/91))
+   on 2026-12-07, at the exact head `1378531` with all six required checks and CodeQL green; `main` CI passed on it. The
+   owner accepted its limitations: a turn whose start check passed just before a deactivation committed can still make one
+   model call during it (its result is discarded), and changing the assistant switch waits for a turn transaction that is
+   checking or writing. **Revisit the in-flight model-call window before live AI is enabled.**
+14. **Next: B10, production photo storage and authenticated HTTPS photo access: proposed, not approved.** Do not start it
+   without the owner's approval. Encryption at rest and tax presentation remain separate decisions.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
