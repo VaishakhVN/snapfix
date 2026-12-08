@@ -586,7 +586,8 @@ function checkOutAzuriteRelease() {
   mkdirSync(previousRelease);
   const archive = run("git", ["archive", "--format=tar", "-o", join(work, "azurite-release.tar"), AZURITE_RELEASE], { cwd: root });
   expect(archive.status === 0, `git archive failed: ${archive.stderr}`);
-  const unpacked = run("tar", ["-xf", join(work, "azurite-release.tar"), "-C", previousRelease]);
+  // Relative paths: GNU tar reads "C:..." as a remote host.
+  const unpacked = run("tar", ["-xf", "azurite-release.tar", "-C", "azurite-release"], { cwd: work });
   expect(unpacked.status === 0, `Unpacking the previous release failed: ${unpacked.stderr}`);
 }
 
