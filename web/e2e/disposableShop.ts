@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 /** The password of every disposable account: the seeded owner's, whose hash is copied. */
@@ -64,12 +64,18 @@ export function createDisposableShop(): DisposableShop {
 }
 
 /**
- * Gives the shop a conversation with one photo, and returns the path its link comes from. Straight into the
- * database and Azurite, because no upload route exists yet. The photo is never processed here: any image will do.
+ * Gives the shop a conversation with one photo, and returns the API path that serves it. Straight into the database and the
+ * API's photo folder (ADR 0022), written as the API's own user, because no upload route exists yet. The photo is never
+ * processed here: any image will do.
  */
-export async function addPhoto(shop: DisposableShop, image: Buffer): Promise<string> {
+export function addPhoto(shop: DisposableShop, image: Buffer): string {
   const [customer, contact, conversation, message, photo] = Array.from({ length: 5 }, () => randomUUID());
-  await uploadBlob(`${shop.id}/${photo}`, image);
+  // Both names are generated here, so there is nothing to escape.
+  execFileSync("docker", ["compose", "-p", composeProject(), "exec", "-T", "api", "sh", "-c",
+    `umask 077 && mkdir -p ${photoRoot}/${shop.id} && cat > ${photoRoot}/${shop.id}/${photo}`], {
+    cwd: repository,
+    input: image,
+  });
   psql(`
     BEGIN;
     INSERT INTO customers (id, tenant_id, created_at) VALUES ('${customer}', '${shop.id}', now());
@@ -82,34 +88,11 @@ export async function addPhoto(shop: DisposableShop, image: Buffer): Promise<str
     INSERT INTO message_photos (id, tenant_id, message_id, position, content_type, width, height)
     VALUES ('${photo}', '${shop.id}', '${message}', 0, 'image/png', 2, 1);
     COMMIT;`);
-  return `/api/conversations/${conversation}/photos/${photo}/link`;
+  return `/api/conversations/${conversation}/photos/${photo}`;
 }
 
-/** Signed with Azurite's published development key, which opens nothing else. */
-async function uploadBlob(name: string, content: Buffer): Promise<void> {
-  const key = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
-  const account = "devstoreaccount1";
-  const path = `/${account}/photos/${name}`;
-  const headers = {
-    "x-ms-blob-type": "BlockBlob",
-    "x-ms-date": new Date().toUTCString(),
-    "x-ms-version": "2021-12-02",
-  };
-  const signed = [
-    "PUT", "", "", content.length, "", "image/png", "", "", "", "", "", "",
-    ...Object.entries(headers).map(([header, value]) => `${header}:${value}`),
-    `/${account}${path}`,
-  ].join("\n");
-  const signature = createHmac("sha256", Buffer.from(key, "base64")).update(signed, "utf8").digest("base64");
-  const response = await fetch(`http://127.0.0.1:10000${path}`, {
-    method: "PUT",
-    headers: { ...headers, "Content-Type": "image/png", Authorization: `SharedKey ${account}:${signature}` },
-    body: new Uint8Array(content),
-  });
-  if (!response.ok) {
-    throw new Error(`The photo could not be stored: ${response.status}`);
-  }
-}
+/** The API's photo folder in docker-compose.yml. */
+export const photoRoot = "/var/lib/snapfix/photos";
 
 /** Open around the clock, with three benches and one service at 50 to 90 dollars. */
 export function openForBusiness(shop: DisposableShop): void {

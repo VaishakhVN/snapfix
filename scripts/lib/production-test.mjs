@@ -76,13 +76,14 @@ export class Browser {
           this.jar.set(pair.slice(0, at), pair.slice(at + 1));
         }
         const fingerprint = response.socket.getPeerCertificate?.()?.fingerprint256;
-        let text = "";
-        response.setEncoding("utf8");
-        response.on("data", (chunk) => (text += chunk));
+        const chunks = [];
+        response.on("data", (chunk) => chunks.push(chunk));
         response.on("end", () => {
+          const bytes = Buffer.concat(chunks);
+          const text = bytes.toString("utf8");
           let json;
           try { json = text ? JSON.parse(text) : undefined; } catch { json = undefined; }
-          resolve({ status: response.statusCode, json, headers: response.headers, fingerprint });
+          resolve({ status: response.statusCode, json, bytes, headers: response.headers, fingerprint });
         });
       });
       request.on("error", reject);
