@@ -122,6 +122,36 @@ public sealed class SignInKeyTests(IntegrationFixture fixture)
         Assert.DoesNotContain(certificate.Password, error, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A start that fails on the certificate (a wrong password, or the certificate lost) removes nothing: the keys stay as they
+    /// were, and once the right certificate is back the sign-ins from before still work.
+    /// </summary>
+    [Fact]
+    public async Task A_start_refused_for_the_certificate_leaves_every_key_as_it_was()
+    {
+        var (keys, certificate) = (NewKeysPath(), SignInKeyCertificate.Create());
+        var shop = await TestShop.CreateAsync(fixture.Api.Services, Ct);
+        var cookie = await SignInAsync(Production(keys, certificate), shop);
+        var before = Snapshot(keys);
+
+        SignInKeyCertificate[] refused =
+        [
+            certificate with { Password = $"Wrong-{Guid.NewGuid():N}" },
+            certificate with { Path = Path.Combine(Path.GetTempPath(), $"lost-{Guid.NewGuid():N}.pfx") },
+        ];
+        foreach (var wrong in refused)
+        {
+            await using var api = Production(keys, wrong);
+            Assert.ThrowsAny<Exception>(() => api.Services);
+            Assert.Equal(before, Snapshot(keys));
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await ShopStatusAsync(Production(keys, certificate), cookie));
+    }
+
+    private static Dictionary<string, string> Snapshot(string keys) => Directory.GetFiles(keys)
+        .ToDictionary(file => Path.GetFileName(file), file => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))));
+
     [Fact]
     public void A_file_that_is_not_an_encrypted_key_is_not_protected()
     {

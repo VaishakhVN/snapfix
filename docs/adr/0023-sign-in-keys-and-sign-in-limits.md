@@ -38,7 +38,10 @@ protected only by file permissions, and the sign-in limit that Docker Desktop sh
   Upgrading again removes it, and the encrypted keys from before the rollback serve again (their sign-ins still pass the
   security stamp check on every request). README's rollback restores into a new project, whose key volume is new anyway.
 - Renewal, or a lost certificate or password: `signin-key-replace`, then a restart. Every key of the old certificate is
-  removed at start; everyone signs in again once.
+  removed at start; everyone signs in again once. Until then the API refuses to start, and a refused start removes no key:
+  the certificate is loaded before anything reads or changes the key ring.
+- Replacing is atomic: the new PFX is made and checked in a temporary folder inside the TLS folder, then renamed over the old
+  one. A refused or failed replacement leaves the old file as it was and no temporary file.
 - Backups still leave out the keys (ADR 0015), and the backup tool mounts neither the TLS folder nor the password.
 
 What this protects: a copy of the `dpkeys` volume alone (a stray Docker export, a misdirected copy of the volume) is
@@ -66,11 +69,14 @@ encryption is required (README) and why both stay readable by the administrator 
 
 - `SignInKeyTests`: keys written encrypted and readable after a restart; a plain key removed at start and its sign-ins
   ended; a new certificate removes the old one's keys; the rollback case; a wrong password refused without showing it; a file
-  that names the certificate but holds a plain key is not protected.
+  that names the certificate but holds a plain key is not protected; a start refused for a wrong password or a lost
+  certificate leaves every key byte for byte, and sign-ins work again with the right certificate.
 - `SignInLimitTests`: five attempts per account however the address is written, then even the right password refused; other
   accounts unaffected; unknown addresses limited the same way with the same answer; the installation's limit gives the same
-  problem; lockout still applies after the window; buckets bounded and keyed per start.
+  problem; one window for every client address (clients with distinct addresses; a per-address partition fails it);
+  lockout still applies after the window; buckets bounded and keyed per start.
 - Production smoke: the cert tool's `signin-key` (made once, checked, refusing a wrong or short password, mode 0400, never
   printing the password), the API refusing to start without the certificate or with a wrong password, no plain key on the
-  volume, and `signin-key-replace` ending earlier sign-ins once.
+  volume, a refused replacement leaving the certificate unchanged with no temporary file, and the lost-password recovery
+  (`signin-key` refuses, `signin-key-replace` recovers, earlier sign-ins end once).
 - Upgrade test: the upgrade from the Azurite release (before this ADR) leaves no plain key on its volume.

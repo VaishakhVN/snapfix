@@ -431,14 +431,28 @@ async function main() {
     expect(after.fingerprint && after.fingerprint !== before.fingerprint, "The old certificate is still served.");
   });
 
-  await check("sign-in keys are encrypted at rest; a replaced sign-in key certificate ends earlier sign-ins once", async () => {
+  await check("sign-in keys are encrypted at rest; a refused replacement changes nothing; after a lost password, "
+    + "a replaced certificate ends earlier sign-ins once", async () => {
     // How many key files, and how many hold a key in plain text.
     const keys = () => mustCompose(["exec", "-T", "api", "sh", "-c",
       "ls /var/lib/snapfix/keys/key-*.xml | wc -l; grep -l '<masterKey' /var/lib/snapfix/keys/key-*.xml | wc -l"])
       .trim().split(/\s+/).map(Number);
     const [files, plain] = keys();
     expect(files > 0 && plain === 0, `${plain} of ${files} sign-in keys are stored in plain text.`);
+    // A refused replacement changes nothing, and leaves nothing half-written: the new file is moved into place only whole.
+    const certificate = () => tool("sha256sum /tls/signin-keys.pfx; ls -A /tls | grep -c '^\.signin' || true");
+    const original = certificate();
+    const refused = compose(["run", "--rm", "-T", "-e", "SNAPFIX_SIGNIN_KEY_PASSWORD=short", "cert", "signin-key-replace"]);
+    expect(refused.status === 1 && certificate() === original, `A refused replacement changed the certificate: ${refused.stderr}`);
+    expect(original.trim().split("\n").at(-1) === "0", "A temporary file was left behind.");
+    // The password lost (README "Sign-in keys"): a new one in the env file, signin-key refuses, signin-key-replace recovers.
+    writeFileSync(envFile, readFileSync(envFile, "utf8")
+      .replace(/^SNAPFIX_SIGNIN_KEY_PASSWORD=.*$/m, `SNAPFIX_SIGNIN_KEY_PASSWORD=${strongPassword()}`));
+    const lost = compose(["run", "--rm", "-T", "cert", "signin-key"]);
+    expect(lost.status === 1 && /signin-key-replace/.test(lost.stderr), `signin-key with a lost password: exit ${lost.status}.`);
+    expect(certificate() === original, "signin-key changed the certificate.");
     mustCompose(["run", "--rm", "-T", "cert", "signin-key-replace"]);
+    expect(certificate() !== original, "The certificate was not replaced.");
     mustCompose(["up", "-d", "--force-recreate", "--no-deps", "--wait", "api"]);
     const old = await browser.request("GET", "/api/shop");
     expect(old.status === 401, `With a cookie from before the replacement, GET /api/shop returned ${old.status}.`);

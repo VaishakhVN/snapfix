@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using SnapFix.Api.Infrastructure.Web;
@@ -83,6 +86,62 @@ public sealed class SignInLimitTests(IntegrationFixture fixture)
 
         Assert.Equivalent(installationProblem, await AssertTooManyAsync(last!));
         last!.Dispose();
+    }
+
+    /// <summary>
+    /// One window for every device, whatever its address: a limit per address would let each new address start afresh. Each
+    /// client here comes from an address of its own, as devices would on Docker Engine.
+    /// </summary>
+    [Fact]
+    public async Task The_installation_s_limit_is_one_window_for_every_client_address()
+    {
+        await using var api = new SnapFixApiFactory(fixture.AppConnectionString(), new Dictionary<string, string>
+        {
+            ["RateLimiting:Login:PermitLimit"] = "3",
+        }).WithWebHostBuilder(b => b.ConfigureServices(services => services.AddSingleton<IStartupFilter, ClientAddressFromHeader>()));
+
+        for (var device = 1; device <= 3; device++)
+        {
+            using var client = ClientFrom(api, $"192.168.1.{device}");
+            using var response = await client.LoginAsync($"someone-{device}@example.test", "Wrong-Password-1!", Ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        using var fourth = ClientFrom(api, "192.168.1.4");
+        using var limited = await fourth.LoginAsync("someone-4@example.test", "Wrong-Password-1!", Ct);
+        await AssertTooManyAsync(limited);
+    }
+
+    private static ApiClient ClientFrom(WebApplicationFactory<Program> api, string address)
+    {
+        var http = api.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+        http.DefaultRequestHeaders.Add(ClientAddressFromHeader.Header, address);
+        return new ApiClient(http);
+    }
+
+    /// <summary>Test only: sets the connection's remote address from a header, before anything else runs.</summary>
+    private sealed class ClientAddressFromHeader : IStartupFilter
+    {
+        public const string Header = "X-Test-Client-Address";
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                if (context.Request.Headers.TryGetValue(Header, out var value))
+                {
+                    context.Connection.RemoteIpAddress = IPAddress.Parse(value.ToString());
+                }
+
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 
     [Fact]
