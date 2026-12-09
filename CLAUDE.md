@@ -113,6 +113,10 @@ Requirements: docs/plan.md.
   row is locked `FOR NO KEY UPDATE`. Reactivating revives no turn, sign-in or reply. An inactive shop is checked uncached at sign-in,
   on every request, at ingestion (opt-outs only), in turns (after the hazard check) and before every hand-over. List limits
   are counted under `ListLimits.LockAsync`. Inbox paging polls only the newest page and fills gaps; never refetch every page.
+- Sign-in keys and limits (ADR 0023): in production the Data Protection keys are encrypted with their own certificate
+  (`signin-keys.pfx`, never the HTTPS one); at start the API removes any key not encrypted to it. Never log, back up or
+  commit the certificate or `SNAPFIX_SIGNIN_KEY_PASSWORD`. Sign-ins are limited per normalised account (bounded, keyed
+  buckets; never a per-address dictionary) and per installation, with one identical 429. Keep lockout and generic errors.
 - Photo store (ADR 0022): no Azurite in an active configuration. Backups record `files-v1`; an older Azurite backup restores
   only without photos, otherwise with its own release. An upgrade from Azurite refuses an installation with photos, backs up
   with the previous release's tool, and keeps the `blobdata` volume (`docker-compose.legacy-azurite.yml` is for going back only).

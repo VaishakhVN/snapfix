@@ -16,6 +16,7 @@ public class SnapFixApiFactory(string connectionString, IReadOnlyDictionary<stri
         builder.UseSetting("ConnectionStrings:Database", connectionString);
         // Tests share one in-memory client address; keep the default login limit out of the way.
         builder.UseSetting("RateLimiting:Login:PermitLimit", "10000");
+        builder.UseSetting("RateLimiting:Login:AccountPermitLimit", "10000");
 
         builder.UseSetting("Simulator:Enabled", "true"); // off unless turned on
         builder.UseSetting("Counter:Enabled", "true"); // off unless turned on

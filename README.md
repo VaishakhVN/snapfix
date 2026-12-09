@@ -217,9 +217,11 @@ tool issues nothing else. But a thief does not use our tool, and not every devic
 installed CA. **On such a device, whoever has the CA key can impersonate any website.** That is why the key stays on an
 offline disk, the CA goes only on the shop's devices, and a lost disk means replacing the CA.
 
-**The shop's sign-in limit.** On Docker Desktop every device reaches SnapFix from the same internal address, so the sign-in
-rate limit (10 attempts a minute) is shared by the whole shop. Too many wrong passwords on one device can make another wait
-up to a minute.
+**Sign-in limits** ([ADR 0023](docs/adr/0023-sign-in-keys-and-sign-in-limits.md)). Each account gets 5 sign-in attempts a
+minute, and the whole installation 60 a minute; after 5 wrong passwords an account is also locked for a while. **Limitation:**
+whoever uses up the installation's 60 attempts (a device guessing many addresses, for example) keeps every device in the shop
+from signing in until the minute ends, and can do so again. Devices already signed in are not affected. On Docker Desktop
+every device reaches SnapFix from one address, so no limit can be kept per device (ADR 0016 §5).
 
 ### Accounts
 

@@ -61,7 +61,8 @@ services:
       Simulator__Enabled: "true" # local only
       Counter__Enabled: "true" # local only: the hazard texts are reviewed for the simulator only (ADR 0013)
       Assistant__Provider: "Fake" # local only: a script, which needs the simulator. Each shop's switch is off at first
-      RateLimiting__Login__PermitLimit: "100" # local only: repeated E2E runs share one client IP
+      RateLimiting__Login__PermitLimit: "100" # local only: repeated E2E runs sign in many times a minute
+      RateLimiting__Login__AccountPermitLimit: "100" # local only: E2E signs the same accounts in many times a minute
     volumes:
       # A new volume. An earlier stack's azuritedata volume is left as it was, unused: its photos are not moved.
       - photos:/var/lib/snapfix/photos

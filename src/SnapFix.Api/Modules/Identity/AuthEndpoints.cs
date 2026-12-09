@@ -64,16 +64,24 @@ public static class AuthEndpoints
         return TypedResults.Ok(new AntiforgeryTokenResponse(tokens.RequestToken!, tokens.HeaderName!));
     }
 
-    internal static async Task<Results<Ok<SessionResponse>, ProblemHttpResult>> Login(
+    internal static async Task<Results<Ok<SessionResponse>, ProblemHttpResult, StatusCodeHttpResult>> Login(
         LoginRequest request,
         UserManager<ApplicationUser> users,
         SignInManager<ApplicationUser> signIn,
+        AccountSignInLimiter accountLimiter,
         IOptions<SimulatorOptions> simulator)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
         {
             return TypedResults.Problem(
                 statusCode: StatusCodes.Status400BadRequest, title: "Email and password are required.");
+        }
+
+        // Per account, whether or not it exists, before anything is looked up (ADR 0023). The same empty 429 as the
+        // installation's limit, which the status code pages turn into the same problem details.
+        if (!accountLimiter.TryAcquire(users.NormalizeEmail(request.Email.Trim())))
+        {
+            return TypedResults.StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
         var user = await users.FindByEmailAsync(request.Email.Trim());
