@@ -85,8 +85,13 @@ The upgrade script installs SnapFix on a new computer, and later upgrades it ("U
 database's tables: the API starts only on a database at exactly its own version.
 
 Devices use `https://snapfix.home.arpa` (or `https://<SNAPFIX_LAN_IP>`). The computer itself also has
-<http://localhost:8080>, which no other device can reach. Sign-ins survive restarts, upgrades and certificate renewals,
-because their keys are kept on the `dpkeys` volume.
+<http://localhost:8080>, which no other device can reach. Sign-ins survive restarts, upgrades and HTTPS certificate renewals,
+because their keys are kept on the `dpkeys` volume, encrypted ("Sign-in keys" below).
+
+**Full-disk encryption is required.** Turn on BitLocker (Windows: Settings, Privacy & security, Device encryption, or
+BitLocker in Control Panel) or LUKS (Linux) on the shop computer's disk before installing, and keep its recovery key with the
+backup keys. The database, the photos and `.env.production` are stored as files on that disk; disk encryption is what
+protects them if the computer is stolen.
 
 ### HTTPS on the shop's network
 
@@ -100,7 +105,7 @@ does not trust the CA yet, or something is impersonating SnapFix. Stop, and chec
   that key can make certificates that the shop's devices trust (see "The CA's limits" below). It is never in a backup.
 - `SNAPFIX_TLS_DIR` on the shop computer: the server's key and certificate, and the CA's public certificate `ca.crt`.
   Keep the folder readable by the administrator only. The cert tool writes the keys with mode 0400; never commit or e-mail
-  them.
+  them. It also holds `signin-keys.pfx`, the sign-in key certificate ("Sign-in keys" below).
 
 **1. A fixed address.** Give the shop computer a fixed private address: a DHCP reservation on the router (best), or a static
 address. Put it in `SNAPFIX_LAN_IP`. Keep `SNAPFIX_HOSTNAME=snapfix.home.arpa` unless you need another name. Never forward a
@@ -286,6 +291,28 @@ staff and device accounts. The inbox and every conversation load all their pages
 **Changing your own password**: signed-in owners and staff use "Change password" in the app. It needs the current password;
 wrong entries count toward the account's lockout (5 failures lock it for 15 minutes), and each account may try 5 times in 15
 minutes. Changing it signs you out everywhere else.
+
+### Sign-in keys
+
+The keys that protect sign-in cookies and antiforgery tokens ([ADR 0023](docs/adr/0023-sign-in-keys-and-sign-in-limits.md)) are
+kept on the `dpkeys` volume, encrypted with a certificate of their own: `signin-keys.pfx` in `SNAPFIX_TLS_DIR`. It is not the
+HTTPS certificate and needs no CA. Its password is `SNAPFIX_SIGNIN_KEY_PASSWORD` in `.env.production` (at least 20 characters,
+for example from `openssl rand -base64 32`). The API refuses to start without the certificate, or with a wrong password, and
+never prints the password.
+
+- **Making it.** The upgrade script makes it when there is none (a new installation, or the upgrade from a version without
+  it), and otherwise checks that the password opens it, before anything stops. By hand:
+  `docker compose -f docker-compose.prod.yml --env-file .env.production run --rm cert signin-key`.
+- **Upgrading from a version without it** signs everyone out once: at its first start the API removes every key that is not
+  encrypted to the certificate, so that no key stays in plain text. Everyone signs in again with their password.
+- **Renewing it, or after losing it or its password:** `... run --rm cert signin-key-replace` (with the password you want in
+  `.env.production`), then restart the API. Everyone signs in again once; the old keys are removed. The certificate lasts ten
+  years.
+- **Rolling back** to a version without it: that version cannot read the encrypted keys, so everyone signs in again and it
+  writes a key in plain text. Upgrading again removes that key at once.
+- **Where it is kept.** Never in a backup, a log or the repository: neither the certificate nor the password. Keep
+  `.env.production` readable by the administrator only, as for the database passwords. The password reaches only the API and
+  the cert tool, in their environment.
 
 ### Backups
 

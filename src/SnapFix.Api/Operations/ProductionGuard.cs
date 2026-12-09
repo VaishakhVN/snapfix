@@ -1,3 +1,5 @@
+using SnapFix.Api.Infrastructure.Web;
+
 namespace SnapFix.Api.Operations;
 
 /// <summary>
@@ -47,6 +49,18 @@ public static class ProductionGuard
         if (string.IsNullOrWhiteSpace(keys) || !Path.IsPathRooted(keys))
         {
             problems.Add($"{DataProtectionKeysPath} must be an absolute path on persistent storage, so that sign-ins survive a restart.");
+        }
+
+        // The keys are encrypted at rest with a certificate of their own (ADR 0023).
+        var certificate = configuration[SignInKeys.CertificatePathKey];
+        if (string.IsNullOrWhiteSpace(certificate) || !Path.IsPathRooted(certificate))
+        {
+            problems.Add($"{SignInKeys.CertificatePathKey} must be the absolute path of the sign-in key certificate, so that sign-in keys are encrypted at rest.");
+        }
+
+        if (string.IsNullOrEmpty(configuration[SignInKeys.CertificatePasswordKey]))
+        {
+            problems.Add($"{SignInKeys.CertificatePasswordKey} must be set: the sign-in key certificate's password.");
         }
 
         var photos = configuration[PhotosRoot];
