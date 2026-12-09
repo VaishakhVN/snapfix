@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-07 (M6 Part A and Part B PRs 1–7 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; Part B PR 8, shop activation and list limits, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-09 (M6 Part A and Part B PRs 1–11 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; B12 proposed, not approved). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -88,7 +88,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     been run in check mode and with `-WhatIf`. Then check that another network or subnet is refused, and that SnapFix
     and any other Docker workload still work;
   - the router's local DNS entry for `snapfix.home.arpa`, and the DHCP reservation.
-- **Shared sign-in rate limit under Docker Desktop**: addressed in B11 (ADR 0023, in review): 5 attempts a minute per
+- **Shared sign-in rate limit under Docker Desktop**: addressed in B11 (ADR 0023, merged): 5 attempts a minute per
   normalised account (bounded buckets) and 60 a minute for the installation, lockout unchanged. **Accepted limitation:**
   exhausting the installation's 60 can still keep every device from signing in for up to a minute, repeatedly. Forwarded
   headers stay untrusted.
@@ -100,7 +100,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
   - an off-site copy (rotating disks) is the shop's routine; `.env.production` is kept apart from the backups by hand.
 - The photo store on the shop's computer: built in B10 (ADR 0022, merged). Photos are files on the `photos` volume, served
   only by the authenticated API; Azurite is gone from every active configuration. Encryption at rest is still open.
-- Data Protection keys encrypted at rest: built in B11 (ADR 0023, in review), with their own certificate; the upgrade
+- Data Protection keys encrypted at rest: built in B11 (ADR 0023, merged), with their own certificate; the upgrade
   rotates plain keys (one sign-out). Full-disk encryption of the shop computer is a deployment requirement (README).
 - Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
   ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 and B9 (merged, ADR 0021).
@@ -209,9 +209,20 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    from Azurite refuses an installation with photos, backs up with the previous release's tool and keeps the `blobdata`
    volume; older Azurite backups restore only without photos, otherwise with their own release (README "Older backups").
    Encryption at rest, tax presentation, HEIC and counter photo intake remain separate decisions.
-15. **Part B PR 11, sign-in keys encrypted at rest and sign-in limits: open for review, not merged** (ADR 0023). Approved
-   2026-12-08: option A (plain keys rotated during the upgrade, one sign-out), `ProtectKeysWithCertificate` with a separate
-   certificate, 5 attempts a minute per account and 60 per installation. #86 stays separate.
+15. **Part B PR 11, sign-in keys encrypted at rest and sign-in limits: merged** as `8f2a3e9`
+   ([#95](https://github.com/VaishakhVN/snapfix/pull/95)) on 2026-12-09, at the exact head `c6ba58c` with all six required
+   checks and CodeQL green (ADR 0023). Option A (plain keys rotated during the upgrade, one sign-out),
+   `ProtectKeysWithCertificate` with a separate certificate, 5 attempts a minute per account and 60 per installation.
+   Before merging, the owner asked for and got: a test with distinct client addresses (a per-address partition fails it),
+   refused starts leaving every key untouched, an atomic replacement, and the lost-password recovery in the smoke test.
+   **Accepted limitation:** exhausting the installation's 60 attempts can block every sign-in for up to a minute, repeatedly.
+   The Upgrade check failed once on #95 ("The previous version started on the partly upgraded database"): the `up --wait`
+   exit-0 problem that #86 fixes, in code B11 does not reach. It passed on a rerun of the failed job. The same check also
+   failed on `main` at `2579c9c` (docs only). `main` CI passed on `8f2a3e9`.
+16. **Next: B12, upgrade readiness, proposed 2026-12-09, not approved.** The upgrade scripts print "Upgraded" only after
+   checking SnapFix's health themselves, never on `up --wait`'s exit code alone, and a refused upgrade no longer recreates
+   the database container. That settles the condition on #86, which is then updated from `main` and merged separately.
+   Do not start B12 without the owner's approval.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
