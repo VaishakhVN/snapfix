@@ -138,6 +138,8 @@ if (-not $version) {
 }
 Write-Step "Database: $version"
 if ($version -eq 'fresh') {
+    Write-Step 'Making or checking the sign-in key certificate'
+    if (-not (Invoke-At $pin run --rm -T cert signin-key)) { Write-Step 'Installation not started: the sign-in key certificate (README "Sign-in keys").'; exit 1 }
     Write-Step "A new installation: creating the database's tables"
     if (-not (Invoke-At $pin run --rm -T migrate)) { Write-Step 'Installation FAILED (README "Upgrades").'; exit 1 }
     Set-LocalImages 'pinned'
@@ -219,6 +221,11 @@ try {
     Write-Step 'Checking the backup destination, the key and the free space'
     $checked = if ($oldTool) { Invoke-LegacyAt $before run --rm -T backup check } else { Invoke-At $pin run --rm -T backup check }
     if (-not $checked) { throw 'Backups must work first.' }
+
+    # Made if there is none, or checked against its password (ADR 0023). This version encrypts its sign-in keys with it and,
+    # at its first start, removes any key that is not: everyone signs in again once after the upgrade from an earlier version.
+    Write-Step 'Making or checking the sign-in key certificate'
+    if (-not (Invoke-At $pin run --rm -T cert signin-key)) { throw 'The sign-in key certificate must work first (README "Sign-in keys").' }
 
     $stage = 'backup'
     if ($legacy) {

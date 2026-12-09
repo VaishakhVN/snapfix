@@ -92,6 +92,9 @@ services:
       Tls__LanAddress: ${SNAPFIX_LAN_IP}
       Tls__CaCertificatePath: /var/lib/snapfix/tls/ca.crt
       DataProtection__KeysPath: /var/lib/snapfix/keys
+      # The sign-in keys are encrypted at rest with a certificate of their own, made by the cert tool (ADR 0023).
+      DataProtection__CertificatePath: /var/lib/snapfix/tls/signin-keys.pfx
+      DataProtection__CertificatePassword: ${SNAPFIX_SIGNIN_KEY_PASSWORD:?set in the env file (README "Sign-in keys")}
       # Photos are files here, private to the API, and reach staff only through it (ADR 0022).
       Photos__Root: /var/lib/snapfix/photos
       # Off until a qualified review of the hazard wording; even when on, it starts only with Counter__HazardWordingReviewed.
@@ -143,6 +146,7 @@ services:
       SNAPFIX_HOSTNAME: ${SNAPFIX_HOSTNAME}
       SNAPFIX_LAN_IP: ${SNAPFIX_LAN_IP}
       SNAPFIX_CA_CONNECTED: ${SNAPFIX_CA_DIR:+yes}
+      SNAPFIX_SIGNIN_KEY_PASSWORD: ${SNAPFIX_SIGNIN_KEY_PASSWORD:-}
     volumes:
       - ${SNAPFIX_CA_DIR:-ca-not-connected}:/ca
       - type: bind

@@ -70,7 +70,7 @@ const keyDir = join(work, "key");
 for (const dir of [backups, keyDir]) mkdirSync(dir);
 const identity = join(keyDir, "snapfix-backup-identity.txt");
 const envFile = join(work, "upgrade.env");
-const passwords = { postgres: strongPassword(), migrator: strongPassword(), app: strongPassword() };
+const passwords = { postgres: strongPassword(), migrator: strongPassword(), app: strongPassword(), signin: strongPassword() };
 const account = "upgradetestphotos";
 const writeEnv = (recipient) => writeFileSync(envFile, [
   `SNAPFIX_PROJECT=${PROJECT}`,
@@ -85,6 +85,7 @@ const writeEnv = (recipient) => writeFileSync(envFile, [
   `SNAPFIX_HTTP_PORT=${ports.http}`,
   `SNAPFIX_HTTPS_PORT=${ports.https}`,
   `SNAPFIX_TLS_DIR=${slash(folders.tls)}`,
+  `SNAPFIX_SIGNIN_KEY_PASSWORD=${passwords.signin}`,
   `SNAPFIX_BACKUP_DIR=${slash(backups)}`,
   `SNAPFIX_BACKUP_RECIPIENTS=${recipient}`,
   "",
@@ -662,8 +663,17 @@ async function fromTheAzuriteStore() {
   await check("from the Azurite store, an upgrade without photos keeps the old store's volume and a backup the old release reads, "
     + "and the rollback restores it", async () => {
     const before = legacySql("SELECT count(*) FROM conversations");
+    // The older release keeps its sign-in keys in plain text; this version removes them at its first start (ADR 0023).
+    expect((await new Browser({ port: ports.legacyHttps, ca }).request("GET", "/api/auth/antiforgery")).status === 200,
+      "The older release did not answer.");
+    const [files, plain] = legacyKeys();
+    expect(files > 0 && plain === files, `Before the upgrade, ${plain} of ${files} sign-in keys are in plain text.`);
     const upgraded = upgrade(shell0());
     expect(upgraded.status === 0 && /The old Azurite container was removed/.test(upgraded.stderr), describe(upgraded));
+    expect((await new Browser({ port: ports.legacyHttps, ca }).request("GET", "/api/auth/antiforgery")).status === 200,
+      "This version did not answer.");
+    const [filesAfter, plainAfter] = legacyKeys();
+    expect(filesAfter > 0 && plainAfter === 0, `After the upgrade, ${plainAfter} of ${filesAfter} sign-in keys are in plain text.`);
     expect(containerOf("azurite") === "", "The old Azurite container is still there.");
     expect(volumeExists(`${LEGACY}_blobdata`) && volumeExists(`${LEGACY}_photos`), "A photo volume is missing.");
     expect(runningOf("api") && imageOf("api") !== previousApi, "This version does not run.");
@@ -688,6 +698,13 @@ async function fromTheAzuriteStore() {
   });
 }
 const shell0 = () => shells[0];
+
+/** How many sign-in key files the older installation's keys volume holds, and how many of them hold a key in plain text. */
+function legacyKeys() {
+  const result = run("docker", ["run", "--rm", "-v", `${LEGACY}_dpkeys:/k:ro`, "--entrypoint", "sh", `snapfix/backup:${CURRENT_TAG}`,
+    "-c", "ls /k/key-*.xml 2>/dev/null | wc -l; grep -l '<masterKey' /k/key-*.xml 2>/dev/null | wc -l"]);
+  return result.stdout.trim().split(/\s+/).map(Number);
+}
 
 try {
   await main();

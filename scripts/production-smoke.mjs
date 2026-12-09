@@ -56,6 +56,7 @@ writeFileSync(envFile, [
   `SNAPFIX_HTTP_PORT=${httpPort}`,
   `SNAPFIX_HTTPS_PORT=${httpsPort}`,
   `SNAPFIX_TLS_DIR=${slash(folders.tls)}`,
+  `SNAPFIX_SIGNIN_KEY_PASSWORD=${strongPassword()}`,
   "",
 ].join("\n"));
 
@@ -139,11 +140,21 @@ async function main() {
     const fingerprint = /SHA-256: ([0-9A-F:]{95})/.exec(made.stdout + made.stderr)?.[1];
     expect(fingerprint && status.stdout.includes(fingerprint), "status does not show the CA's fingerprint from init-ca.");
     expect(status.stdout.includes(`DNS:${SHOP_HOST},IPAddress:${lan}`), `The certificate's names: ${status.stdout}`);
-    for (const output of [made, again, issued, status]) {
+    const signin = compose(["run", "--rm", "-T", "cert", "signin-key"]);
+    expect(signin.status === 0, `signin-key: exit ${signin.status}: ${signin.stderr}`);
+    const checked = compose(["run", "--rm", "-T", "cert", "signin-key"]);
+    expect(checked.status === 0 && /opens with its password/.test(checked.stderr), `signin-key again: ${checked.stderr}`);
+    const wrong = compose(["run", "--rm", "-T", "-e", `SNAPFIX_SIGNIN_KEY_PASSWORD=${strongPassword()}`, "cert", "signin-key"]);
+    expect(wrong.status === 1 && /does not open/.test(wrong.stderr), `signin-key with another password: exit ${wrong.status}.`);
+    const short = compose(["run", "--rm", "-T", "-e", "SNAPFIX_SIGNIN_KEY_PASSWORD=short", "cert", "signin-key"]);
+    expect(short.status === 1 && /at least 20/.test(short.stderr), `signin-key with a short password: exit ${short.status}.`);
+    const password = readFileSync(envFile, "utf8").match(/^SNAPFIX_SIGNIN_KEY_PASSWORD=(.*)$/m)[1];
+    for (const output of [made, again, issued, status, signin, checked, wrong, short]) {
       expect(!/PRIVATE KEY/.test(output.stdout + output.stderr), "The tool printed a private key.");
+      expect(!(output.stdout + output.stderr).includes(password), "The tool printed the sign-in key password.");
     }
-    expect(tool("stat -c %a /ca/ca.key /tls/server.key").trim().split(/\s+/).every((mode) => mode === "400") || process.platform === "win32",
-      "A private key is readable by others.");
+    expect(tool("stat -c %a /ca/ca.key /tls/server.key /tls/signin-keys.pfx").trim().split(/\s+/).every((mode) => mode === "400")
+      || process.platform === "win32", "A private key is readable by others.");
   });
   trusted = readFileSync(join(folders.tls, "ca.crt"));
 
@@ -182,6 +193,9 @@ async function main() {
     ["a relative photo folder", "Photos__Root=photos", "Photos:Root"],
     ["any host allowed", "AllowedHosts=*", "AllowedHosts"],
     ["no persisted keys", "DataProtection__KeysPath=", "DataProtection:KeysPath"],
+    ["no sign-in key certificate", "DataProtection__CertificatePath=", "DataProtection:CertificatePath"],
+    ["a wrong sign-in key password", "DataProtection__CertificatePassword=Wrong-password-for-the-smoke-test",
+      "DataProtection:CertificatePassword"],
     ["the counter, before the wording review", "Counter__Enabled=true", "Counter:HazardWordingReviewed"],
   ];
   for (const [label, setting, named] of refusals) {
@@ -415,6 +429,37 @@ async function main() {
     const after = await browser.request("GET", "/api/shop");
     expect(after.status === 200, `With the earlier cookie after renewal, GET /api/shop returned ${after.status}.`);
     expect(after.fingerprint && after.fingerprint !== before.fingerprint, "The old certificate is still served.");
+  });
+
+  await check("sign-in keys are encrypted at rest; a refused replacement changes nothing; after a lost password, "
+    + "a replaced certificate ends earlier sign-ins once", async () => {
+    // How many key files, and how many hold a key in plain text.
+    const keys = () => mustCompose(["exec", "-T", "api", "sh", "-c",
+      "ls /var/lib/snapfix/keys/key-*.xml | wc -l; grep -l '<masterKey' /var/lib/snapfix/keys/key-*.xml | wc -l"])
+      .trim().split(/\s+/).map(Number);
+    const [files, plain] = keys();
+    expect(files > 0 && plain === 0, `${plain} of ${files} sign-in keys are stored in plain text.`);
+    // A refused replacement changes nothing, and leaves nothing half-written: the new file is moved into place only whole.
+    const certificate = () => tool("sha256sum /tls/signin-keys.pfx; ls -A /tls | grep -c '^\.signin' || true");
+    const original = certificate();
+    const refused = compose(["run", "--rm", "-T", "-e", "SNAPFIX_SIGNIN_KEY_PASSWORD=short", "cert", "signin-key-replace"]);
+    expect(refused.status === 1 && certificate() === original, `A refused replacement changed the certificate: ${refused.stderr}`);
+    expect(original.trim().split("\n").at(-1) === "0", "A temporary file was left behind.");
+    // The password lost (README "Sign-in keys"): a new one in the env file, signin-key refuses, signin-key-replace recovers.
+    writeFileSync(envFile, readFileSync(envFile, "utf8")
+      .replace(/^SNAPFIX_SIGNIN_KEY_PASSWORD=.*$/m, `SNAPFIX_SIGNIN_KEY_PASSWORD=${strongPassword()}`));
+    const lost = compose(["run", "--rm", "-T", "cert", "signin-key"]);
+    expect(lost.status === 1 && /signin-key-replace/.test(lost.stderr), `signin-key with a lost password: exit ${lost.status}.`);
+    expect(certificate() === original, "signin-key changed the certificate.");
+    mustCompose(["run", "--rm", "-T", "cert", "signin-key-replace"]);
+    expect(certificate() !== original, "The certificate was not replaced.");
+    mustCompose(["up", "-d", "--force-recreate", "--no-deps", "--wait", "api"]);
+    const old = await browser.request("GET", "/api/shop");
+    expect(old.status === 401, `With a cookie from before the replacement, GET /api/shop returned ${old.status}.`);
+    const again = await new SmokeBrowser().signIn(owner.email, owner.password);
+    expect(again === 200, `Signing in again after the replacement returned ${again}.`);
+    const [filesAfter, plainAfter] = keys();
+    expect(filesAfter > 0 && plainAfter === 0, `${plainAfter} of ${filesAfter} sign-in keys are stored in plain text.`);
   });
 }
 

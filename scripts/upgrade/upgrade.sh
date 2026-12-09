@@ -77,6 +77,8 @@ version=$(tool version-status) || { log "Upgrade not started: the database's ver
 log "Database: $version"
 case "$version" in
   fresh)
+    log "Making or checking the sign-in key certificate"
+    at "$pin" run --rm -T cert signin-key || { log "Installation not started: the sign-in key certificate (README \"Sign-in keys\")."; exit 1; }
     log "A new installation: creating the database's tables"
     at "$pin" run --rm -T migrate || { log "Installation FAILED (README \"Upgrades\")."; exit 1; }
     retag pinned
@@ -206,6 +208,11 @@ if [[ -n "$old_tool" ]]; then
 else
   at "$pin" run --rm -T backup check || { log "Backups must work first."; exit; }
 fi
+
+# Made if there is none, or checked against its password (ADR 0023). This version encrypts its sign-in keys with it and,
+# at its first start, removes any key that is not: everyone signs in again once after the upgrade from an earlier version.
+log "Making or checking the sign-in key certificate"
+at "$pin" run --rm -T cert signin-key || { log "The sign-in key certificate must work first (README \"Sign-in keys\")."; exit; }
 
 stage=backup
 if [[ -n "$legacy" ]]; then

@@ -73,11 +73,12 @@ const writeEnv = (recipients) => writeFileSync(envFile, [
   `SNAPFIX_HTTP_PORT=${ports.live.http}`,
   `SNAPFIX_HTTPS_PORT=${ports.live.https}`,
   `SNAPFIX_TLS_DIR=${slash(folders.tls)}`,
+  `SNAPFIX_SIGNIN_KEY_PASSWORD=${appPasswords.signin}`,
   `SNAPFIX_BACKUP_DIR=${slash(backups)}`,
   `SNAPFIX_BACKUP_RECIPIENTS=${recipients}`,
   "",
 ].join("\n"));
-const appPasswords = { migrator: strongPassword(), app: strongPassword() };
+const appPasswords = { migrator: strongPassword(), app: strongPassword(), signin: strongPassword() };
 
 const composeEnv = (extra = {}) => ({ COMPOSE_FILE: composeFile, ...extra });
 const compose = (project, args, { input, env } = {}) =>
@@ -245,7 +246,7 @@ async function main() {
   writeEnv(`${a} ${b}`);
 
   console.log("Starting the production stack…");
-  for (const command of ["init-ca", "issue"]) {
+  for (const command of ["init-ca", "issue", "signin-key"]) {
     mustCompose(LIVE, ["run", "--rm", "-T", "cert", command], { env: { SNAPFIX_CA_DIR: slash(folders.ca) } });
   }
   ca = readFileSync(join(folders.tls, "ca.crt"));

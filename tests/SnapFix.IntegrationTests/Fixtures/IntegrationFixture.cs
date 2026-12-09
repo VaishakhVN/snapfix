@@ -45,13 +45,16 @@ public sealed class IntegrationFixture : IAsyncLifetime
     /// What production needs on top of the test settings (ProductionGuard): no simulator, no http links, the shop's hosts
     /// and persisted keys. With <c>UseEnvironment("Production")</c>.
     /// </summary>
-    public static Dictionary<string, string> ProductionSettings(string keysPath)
+    public static Dictionary<string, string> ProductionSettings(string keysPath, SignInKeyCertificate? signInKeys = null)
     {
+        signInKeys ??= SharedSignInKeys.Value;
         var settings = new Dictionary<string, string>
         {
             ["Simulator:Enabled"] = "false",
             ["AllowedHosts"] = $"localhost;{TestCertificates.HostName};{TestCertificates.LanAddress}",
             ["DataProtection:KeysPath"] = keysPath,
+            ["DataProtection:CertificatePath"] = signInKeys.Path,
+            ["DataProtection:CertificatePassword"] = signInKeys.Password,
         };
         foreach (var (key, value) in Certificates.Value.Settings())
         {
@@ -60,6 +63,9 @@ public sealed class IntegrationFixture : IAsyncLifetime
 
         return settings;
     }
+
+    /// <summary>The sign-in key certificate production encrypts its keys with (ADR 0023).</summary>
+    private static readonly Lazy<SignInKeyCertificate> SharedSignInKeys = new(SignInKeyCertificate.Create);
 
     /// <summary>A valid HTTPS certificate from a test CA: production refuses to start without one (ADR 0016).</summary>
     private static readonly Lazy<TestCertificates> Certificates = new(() => TestCertificates.Create());
