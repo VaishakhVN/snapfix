@@ -51,6 +51,9 @@ export function WorkOrderPage() {
             <Link to={`/inbox/${order.conversationId}`}>Open the conversation</Link>
           </p>
           <h3>Photos</h3>
+          <p className="hint">
+            Every photo in this conversation when the work order was checked in. Staff did not review each photo individually.
+          </p>
           {order.photos.length === 0 && <p>No photos.</p>}
           {order.photos.length > 0 && (
             <ul aria-label="Photos">
