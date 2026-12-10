@@ -1,4 +1,6 @@
-# SnapFix: session handoff (Milestone 6 in progress)
+# SnapFix: session handoff (Milestone 7 in progress)
+
+Status: M7 check-in and work orders are in review as #105 (backend) and #106 (web, stacked on #105); neither is merged. The final M6 handoff waits for #86 to merge at its exact head, once its checks are green.
 
 Written 2026-12-09 (M6 Part A and Part B PRs 1–11 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; B12 merged; #86 next). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
@@ -122,6 +124,16 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     `backup check`, the sign-in key certificate) still recreates the API with the previous version's images, because the
     recovery restarts it: a brief interruption, not a safety issue. Not part of M6.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
+
+## M7: check-in and work orders (in review, not merged)
+
+- **#105, backend (ADR 0024):** `POST /api/appointments/{id}/check-in` makes one work order per appointment from the intake revision staff reviewed (`reviewedThrough`). A work order links the customer, the conversation, the device, the reviewed intake and the conversation's photos at that moment. `GET /api/work-orders` and `GET /api/work-orders/{id}` are tenant-scoped. The intake response now reports `revision`, the revision its fields reflect. Migration `WorkOrders` has RLS on both tables.
+- **#106, web (stacked on #105):** the check-in dialog (shows the device and symptoms, sends the revision on screen), the work-order list and detail pages, and the navigation link.
+- **Checks run locally:** `CheckInTests` (7), the guard, role and architecture tests, the format check, the refreshed OpenAPI snapshot, and the web typecheck, lint (`--max-warnings 0`) and tests (445). Mutation checks: removing the intake check, the confirmed check or the repeat check each makes a test fail.
+- **Not done:** the Playwright story (counter intake, staff confirmation, check-in, linked work order); the closure-change audit (ADR 0006: closures are owner-only, and the audit trail is M7's); a test that links photos; a two-connection test for concurrent check-ins.
+- **Owner decisions:** whether check-in links every conversation photo at that moment, as it does now, including photos that arrived after the review (the intake check does not cover photos); whether check-in needs a time window; whether the intake acceptance rule should change.
+- **Lock order:** the appointment row (shared), then the contact and the conversation (`FOR UPDATE`). Cancellation takes the appointment row first too, so no cycle is possible. That is argued in ADR 0024 and not yet tested under concurrency.
+- **Merge order:** merge #105 first, then retarget #106 to `main` and re-check its CI at its exact head. Verify `main` after each merge.
 
 ## Next action
 1. **Publication: done** on 2026-12-04. The repository is public with its full history (the owner accepted that the Gmail
