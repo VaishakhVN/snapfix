@@ -590,6 +590,15 @@ function checkOutAzuriteRelease() {
   // Relative paths: GNU tar reads "C:..." as a remote host.
   const unpacked = run("tar", ["-xf", "azurite-release.tar", "-C", "azurite-release"], { cwd: work });
   expect(unpacked.status === 0, `Unpacking the previous release failed: ${unpacked.stderr}`);
+  // The release is frozen, and its packages meet advisories published after it (NU1902, an error under warnings-as-errors),
+  // so its build would fail for reasons that have nothing to do with upgrading. The audit is off for this copy only: it is a
+  // fixture, run in a throwaway project. This version's own build keeps the audit.
+  const props = join(previousRelease, "Directory.Build.props");
+  const settings = readFileSync(props, "utf8");
+  const anchor = "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>";
+  expect(settings.includes(anchor), "The previous release's Directory.Build.props has changed: update the test.");
+  writeFileSync(props, settings.replace(anchor, `${anchor}
+    <NuGetAudit>false</NuGetAudit>`));
 }
 
 /** A conversation with one photo, as the Azurite release stored it (the row is what an upgrade looks at). */
