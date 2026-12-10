@@ -8,7 +8,7 @@
     <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
     <PackageVersion Include="NodaTime" Version="3.3.7" />
     <!-- Anthropic's official C# SDK (ADR 0011). External calls are off unless Assistant:Anthropic:LiveAccess is set. -->
-    <PackageVersion Include="Anthropic" Version="13.17.0" />
+    <PackageVersion Include="Anthropic" Version="13.20.0" />
     <!-- The two SkiaSharp packages must have the same version. -->
     <PackageVersion Include="SkiaSharp" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
