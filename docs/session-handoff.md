@@ -112,10 +112,14 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     removed by hand;
   - **full application-version downgrade protection, outstanding until numbered releases are introduced** (owner,
     2026-12-05). Only downgrades that cross a migration are refused. No Git-dependent workaround.
-  - **The database restarts during a refused upgrade (outstanding operational issue, owner 2026-12-08).** The upgrade
-    scripts run `up -d postgres` before any check that can refuse. When the database's Compose definition changed (as
-    in B10), Docker recreates the postgres container, so even an upgrade that is refused "before anything stops" restarts
-    the database briefly. The API stays up and reconnects. Seen in the B10 upgrade test; not yet fixed.
+  - **The database restarted during a refused upgrade: fixed in B12** (in review). Before the API stops, the scripts start
+    the database's container as it is (`up --no-recreate`, and `--no-deps` on `backup check`, since `compose run` recreates
+    a dependency whose definition changed); this version's definition is applied after the API has stopped. Tested from
+    the Azurite release, whose database is defined differently.
+  - **"Upgraded" without a healthy SnapFix: fixed in B12** (in review). The scripts check Docker's health status themselves
+    before saying "Installed", "Upgraded" or "the previous version runs again", never `up --wait`'s exit code alone.
+  - A refusal at the preparation stage (preflight, `backup check`, the sign-in key certificate) still recreates the API
+    with the previous version's images (recovery restarts it), a brief interruption. Not a safety issue; open.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
@@ -177,8 +181,8 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 10. **Intermittent Upgrade check failure: test fix open as [#86](https://github.com/VaishakhVN/snapfix/pull/86).** It was a
    test-observation problem, not a SnapFix defect: Compose before 5.6 can exit 0 from `up --wait` when its wait times out.
    The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
-   upgrade scripts can print "Upgraded" when SnapFix never became healthy. A separate fix for that is proposed, not
-   approved. #86 needs updating from `main` again before it can merge.
+   upgrade scripts can print "Upgraded" when SnapFix never became healthy. That fix is B12 (approved 2026-12-10, in
+   review). Once B12 is merged, #86 is updated from `main` and merged separately.
 11. **Part B PR 8, shop activation and list limits: merged** as `780be4e` ([#88](https://github.com/VaishakhVN/snapfix/pull/88))
    on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
    deviations and limitations in ADR 0021. `main` CI on it

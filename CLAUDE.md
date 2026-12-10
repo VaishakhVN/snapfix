@@ -123,4 +123,5 @@ Requirements: docs/plan.md.
 - Upgrades (ADR 0017): in production `up` never migrates, and the API starts only on a database at exactly its own version
   (`DatabaseVersionGate`). Only the upgrade script migrates: lock, pinned images, backup with the app's role kept out, then
   migrate. Never restart an older version unless the database is at exactly its version. Backup, restore and upgrade share
-  one lock.
+  one lock. The scripts say a version runs only once Docker's health check calls it healthy, never on `up --wait`'s exit code
+  alone; before the API stops, nothing recreates the database (`up --no-recreate`, `run --no-deps`).

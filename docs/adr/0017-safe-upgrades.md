@@ -76,9 +76,14 @@ Before any downtime, while SnapFix runs:
    - `newer` or `mismatch`: refused (safeguard 7);
 3. run the profile preflight with the new API, and `backup check`.
 
+Until step 4 the database's container is started as it is and never recreated (`up --no-recreate`, and `--no-deps` on every
+`run`, since `compose run` recreates a dependency whose definition changed): an upgrade refused here never restarts the
+database (M6 Part B PR 12, after B10's upgrade showed it).
+
 Then:
 4. stop the API and the photo store (since [ADR 0022](0022-photos-as-files-served-by-the-api.md), the API only; the
-   upgrade from Azurite is described there);
+   upgrade from Azurite is described there). Then apply this version's definition of the database (`up postgres`, which
+   recreates the container only if the definition changed) and wait until it is healthy;
 5. `block-app`: `ALTER ROLE snapfix_app CONNECTION LIMIT 0`, and end its sessions. The migrator still connects. Like the
    backup's own database-wide limit, this outlives a crash;
 6. take a backup with the existing tool (`backup create`), which writes, reads back and verifies it;
@@ -86,6 +91,11 @@ Then:
 8. check that the database is at the new version;
 9. move `local` to the pinned images, `unblock-app`, and start the photo store and the API (`--wait`, bounded). Check that the
    API runs the pinned image.
+
+**Health is checked by the scripts themselves** (PR 12). Compose before 5.6 can exit 0 from `up --wait` when its wait times
+out, so its exit code is never taken alone. The scripts say "Installed", "Upgraded" or "the previous version runs again" only
+once the container runs and Docker's own health check (the API's `GET /health/ready`) calls it healthy, within a further
+minute. Otherwise the run fails as for any failed health check (section 5).
 
 From step 4 to step 9 nothing can write customer data: the API is stopped, and the app's role cannot connect (safeguard 3).
 
@@ -138,7 +148,11 @@ and fails or waits (`pg_sleep`) when the migrator's role carries a test setting.
 - interruptions before and after the backup, during the migration (every shell) and after it;
 - a failing first migration, and a failing second migration (partial);
 - the rollback, and finishing by a re-run;
-- a health-check failure;
+- a health-check failure, and (through every shell) `up --wait` reporting success without a healthy service, for an
+  installation, an upgrade and a restart of the previous version (a test-only `SNAPFIX_TEST_COMPOSE_WAIT=skip` drops the
+  wait, as the Compose fault does);
+- from the Azurite release, whose database is defined differently: refused upgrades leave the database's container as it
+  was, and a successful one applies this version's definition;
 - pinning while `local` is re-tagged;
 - what is kept;
 - the downgrade refusals.

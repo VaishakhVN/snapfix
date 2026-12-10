@@ -23,10 +23,14 @@
 // - a successful upgrade runs exactly the images it built, even when snapfix/*:local is re-tagged during it, and keeps the
 //   sign-ins (Data Protection keys), the HTTPS certificate, the env file and the data;
 // - afterwards, the previous version's upgrade script refuses to downgrade, and the previous API refuses to start;
+// - when `up --wait` reports success without a healthy service (Compose before 5.6), neither an installation nor an upgrade
+//   is reported done, and the previous version is said to run again only once it is healthy (through every shell);
 // - from the last release that kept photos in Azurite (ADR 0022): an installation with photos is refused before anything
 //   stops (through every shell); interrupted, the previous release runs again with its Azurite store (through every shell);
 //   an upgrade without photos backs up with the previous release's tool, removes the Azurite container, keeps its volume and
-//   runs this version; and that backup restores with the previous release's own scripts and images (the rollback).
+//   runs this version, with this version's definition of the database; and that backup restores with the previous release's
+//   own scripts and images (the rollback). An upgrade refused before anything stops never recreates or restarts the
+//   database's container, although the releases define it differently (through every shell).
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +44,8 @@ const ROLLBACK = `${PROJECT}-rollback`;
 const RESTORE_REFUSED = `${PROJECT}-refused`;
 const LEGACY = `${PROJECT}-azurite`;
 const LEGACY_ROLLBACK = `${LEGACY}-rollback`;
-const PROJECTS = [PROJECT, ROLLBACK, RESTORE_REFUSED];
+const UNHEALTHY = `${PROJECT}-unhealthy`;
+const PROJECTS = [PROJECT, ROLLBACK, RESTORE_REFUSED, UNHEALTHY];
 // The last release that kept photos in Azurite (before ADR 0022), and its photo store's image.
 const AZURITE_RELEASE = "6506b1d816ff34b31b614c2f9b40414fd6b7c21d";
 const AZURITE_STORE = "mcr.microsoft.com/azure-storage/azurite:3.38.0";
@@ -52,7 +57,8 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "snapfix-upgrade-test-"));
 const next = join(work, "next");
 const slash = (path) => path.replaceAll("\\", "/");
-const ports = { http: 18280, https: 18643, rollbackHttp: 18281, rollbackHttps: 18644, legacyHttp: 18282, legacyHttps: 18645 };
+const ports = { http: 18280, https: 18643, rollbackHttp: 18281, rollbackHttps: 18644, legacyHttp: 18282, legacyHttps: 18645,
+  unhealthyHttp: 18283, unhealthyHttps: 18646 };
 
 const migrationsDir = ["src", "SnapFix.Api", "Infrastructure", "Persistence", "Migrations"];
 const currentMigrations = readdirSync(join(root, ...migrationsDir))
@@ -303,6 +309,28 @@ async function main() {
     thisVersionIsLocal();
   });
 
+  // `up` without its wait reports success as soon as the containers start, as `up --wait` of Compose before 5.6 does when its
+  // wait times out; a host name the certificate is not made for keeps the API from ever becoming healthy.
+  const neverHealthy = { SNAPFIX_TEST_COMPOSE_WAIT: "skip", SNAPFIX_HOSTNAME: "elsewhere.home.arpa" };
+
+  await check("a new installation that never becomes healthy is not reported as installed, through every shell", async () => {
+    // Another project on this computer, with ports of its own.
+    const env = { ...neverHealthy, SNAPFIX_PROJECT: UNHEALTHY, SNAPFIX_HTTP_PORT: `${ports.unhealthyHttp}`,
+      SNAPFIX_HTTPS_PORT: `${ports.unhealthyHttps}` };
+    try {
+      for (const sh of shells) {
+        compose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project: UNHEALTHY });
+        const result = thisVersion(sh, { env });
+        expect(result.status === 1 && /Installation FAILED: SnapFix did not start/.test(output(result))
+          && !/Installed\./.test(output(result)), `${sh.name}: ${describe(result)}`);
+      }
+    } finally {
+      compose(["--profile", "tools", "down", "-v", "--remove-orphans"], { project: UNHEALTHY });
+      for (const image of IMAGES) run("docker", ["tag", `snapfix/${image}:${CURRENT_TAG}`, `snapfix/${image}:local`]);
+    }
+    expect(apiRunning() && apiImage() === imageId(`snapfix/api:${CURRENT_TAG}`), "The installation under test changed.");
+  });
+
   // A shop: its owner signed in, staff, a service.
   const owner = { email: "owner@upgrade.test", password: strongPassword() };
   const admin = (args, password) =>
@@ -430,6 +458,28 @@ async function main() {
     expect(apiRunning() && latest() === SECOND, "The next version does not run.");
     expect(await signedIn(), "The owner's sign-in does not work after the upgrade.");
   };
+
+  await check("when `up --wait` reports success but this version never becomes healthy, an upgrade stops without saying "
+    + "Upgraded, through every shell", async () => {
+    for (const sh of shells) {
+      const result = nextVersion(sh, { env: neverHealthy });
+      expect(!/Upgraded\./.test(output(result)), `${sh.name}: it said Upgraded: ${describe(result)}`);
+      stoppedUpgraded(result);
+      await finishes();
+      backToThisVersion();
+    }
+  });
+
+  await check("interrupted before its backup, an upgrade says the previous version runs again only once it is healthy, "
+    + "through every shell", async () => {
+    for (const sh of shells) {
+      const result = nextVersion(sh, { env: { ...neverHealthy, SNAPFIX_TEST_FAULT: "before-backup:fail" } });
+      expect(result.status === 4 && /the previous version did not start again/.test(output(result))
+        && !/the previous version runs again/.test(output(result)), `${sh.name}: ${describe(result)}`);
+      mustCompose(["up", "-d", "--wait", "--no-deps", "api"]);
+      await previousRunsAsBefore(before);
+    }
+  });
 
   await check("interrupted after the migration, an upgrade stops, never starts the previous version, and finishes when run again",
     async () => {
@@ -567,6 +617,15 @@ const runningOf = (service) => {
   const id = containerOf(service);
   return id !== "" && run("docker", ["inspect", "-f", "{{.State.Running}}", id]).stdout.trim() === "true";
 };
+/** The database's container and when it started: a recreated or restarted one differs. */
+const databaseStart = () => {
+  const id = containerOf("postgres");
+  return `${id} ${run("docker", ["inspect", "-f", "{{.State.StartedAt}}", id]).stdout.trim()}`;
+};
+/** The definition the database's container was made from, and this version's definition of it (Compose's config hash). */
+const databaseHash = () =>
+  run("docker", ["inspect", "-f", '{{index .Config.Labels "com.docker.compose.config-hash"}}', containerOf("postgres")]).stdout.trim();
+const modelHash = () => legacyCompose(["config", "--hash", "postgres"]).stdout.trim().split(/\s+/).at(-1);
 const imageOf = (service) => {
   const id = containerOf(service);
   return id ? run("docker", ["inspect", "-f", "{{.Image}}", id]).stdout.trim() : "";
@@ -645,6 +704,9 @@ async function fromTheAzuriteStore() {
 
   await check("from the Azurite store, an installation with photos is refused before anything stops, through every shell", async () => {
     const started = run("docker", ["inspect", "-f", "{{.State.StartedAt}}", containerOf("api")]).stdout.trim();
+    const database = databaseStart();
+    expect(databaseHash() && databaseHash() !== modelHash(),
+      "The two releases define the database alike: these checks need definitions that differ.");
     for (const sh of shells) {
       const refused = upgrade(sh);
       expect(refused.status === 1 && /REFUSED: this installation keeps 1 photos in the older Azurite photo store/.test(refused.stderr)
@@ -653,11 +715,24 @@ async function fromTheAzuriteStore() {
       expect(run("docker", ["inspect", "-f", "{{.State.StartedAt}}", containerOf("api")]).stdout.trim() === started,
         `${sh.name}: the API was restarted.`);
     }
+    expect(databaseStart() === database, "The database's container was recreated or restarted.");
     expect(legacySql("SELECT count(*) FROM message_photos") === "1", "The photo's row changed.");
   });
 
   // From here on, an installation without photos: the row goes, as its clean-up job would remove it.
   legacySql("DELETE FROM message_photos");
+
+  await check("from the Azurite store, an upgrade refused after its checks have run leaves the database's container as it was, "
+    + "through every shell", async () => {
+    const database = databaseStart();
+    for (const sh of shells) {
+      const refused = upgrade(sh, { SNAPFIX_SIGNIN_KEY_PASSWORD: strongPassword() });
+      expect(refused.status !== 0 && /The sign-in key certificate must work first/.test(output(refused)), `${sh.name}: ${describe(refused)}`);
+      expect(databaseStart() === database, `${sh.name}: the database's container was recreated or restarted.`);
+      expect(runningOf("api") && runningOf("azurite") && imageOf("api") === previousApi,
+        `${sh.name}: the Azurite release does not run with its store.`);
+    }
+  });
 
   await check("from the Azurite store, an interrupted upgrade runs the previous release again with its store, through every shell",
     async () => {
@@ -686,6 +761,7 @@ async function fromTheAzuriteStore() {
     expect(containerOf("azurite") === "", "The old Azurite container is still there.");
     expect(volumeExists(`${LEGACY}_blobdata`) && volumeExists(`${LEGACY}_photos`), "A photo volume is missing.");
     expect(runningOf("api") && imageOf("api") !== previousApi, "This version does not run.");
+    expect(databaseHash() === modelHash(), "This version's definition of the database was not applied.");
     const backup = /Backup taken and read back: (snapfix-\d{8}T\d{6}Z\.age)/.exec(upgraded.stderr)?.[1];
     const stamp = /before-upgrade-(\d{8}T\d{6}Z)/.exec(upgraded.stderr)?.[1];
     expect(backup && stamp, "The upgrade does not name its backup and the previous images.");
