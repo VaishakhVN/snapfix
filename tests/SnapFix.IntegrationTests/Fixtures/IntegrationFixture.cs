@@ -1,14 +1,10 @@
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SnapFix.Api.Infrastructure.Persistence;
-using SnapFix.Api.Infrastructure.Storage;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Operations;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.TestSupport;
-using Testcontainers.Azurite;
 using Testcontainers.PostgreSql;
 
 [assembly: AssemblyFixture(typeof(IntegrationFixture))]
@@ -33,39 +29,32 @@ public sealed class IntegrationFixture : IAsyncLifetime
         .WithEnvironment("SNAPFIX_APP_PASSWORD", AppPassword)
         .Build();
 
-    /// <summary>
-    /// An account of the tests' own, not Azurite's published one, so that an API can run here in Production too
-    /// (ProductionGuard refuses the published key).
-    /// </summary>
-    public const string StorageAccount = "snapfixtests";
-
-    private static readonly string StorageKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
-
-    private readonly AzuriteContainer _storage = new AzuriteBuilder("mcr.microsoft.com/azure-storage/azurite:3.38.0")
-        .WithEnvironment("AZURITE_ACCOUNTS", $"{StorageAccount}:{StorageKey}")
-        .Build();
+    /// <summary>The tests' photo store: a folder of this run's own, removed at the end.</summary>
+    public static readonly string PhotoRoot =
+        Path.Combine(Path.GetTempPath(), $"snapfix-test-photos-{Guid.NewGuid():N}");
 
     private SnapFixApiFactory? _api;
 
     /// <summary>
-    /// The tests' own storage account. Every API under test uses the same storage, because any of them may run a cleanup
-    /// job.
+    /// The tests' photo store. Every API under test uses the same one, because any of them may run a cleanup job.
     /// </summary>
-    public static IReadOnlyDictionary<string, string?> StorageSettings { get; private set; } = new Dictionary<string, string?>();
+    public static IReadOnlyDictionary<string, string?> StorageSettings { get; } =
+        new Dictionary<string, string?> { ["Photos:Root"] = PhotoRoot };
 
     /// <summary>
     /// What production needs on top of the test settings (ProductionGuard): no simulator, no http links, the shop's hosts
     /// and persisted keys. With <c>UseEnvironment("Production")</c>.
     /// </summary>
-    public static Dictionary<string, string> ProductionSettings(string keysPath)
+    public static Dictionary<string, string> ProductionSettings(string keysPath, SignInKeyCertificate? signInKeys = null)
     {
+        signInKeys ??= SharedSignInKeys.Value;
         var settings = new Dictionary<string, string>
         {
             ["Simulator:Enabled"] = "false",
-            ["Storage:AllowHttpLinks"] = "false",
-            ["Storage:PublicEndpoint"] = $"https://storage.example.test/{StorageAccount}",
             ["AllowedHosts"] = $"localhost;{TestCertificates.HostName};{TestCertificates.LanAddress}",
             ["DataProtection:KeysPath"] = keysPath,
+            ["DataProtection:CertificatePath"] = signInKeys.Path,
+            ["DataProtection:CertificatePassword"] = signInKeys.Password,
         };
         foreach (var (key, value) in Certificates.Value.Settings())
         {
@@ -74,6 +63,9 @@ public sealed class IntegrationFixture : IAsyncLifetime
 
         return settings;
     }
+
+    /// <summary>The sign-in key certificate production encrypts its keys with (ADR 0023).</summary>
+    private static readonly Lazy<SignInKeyCertificate> SharedSignInKeys = new(SignInKeyCertificate.Create);
 
     /// <summary>A valid HTTPS certificate from a test CA: production refuses to start without one (ADR 0016).</summary>
     private static readonly Lazy<TestCertificates> Certificates = new(() => TestCertificates.Create());
@@ -189,16 +181,7 @@ public sealed class IntegrationFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        await Task.WhenAll(_container.StartAsync(), _storage.StartAsync());
-        var endpoint = new UriBuilder(_storage.GetBlobEndpoint()) { Path = StorageAccount }.Uri.ToString().TrimEnd('/');
-        StorageSettings = new Dictionary<string, string?>
-        {
-            ["Storage:ServiceEndpoint"] = endpoint,
-            ["Storage:PublicEndpoint"] = endpoint,
-            ["Storage:AccountName"] = StorageAccount,
-            ["Storage:AccountKey"] = StorageKey,
-            ["Storage:AllowHttpLinks"] = "true",
-        };
+        await _container.StartAsync();
 
         var options = new DbContextOptionsBuilder<AppDbContext>();
         AppDbContext.Configure(options, MigratorConnectionString);
@@ -211,7 +194,6 @@ public sealed class IntegrationFixture : IAsyncLifetime
 
         _api = new SnapFixApiFactory(AppConnectionString());
         await ShopProvisioner.EnsureRolesAsync(_api.Services);
-        await _api.Services.GetRequiredService<BlobStore>().EnsureContainerAsync(CancellationToken.None);
     }
 
     public async ValueTask DisposeAsync()
@@ -222,7 +204,10 @@ public sealed class IntegrationFixture : IAsyncLifetime
         }
 
         await _container.DisposeAsync();
-        await _storage.DisposeAsync();
+        if (Directory.Exists(PhotoRoot))
+        {
+            Directory.Delete(PhotoRoot, recursive: true);
+        }
     }
 
     private string ConnectionString(string username, string password) =>

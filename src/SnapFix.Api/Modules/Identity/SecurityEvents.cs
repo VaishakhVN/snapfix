@@ -15,8 +15,20 @@ public static class SecurityEvents
     public const string AccountDisabled = "account-disabled";
     public const string AccountEnabled = "account-enabled";
     public const string OwnerReset = "password-reset-by-owner";
+    public const string ShopDeactivation = "shop-deactivated";
+    public const string ShopReactivation = "shop-reactivated";
 
     public static ILogger Logger(this ILoggerFactory loggers) => loggers.CreateLogger(Category);
+
+    /// <summary>The shop computer's <c>admin deactivate-shop</c> committed (ADR 0021). Written after the commit.</summary>
+    public static void ShopDeactivated(ILogger logger, Guid tenantId, int withdrawnReplies) =>
+        logger.LogWarning(
+            "Security event {SecurityEvent}: shop {TenantId}; every sign-in ended, {WithdrawnReplies} queued replies withdrawn",
+            ShopDeactivation, tenantId, withdrawnReplies);
+
+    /// <summary>The shop computer's <c>admin activate-shop</c> committed (ADR 0021). Written after the commit.</summary>
+    public static void ShopReactivated(ILogger logger, Guid tenantId) =>
+        logger.LogWarning("Security event {SecurityEvent}: shop {TenantId}", ShopReactivation, tenantId);
 
     /// <summary>The shop computer's <c>admin reset-password</c> set a new password; every sign-in of the account ended.</summary>
     public static void PasswordReset(ILogger logger, Guid userId, Guid tenantId) =>

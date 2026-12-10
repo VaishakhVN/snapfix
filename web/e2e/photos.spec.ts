@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addPhoto, createDisposableShop, password, stackLogs } from "./disposableShop";
+import { addPhoto, createDisposableShop, password, photoRoot, stackLogs } from "./disposableShop";
 
 // 2 x 1 pixels, so the size shows that this image, and not a placeholder, was drawn.
 const png = Buffer.from(
@@ -7,9 +7,10 @@ const png = Buffer.from(
   "base64",
 );
 
-test("a photo link opens in the app's own page and stays out of the logs", async ({ page }) => {
+test("a photo comes from the API, shows in the app's own page, and its file stays out of the logs", async ({ page }) => {
   const shop = createDisposableShop();
-  const path = await addPhoto(shop, png);
+  const path = addPhoto(shop, png);
+  expect((await page.request.get(path)).status()).toBe(401);
   await page.goto("/login");
   await page.getByLabel("Email").fill(shop.staffEmail);
   await page.getByLabel("Password").fill(password);
@@ -18,9 +19,11 @@ test("a photo link opens in the app's own page and stays out of the logs", async
 
   const response = await page.request.get(path);
   expect(response.status()).toBe(200);
-  const { url } = (await response.json()) as { url: string };
+  expect(response.headers()["content-type"]).toBe("image/png");
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  expect(Buffer.from(await response.body()).equals(png)).toBe(true);
 
-  // An image element, as the inbox will use, so the page's Content-Security-Policy decides.
+  // An image element, as the inbox uses, so the page's Content-Security-Policy decides.
   const widthOf = (src: string) =>
     page.evaluate(
       (source) =>
@@ -32,15 +35,10 @@ test("a photo link opens in the app's own page and stays out of the logs", async
         }),
       src,
     );
-  expect(await widthOf(url)).toBe(2);
+  expect(await widthOf(path)).toBe(2);
   const blocked = page.waitForEvent("console", (m) => /Content.Security.Policy/i.test(m.text()));
-  expect(await widthOf("http://127.0.0.1:8080/favicon.ico")).toBe(0); // any other origin
+  expect(await widthOf("http://127.0.0.1:10000/favicon.ico")).toBe(0); // any other origin
   await blocked;
 
-  const signature = new URL(url).search.split("sig=")[1] ?? "";
-  expect(signature).not.toBe("");
-  const logs = stackLogs();
-  expect(logs).toContain("azurite");
-  expect(logs).not.toContain(signature);
-  expect(logs).not.toContain("sig=");
+  expect(stackLogs()).not.toContain(photoRoot);
 });

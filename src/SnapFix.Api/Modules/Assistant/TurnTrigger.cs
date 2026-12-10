@@ -5,6 +5,8 @@ using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Assistant.Domain;
 using SnapFix.Api.Modules.Conversations.Contracts;
 
+using SnapFix.Api.Modules.Shops.Contracts;
+
 namespace SnapFix.Api.Modules.Assistant;
 
 /// <summary>
@@ -21,6 +23,7 @@ internal sealed class TurnTrigger(
     ITenantContext tenant,
     ITurnConversations conversations,
     TurnEndings endings,
+    IShopStatus shops,
     IHazardCheck hazards,
     JobEnqueuer jobs,
     TimeProvider time,
@@ -44,6 +47,14 @@ internal sealed class TurnTrigger(
         {
             // The caller holds the contact and the conversation, in that order.
             await endings.EndWithHazardAsync(turn, hazard, cancellationToken);
+            return;
+        }
+
+        // A shop deactivated since ingestion checked it (ADR 0021). After the switch is held and the hazard checked, so that
+        // the turn is either seen by the deactivation, as stale, or sees it.
+        if (!await shops.IsActiveAsync(tenant.TenantId, cancellationToken))
+        {
+            await endings.EndAsync(turn, TurnOutcome.Discarded, null, cancellationToken);
             return;
         }
 

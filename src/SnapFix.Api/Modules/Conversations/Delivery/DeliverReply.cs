@@ -3,6 +3,7 @@ using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Conversations.Domain;
+using SnapFix.Api.Modules.Shops.Contracts;
 
 namespace SnapFix.Api.Modules.Conversations.Delivery;
 
@@ -16,6 +17,7 @@ internal sealed class DeliverReply(
     TenantUnitOfWork unitOfWork,
     ContactConsent consent,
     JobLease lease,
+    IShopStatus shops,
     IEnumerable<IOutboundChannel> channels) : IJobHandler
 {
     public const string Kind = "deliver-reply";
@@ -26,26 +28,38 @@ internal sealed class DeliverReply(
     public async Task<JobCompletion> HandleAsync(JobContext job, CancellationToken cancellationToken)
     {
         Reply reply;
-        bool isOptedOut;
-        bool mayHandOver;
+        bool isOptedOut = false;
+        bool mayHandOver = false;
         // Not one snapshot: each answer must be as fresh as possible.
         await using (var transaction = await unitOfWork.BeginAsync(cancellationToken))
         {
             reply = await ReadAsync(job.SubjectId, cancellationToken);
-            mayHandOver = await TryBeginAttemptAsync(reply.Id, cancellationToken); // may wait, so before the opt-out
-            isOptedOut = await consent.IsOptedOutAsync(reply.ContactId, cancellationToken);
 
-            // Last, so that as little as possible lies between the answer and the hand-over.
-            if (!await lease.IsHeldAsync(cancellationToken))
+            // An inactive shop sends nothing, and the reply is withdrawn for good, so that nothing queued before or while
+            // the shop was inactive goes out after it is reactivated (ADR 0021). Deactivating withdraws the queued replies
+            // too; this covers one queued after that. A withdrawal and an attempt update the same row, as below.
+            if (!await shops.IsActiveAsync(job.TenantId, cancellationToken))
             {
-                throw new InvalidOperationException("The job's lease was lost before the hand-over.");
-            }
-
-            // Not committed for an opted-out customer, so that it does not count as an attempt.
-            mayHandOver &= !isOptedOut;
-            if (mayHandOver)
-            {
+                await WithdrawAsync(reply.Id, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
+            }
+            else
+            {
+                mayHandOver = await TryBeginAttemptAsync(reply.Id, cancellationToken); // may wait, so before the opt-out
+                isOptedOut = await consent.IsOptedOutAsync(reply.ContactId, cancellationToken);
+
+                // Last, so that as little as possible lies between the answer and the hand-over.
+                if (!await lease.IsHeldAsync(cancellationToken))
+                {
+                    throw new InvalidOperationException("The job's lease was lost before the hand-over.");
+                }
+
+                // Not committed for an opted-out customer, so that it does not count as an attempt.
+                mayHandOver &= !isOptedOut;
+                if (mayHandOver)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
             }
         }
 
@@ -120,6 +134,10 @@ internal sealed class DeliverReply(
             .ExecuteUpdateAsync(
                 s => s.SetProperty(m => m.DeliveryAttemptedAt, m => m.DeliveryAttemptedAt ?? DateTimeOffset.UtcNow),
                 cancellationToken) == 1;
+
+    private Task<int> WithdrawAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Set<Message>().Where(m => m.Id == id && m.Status == DeliveryStatus.Queued && m.WithdrawnAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.WithdrawnAt, DateTimeOffset.UtcNow), cancellationToken);
 
     private Task<int> SetStatusAsync(Guid id, DeliveryStatus status, CancellationToken cancellationToken) =>
         db.Set<Message>().Where(m => m.Id == id && m.Status == DeliveryStatus.Queued)

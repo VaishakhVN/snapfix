@@ -6,8 +6,13 @@
 #   issue       make the server's certificate for SNAPFIX_HOSTNAME and SNAPFIX_LAN_IP, signed by the CA in /ca, and install it in
 #               /tls with the CA's public certificate. Run again to renew
 #   status      the CA's fingerprints, and the server certificate's names and expiry, from /tls (the CA is not needed)
+#   signin-key  make the sign-in key certificate (ADR 0023) in /tls if there is none, never overwriting one; if there is one,
+#               check that SNAPFIX_SIGNIN_KEY_PASSWORD opens it. The upgrade script runs it before anything stops
+#   signin-key-replace
+#               replace it (renewal, or a lost password): at the API's next start every sign-in ends once
 #
-# The CA's private key never leaves /ca: only its public certificate is copied to /tls. Nothing printed holds a private key.
+# The CA's private key never leaves /ca: only its public certificate is copied to /tls. Nothing printed holds a private key
+# or a password. The sign-in key certificate is not the HTTPS one and needs no CA: it only encrypts the API's sign-in keys.
 # Exit codes: 0 done, 1 refused or failed, 3 (status) the certificate expires within 30 days or has expired.
 set -Eeuo pipefail
 umask 077
@@ -19,6 +24,8 @@ readonly CA_DAYS=1825          # five years
 readonly SERVER_DAYS=397       # within every platform's limit for server certificates
 readonly WARN_DAYS=30
 readonly APP_UID=1654          # the API's user in its image (aspnet's APP_UID)
+readonly SIGNIN_KEY=signin-keys.pfx
+readonly SIGNIN_DAYS=3650      # ten years: it only encrypts keys at rest, and replacing it signs everyone out
 
 say() { printf '%s\n' "$*" >&2; }
 fail() { say "ERROR: $*"; exit 1; }
@@ -136,10 +143,63 @@ status() {
   fi
 }
 
+signin_password() {
+  local password=${SNAPFIX_SIGNIN_KEY_PASSWORD:-}
+  ((${#password} >= 20)) || fail "SNAPFIX_SIGNIN_KEY_PASSWORD must be set in the env file, at least 20 characters (README \"Sign-in keys\")."
+}
+
+# Opens the certificate with the password and checks that it holds an RSA key. Prints nothing of either.
+signin_key_opens() {
+  local text
+  text=$(openssl pkcs12 -in "$1" -passin env:SNAPFIX_SIGNIN_KEY_PASSWORD -nocerts -nodes 2>/dev/null |
+    openssl pkey -noout -text 2>/dev/null) || return 1
+  [[ "$text" == *"Private-Key: (3072 bit"* ]]
+}
+
+make_signin_key() {
+  local tmp
+  tmp=$(mktemp -d "$TLS_DIR/.signin.XXXXXX")
+  # shellcheck disable=SC2064 # as in init_ca
+  trap "rm -rf '$tmp'" EXIT
+  openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days "$SIGNIN_DAYS" -subj "/CN=SnapFix sign-in keys"     -addext keyUsage=critical,keyEncipherment -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
+  openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -name "SnapFix sign-in keys"     -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256 -passout env:SNAPFIX_SIGNIN_KEY_PASSWORD -out "$tmp/$SIGNIN_KEY"
+  rm -f "$tmp/key.pem"
+  signin_key_opens "$tmp/$SIGNIN_KEY" || fail "The new sign-in key certificate does not open with its password."
+  # The API's user reads it; no one else does (on a Linux disk; on Windows the folder's own permissions apply).
+  chown "$APP_UID:$APP_UID" "$tmp/$SIGNIN_KEY" 2>/dev/null || true
+  chmod 0400 "$tmp/$SIGNIN_KEY"
+  mv -f "$tmp/$SIGNIN_KEY" "$TLS_DIR/$SIGNIN_KEY"
+  sync "$TLS_DIR"
+}
+
+signin_key() {
+  signin_password
+  [[ -d "$TLS_DIR" ]] || fail "The certificate folder (SNAPFIX_TLS_DIR) is not mounted."
+  if [[ -e "$TLS_DIR/$SIGNIN_KEY" ]]; then
+    signin_key_opens "$TLS_DIR/$SIGNIN_KEY" ||
+      fail "The sign-in key certificate does not open with SNAPFIX_SIGNIN_KEY_PASSWORD. Restore the right password, or replace the certificate with signin-key-replace (everyone signs in again)."
+    say "The sign-in key certificate is in place and opens with its password."
+    return
+  fi
+  [[ -w "$TLS_DIR" ]] || fail "The certificate folder (SNAPFIX_TLS_DIR) is not writable."
+  make_signin_key
+  say "Made the sign-in key certificate. The API encrypts its sign-in keys with it from its next start."
+}
+
+signin_key_replace() {
+  signin_password
+  [[ -d "$TLS_DIR" && -w "$TLS_DIR" ]] || fail "The certificate folder (SNAPFIX_TLS_DIR) is not writable."
+  make_signin_key
+  say "Replaced the sign-in key certificate. Restart the API to use it; every sign-in then ends once:"
+  say "  docker compose -f docker-compose.prod.yml --env-file .env.production up -d --force-recreate --no-deps --wait api"
+}
+
 command=${1:-}
 case "$command" in
   init-ca) init_ca ;;
   issue) issue ;;
   status) status ;;
+  signin-key) signin_key ;;
+  signin-key-replace) signin_key_replace ;;
   *) fail "Unknown command. See the comments at the top of snapfix-cert.sh." ;;
 esac

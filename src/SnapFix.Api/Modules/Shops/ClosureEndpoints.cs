@@ -22,7 +22,8 @@ public static class ClosureEndpoints
         closures.MapPost("/", CreateClosure)
             .WithName("CreateClosure")
             .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
-            .ClassifyWrite(WriteKind.Configuration);
+            .ClassifyWrite(WriteKind.Configuration)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         closures.MapPut("/{id:guid}", UpdateClosure)
             .WithName("UpdateClosure")
             .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
@@ -38,16 +39,23 @@ public static class ClosureEndpoints
     }
 
     /// <summary>Returns every closure as entered, earliest first.</summary>
-    internal static async Task<Ok<List<ClosureResponse>>> GetClosures(AppDbContext db, CancellationToken cancellationToken) =>
-        TypedResults.Ok(await db.ShopClosures.AsNoTracking()
+    /// <summary>Upcoming closures, and those of the last 90 days (ADR 0021).</summary>
+    internal static async Task<Ok<List<ClosureResponse>>> GetClosures(
+        AppDbContext db, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var since = Today(time).AddDays(-ListLimits.PastClosureDays);
+        return TypedResults.Ok(await db.ShopClosures.AsNoTracking()
+            .Where(c => c.LastDate >= since)
             .OrderBy(c => c.FirstDate).ThenBy(c => c.StartMinute ?? 0).ThenBy(c => c.Id)
             .Select(c => new ClosureResponse(
                 c.Id, c.Version, c.FirstDate, c.LastDate, c.StartMinute, c.EndMinute, c.Reason))
             .ToListAsync(cancellationToken));
+    }
 
     /// <summary>Adds a closure. Owner only. It may overlap others.</summary>
-    internal static async Task<Results<Created<ClosureResponse>, ValidationProblem>> CreateClosure(
-        CreateClosureRequest request, AppDbContext db, ITenantContext tenant, CancellationToken cancellationToken)
+    internal static async Task<Results<Created<ClosureResponse>, ValidationProblem, ProblemHttpResult>> CreateClosure(
+        CreateClosureRequest request, AppDbContext db, ITenantContext tenant, TimeProvider time,
+        CancellationToken cancellationToken)
     {
         var errors = ClosureRules.Validate(
             request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
@@ -59,6 +67,11 @@ public static class ClosureEndpoints
         var closure = ShopClosure.Create(
             tenant.TenantId, request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
         await WaitForBookingsAsync(db, tenant, cancellationToken);
+        if (await IsFullAsync(db, tenant, time, request.LastDate, null, cancellationToken))
+        {
+            return Full();
+        }
+
         db.ShopClosures.Add(closure);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -71,7 +84,8 @@ public static class ClosureEndpoints
 
     /// <summary>Replaces one closure. Owner only. The version must be the one the edit was based on.</summary>
     internal static async Task<Results<Ok<ClosureResponse>, ValidationProblem, ProblemHttpResult>> UpdateClosure(
-        Guid id, UpdateClosureRequest request, AppDbContext db, ITenantContext tenant, CancellationToken cancellationToken)
+        Guid id, UpdateClosureRequest request, AppDbContext db, ITenantContext tenant, TimeProvider time,
+        CancellationToken cancellationToken)
     {
         var errors = ClosureRules.Validate(
             request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
@@ -82,6 +96,10 @@ public static class ClosureEndpoints
         }
 
         await WaitForBookingsAsync(db, tenant, cancellationToken);
+        if (await IsFullAsync(db, tenant, time, request.LastDate, id, cancellationToken))
+        {
+            return Full();
+        }
 
         // One conditional statement: a competing save makes this wait and then re-check the version.
         var reason = ClosureRules.NormalizeReason(request.Reason);
@@ -120,6 +138,26 @@ public static class ClosureEndpoints
 
         return deleted == 0 ? await MissingOrStaleAsync(id, db, cancellationToken) : TypedResults.NoContent();
     }
+
+    private static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime).AddDays(-1);
+
+    /// <summary>Whether an upcoming closure would be one too many. Past ones never count. <paramref name="except"/> is being edited.</summary>
+    private static async Task<bool> IsFullAsync(
+        AppDbContext db, ITenantContext tenant, TimeProvider time, DateOnly lastDate, Guid? except,
+        CancellationToken cancellationToken)
+    {
+        var today = Today(time);
+        if (lastDate < today)
+        {
+            return false;
+        }
+
+        await ListLimits.LockAsync(db, tenant.TenantId, "closures", cancellationToken);
+        return await db.ShopClosures.CountAsync(c => c.LastDate >= today && c.Id != except, cancellationToken)
+            >= ListLimits.UpcomingClosures;
+    }
+
+    private static ProblemHttpResult Full() => ListLimits.Reached("upcoming closures", ListLimits.UpcomingClosures);
 
     /// <summary>A booking in progress has read the closures, so a save must come before or after it (ADR 0006).</summary>
     private static Task<int> WaitForBookingsAsync(

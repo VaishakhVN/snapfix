@@ -22,16 +22,16 @@ return args switch
 static async Task<int> ServeAsync(string[] args)
 {
     var builder = WebApplication.CreateBuilder(args);
-    builder.Services.AddBlobStorage(builder.Configuration);
+    builder.Services.AddPhotoStore(builder.Configuration);
     builder.Services.AddPhotoRequestLimits();
     builder.Services.AddSingleton<PhotoDecodeGate>();
     builder.Services.AddSingleton(services => new PhotoProcessor(services.GetRequiredService<PhotoDecodeGate>()));
     builder.Services.AddSingleton<ModelImagePreparer>();
     var app = builder.Build();
-    await app.Services.GetRequiredService<BlobStore>().EnsureContainerAsync(CancellationToken.None);
+    app.Services.GetRequiredService<PhotoStore>().Prepare(TimeProvider.System);
     app.UseRequestLimits();
 
-    app.MapPost("/photos", async (HttpRequest request, PhotoProcessor processor, BlobStore blobs, CancellationToken ct) =>
+    app.MapPost("/photos", async (HttpRequest request, PhotoProcessor processor, PhotoStore store, CancellationToken ct) =>
     {
         var boundary = request.ContentType!.Split("boundary=")[1].Trim('"');
         var reader = new MultipartReader(boundary, request.Body);
@@ -58,7 +58,7 @@ static async Task<int> ServeAsync(string[] args)
 
         foreach (var photo in photos)
         {
-            await blobs.UploadAsync($"{Guid.Empty}/{Guid.NewGuid()}", photo.Content, photo.ContentType, ct);
+            await store.UploadAsync(MeasuredShop, Guid.NewGuid(), photo.Content, ct);
         }
 
         GC.KeepAlive(inputs);
@@ -67,14 +67,14 @@ static async Task<int> ServeAsync(string[] args)
 
     // As a turn prepares its photos (TurnPhotos, ADR 0010), without the database lookup before it: one stored file at a
     // time, each dropped once its image is prepared, all images kept until the attempt ends.
-    app.MapPost("/prepare", async (string[] names, ModelImagePreparer preparer, BlobStore blobs, CancellationToken ct) =>
+    app.MapPost("/prepare", async (Guid[] names, ModelImagePreparer preparer, PhotoStore store, CancellationToken ct) =>
     {
         var limits = new ImageLimits(1568, 1_150_000, 1024 * 1024, 3 * 1024 * 1024); // TurnLimits.Images
         var images = new List<string>();
         long total = 0;
         foreach (var name in names)
         {
-            var stored = await blobs.DownloadAsync(name, PhotoRules.MaxStoredBytes, ct);
+            var stored = await store.DownloadAsync(MeasuredShop, name, PhotoRules.MaxStoredBytes, ct);
             var image = stored is null ? null : await preparer.PrepareAsync(stored, limits, ct);
             if (image is null)
             {
@@ -187,8 +187,8 @@ static async Task<int> LoadAsync(string url, string directory, string format)
 // files are cleaned and uploaded here, in the loading container, so that only preparing is measured.
 static async Task<int> LoadPrepareAsync(string url, string directory, string format)
 {
-    var storage = new ConfigurationBuilder().AddEnvironmentVariables().Build().GetSection("Storage").Get<StorageOptions>()!;
-    var blobs = new BlobStore(Microsoft.Extensions.Options.Options.Create(storage));
+    var storage = new ConfigurationBuilder().AddEnvironmentVariables().Build().GetSection("Photos").Get<PhotoStoreOptions>()!;
+    var store = new PhotoStore(Microsoft.Extensions.Options.Options.Create(storage));
     using var gate = new PhotoDecodeGate();
     var input = await File.ReadAllBytesAsync(Path.Combine(directory, $"{format}.bin"));
     var clean = (await new PhotoProcessor(gate).ProcessAsync(input, CancellationToken.None)).Photo!;
@@ -211,13 +211,13 @@ static async Task<int> LoadPrepareAsync(string url, string directory, string for
     var succeeded = true;
     for (var round = 1; round <= 3; round++)
     {
-        var slots = new List<string[]>();
+        var slots = new List<Guid[]>();
         for (var slot = 0; slot < 2; slot++)
         {
-            var names = Enumerable.Range(0, 3).Select(_ => $"{Guid.Empty}/{Guid.NewGuid()}").ToArray();
+            var names = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
             foreach (var name in names)
             {
-                await blobs.UploadAsync(name, clean.Content, clean.ContentType, CancellationToken.None);
+                await store.UploadAsync(MeasuredShop, name, clean.Content, CancellationToken.None);
             }
 
             slots.Add(names);
@@ -324,4 +324,10 @@ static async Task<int> LoadApiAsync(string url, string directory, string format,
 
         return response;
     }
+}
+
+/// <summary>The shop the measurement stores its photos under: an ID of its own, never a real shop's.</summary>
+internal partial class Program
+{
+    private static readonly Guid MeasuredShop = new("00000000-0000-0000-0000-00000000f00d");
 }

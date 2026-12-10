@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Assistant.Domain;
 using SnapFix.Api.Modules.Conversations.Contracts;
 
@@ -9,7 +10,7 @@ namespace SnapFix.Api.Modules.Assistant;
 /// How a turn ends, shared by the turn's job and by the ingestion of a hazard (ADR 0007). The caller holds the locks:
 /// contact, then conversation.
 /// </summary>
-internal sealed class TurnEndings(AppDbContext db, ITurnConversations conversations, TimeProvider time)
+internal sealed class TurnEndings(AppDbContext db, ITenantContext tenant, ITurnConversations conversations, TimeProvider time)
 {
     /// <summary>
     /// A newer message does not stop a hazard. Anything else that would stop a reply stops the text, but staff still see it,
@@ -69,6 +70,14 @@ internal sealed class TurnEndings(AppDbContext db, ITurnConversations conversati
             && !state.IsOptedOut && state.ConsentSequence == turn.ConsentSequence;
     }
 
-    public Task<AssistantSettings?> ReadSettingsAsync(CancellationToken cancellationToken) =>
-        db.Set<AssistantSettings>().AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+    /// <summary>
+    /// The switch, held until the transaction ends: deactivating a shop changes its version (ADR 0021), and waits for a
+    /// turn that read it, so that a reply the turn queues is withdrawn with the others. Read after the lock, so it is fresh.
+    /// </summary>
+    public async Task<AssistantSettings?> ReadSettingsAsync(CancellationToken cancellationToken)
+    {
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM assistant_settings WHERE tenant_id = {tenant.TenantId} FOR SHARE", cancellationToken);
+        return await db.Set<AssistantSettings>().AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+    }
 }

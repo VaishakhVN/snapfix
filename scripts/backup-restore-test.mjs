@@ -8,24 +8,25 @@
 //
 // It checks that:
 // - a backup is refused, before any downtime, without a destination or with a bad key;
-// - during a backup the API and the photo store are stopped and the database refuses the app's roles; afterwards, and after
+// - during a backup the API is stopped and the database refuses the app's roles; afterwards, and after
 //   a failed or killed backup, everything runs again and the database is open;
 // - a failed or interrupted backup deletes nothing; retention keeps 7 daily and 4 weekly backups and the newest of all;
 // - a backup holds only ciphertext;
 // - a restore is refused, with nothing created and the running installation untouched, for a wrong key, a corrupted, truncated
-//   or tampered backup, a backup from a newer version or another format or storage account, and an existing project;
+//   or tampered backup, a backup from a newer version, another format or photo store, an older Azurite backup that records
+//   photos, and an existing project;
+// - an older Azurite backup without photos restores, and none of its store's files are written (ADR 0022);
 // - a backup interrupted with Ctrl+C, through every shell (Windows PowerShell 5.1 on Windows), deletes nothing and leaves
 //   SnapFix running;
 // - a restore that fails or is interrupted with Ctrl+C after it began removes what it created, and the running installation
 //   is untouched;
 // - a backup from the previous database version is restored, brought up to date by the migrator, and keeps its data;
 // - a restore into a fresh project brings back the same data, roles, grants, row-level security, append-only triggers and
-//   photos; staff sign in with their passwords, and sign-ins from before the restore do not carry over.
-import { createHmac, randomBytes } from "node:crypto";
+//   photos, which the API serves again and owns; staff sign in with their passwords, and sign-ins from before the restore do not carry over.
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import http from "node:http";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostScripts, shells, sleep, until } from "./lib/host-scripts.mjs";
 import { Browser, certificateFolders, checks, expect, run, SHOP_HOST, strongPassword } from "./lib/production-test.mjs";
@@ -33,7 +34,7 @@ import { Browser, certificateFolders, checks, expect, run, SHOP_HOST, strongPass
 const LIVE = "snapfix-backup-test";
 const restored = (n) => `${LIVE}-restored-${n}`;
 const OLDER = `${LIVE}-older`;
-const PROJECTS = [LIVE, OLDER, restored(1), restored(2), restored(3), restored(4), restored(5), restored(6)];
+const PROJECTS = [LIVE, OLDER, ...[1, 2, 3, 4, 5, 6, 7].map(restored)];
 const TOOL_IMAGE = "snapfix/backup:local";
 // This version's database versions (EF Core migrations, newest last).
 const migrations = readdirSync(fileURLToPath(new URL("../src/SnapFix.Api/Infrastructure/Persistence/Migrations", import.meta.url)))
@@ -45,13 +46,10 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "snapfix-backup-test-"));
 const slash = (path) => path.replaceAll("\\", "/");
 const ports = {
-  live: { http: 18180, https: 18543, azurite: 18100 },
-  restored: { http: 18181, https: 18544, azurite: 18101 },
+  live: { http: 18180, https: 18543 },
+  restored: { http: 18181, https: 18544 },
 };
-const account = "backuptestphotos";
-const accountKey = randomBytes(64).toString("base64");
-const composeFile = ["docker-compose.prod.yml", "docker-compose.backup-test.yml"]
-  .map((file) => join(root, file)).join(delimiter);
+const composeFile = join(root, "docker-compose.prod.yml");
 
 // ---- Setup: the shop's secrets, a destination, and keys ----------------------------------------------------------------
 
@@ -72,18 +70,15 @@ const writeEnv = (recipients) => writeFileSync(envFile, [
   `SNAPFIX_APP_PASSWORD=${appPasswords.app}`,
   `SNAPFIX_HOSTNAME=${SHOP_HOST}`,
   "SNAPFIX_LAN_IP=127.0.0.1",
-  `STORAGE_ACCOUNT_NAME=${account}`,
-  `STORAGE_ACCOUNT_KEY=${accountKey}`,
-  `STORAGE_PUBLIC_ENDPOINT=https://localhost:10443/${account}`,
   `SNAPFIX_HTTP_PORT=${ports.live.http}`,
   `SNAPFIX_HTTPS_PORT=${ports.live.https}`,
-  `BACKUP_TEST_AZURITE_PORT=${ports.live.azurite}`,
   `SNAPFIX_TLS_DIR=${slash(folders.tls)}`,
+  `SNAPFIX_SIGNIN_KEY_PASSWORD=${appPasswords.signin}`,
   `SNAPFIX_BACKUP_DIR=${slash(backups)}`,
   `SNAPFIX_BACKUP_RECIPIENTS=${recipients}`,
   "",
 ].join("\n"));
-const appPasswords = { migrator: strongPassword(), app: strongPassword() };
+const appPasswords = { migrator: strongPassword(), app: strongPassword(), signin: strongPassword() };
 
 const composeEnv = (extra = {}) => ({ COMPOSE_FILE: composeFile, ...extra });
 const compose = (project, args, { input, env } = {}) =>
@@ -117,7 +112,7 @@ const startScript = (shell, script, options) => scripts.startScript(shell, `back
 
 const restoreOptions = (backup, key, project, port) =>
   ({ backup, identity: key, project, "http-port": port, "https-port": ports.restored.https });
-const restoreEnv = { BACKUP_TEST_AZURITE_PORT: String(ports.restored.azurite) };
+const restoreEnv = {};
 
 // ---- Observations -----------------------------------------------------------------------------------------------------
 
@@ -157,33 +152,40 @@ SELECT datconnlimit FROM pg_database WHERE datname = 'snapfix';
 const fingerprint = (project) => sql(project, FINGERPRINT);
 const latestMigration = (project) => sql(project, "SELECT max(migration_id) FROM __ef_migrations_history");
 
-// ---- Photos, through the photo store's own API -------------------------------------------------------------------------
+// ---- Photos, as the API keeps them (ADR 0022) -----------------------------------------------------------------------
 
-function blob(port, method, path, body) {
-  const headers = { "x-ms-date": new Date().toUTCString(), "x-ms-version": "2021-08-06" };
-  if (method === "PUT") headers["x-ms-blob-type"] = "BlockBlob";
-  const length = body ? String(body.length) : "";
-  const type = body ? "application/octet-stream" : "";
-  const canonical = Object.keys(headers).sort().map((name) => `${name}:${headers[name]}\n`).join("");
-  const toSign = `${method}\n\n\n${length}\n\n${type}\n\n\n\n\n\n\n${canonical}/${account}/${account}/${path}`;
-  const signature = createHmac("sha256", Buffer.from(accountKey, "base64")).update(toSign, "utf8").digest("base64");
-  return new Promise((resolve, reject) => {
-    const request = http.request({
-      host: "127.0.0.1", port, method, path: `/${account}/${path}`,
-      headers: {
-        ...headers,
-        Authorization: `SharedKey ${account}:${signature}`,
-        ...(body ? { "Content-Type": type, "Content-Length": length } : {}),
-      },
-    }, (response) => {
-      const chunks = [];
-      response.on("data", (chunk) => chunks.push(chunk));
-      response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks) }));
-    });
-    request.on("error", reject);
-    if (body) request.write(body);
-    request.end();
-  });
+const PHOTO_ROOT = "/var/lib/snapfix/photos";
+const LEGACY_STORE = "mcr.microsoft.com/azure-storage/azurite:3.38.0";
+
+/** A photo in a new conversation of the shop: its row, and its file written as the API's own user. Returns its API path. */
+let photoCount = 0;
+function addPhoto(project, shop, bytes) {
+  const address = `+1555010${String(photoCount++).padStart(4, "0")}`;
+  const [customer, contact, conversation, message, photo] = Array.from({ length: 5 }, () => randomUUID());
+  mustCompose(project, ["exec", "-T", "api", "sh", "-c",
+    `umask 077 && mkdir -p ${PHOTO_ROOT}/${shop} && cat > ${PHOTO_ROOT}/${shop}/${photo}`], { input: bytes });
+  sql(project, `
+    BEGIN;
+    INSERT INTO customers (id, tenant_id, created_at) VALUES ('${customer}', '${shop}', now());
+    INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
+    VALUES ('${contact}', '${shop}', '${customer}', 'Simulated', '${address}');
+    INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at) VALUES ('${conversation}', '${shop}', '${contact}', now());
+    INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, received_at)
+    VALUES ('${message}', '${shop}', '${conversation}', 'Simulated', 'Inbound', '${message}', now());
+    INSERT INTO message_photos (id, tenant_id, message_id, position, content_type, width, height)
+    VALUES ('${photo}', '${shop}', '${message}', 0, 'image/jpeg', 2, 1);
+    COMMIT;`);
+  return { path: `/api/conversations/${conversation}/photos/${photo}`, file: `${PHOTO_ROOT}/${shop}/${photo}` };
+}
+
+/** Each photo comes from the API intact, and its file and folder belong to the API's user alone. */
+async function expectPhotos(project, browser, photos) {
+  for (const [{ path, file }, bytes] of photos) {
+    const response = await browser.request("GET", path);
+    expect(response.status === 200 && response.bytes.equals(bytes), `The photo ${path} did not come back intact (${response.status}).`);
+    const owners = mustCompose(project, ["exec", "-T", "api", "stat", "-c", "%u %a", file, file.slice(0, file.lastIndexOf("/"))]);
+    expect(owners.trim().split(/\s+/).join(" ") === "1654 600 1654 700", `The photo's file is not the API's alone: ${owners.trim()}.`);
+  }
 }
 
 // ---- Retention, written again here so that the tool's own is checked against it -----------------------------------------
@@ -244,14 +246,26 @@ async function main() {
   writeEnv(`${a} ${b}`);
 
   console.log("Starting the production stack…");
-  for (const command of ["init-ca", "issue"]) {
+  for (const command of ["init-ca", "issue", "signin-key"]) {
     mustCompose(LIVE, ["run", "--rm", "-T", "cert", command], { env: { SNAPFIX_CA_DIR: slash(folders.ca) } });
   }
   ca = readFileSync(join(folders.tls, "ca.crt"));
   mustCompose(LIVE, ["run", "--rm", "-T", "backup", "init-destination"]);
   // `up` never migrates (ADR 0017); a shop installs with the upgrade script, which scripts/upgrade-test.mjs tests.
   mustCompose(LIVE, ["run", "--rm", "-T", "migrate"]);
-  mustCompose(LIVE, ["up", "-d", "--wait"]);
+  // Before the API first prepares its photo folder, as an upgrade from the Azurite store backs up: an empty folder of a
+  // database without photos. Made into an older Azurite backup below.
+  const olderEnv = { SNAPFIX_BACKUP_DIR: slash(olderBackups) };
+  mustCompose(LIVE, ["run", "--rm", "-T", "backup", "init-destination"], { env: olderEnv });
+  const unprepared = mustCompose(LIVE, ["run", "--rm", "-T", "backup", "create"], { env: olderEnv }).trim().split("\n").pop();
+  expect(NAME_RE.test(unprepared), `The backup before the API started is named ${unprepared}.`);
+  // Made now: the older installation's backups below may retire this one (retention).
+  tool(`set -e; t=$(mktemp -d); age -d -i /w/key-a/snapfix-backup-identity.txt /w/older-backups/${unprepared} | tar -xf - -C "$t"
+    cd "$t"; sed -i 's|^photo_store=.*|photo_store=${LEGACY_STORE}|' manifest.txt
+    mkdir -p photos/__blobstorage__; printf '{}' > photos/__azurite_db_blob__.json; printf 'x' > photos/__blobstorage__/blob
+    sha256sum photos/__azurite_db_blob__.json photos/__blobstorage__/blob >> checksums.sha256
+    tar -cf - manifest.txt checksums.sha256 database.dump photos | age -r ${a} > /w/bad/azurite-empty.age; chmod 0644 /w/bad/azurite-empty.age`);
+mustCompose(LIVE, ["up", "-d", "--wait"]);
 
   // A shop: owner, staff, two services and two photos.
   const owner = { email: "owner@backup.test", password: strongPassword() };
@@ -275,14 +289,8 @@ async function main() {
     return { id, browser };
   }
   const { id: shopId, browser: liveBrowser } = await makeShop(LIVE, ports.live.https, owner, staff);
-  const photos = {
-    [`photos/${shopId}/backup-test/large.jpg`]: randomBytes(1_500_000),
-    [`photos/${shopId}/backup-test/small.jpg`]: randomBytes(2_000),
-  };
-  for (const [path, bytes] of Object.entries(photos)) {
-    const response = await blob(ports.live.azurite, "PUT", path, bytes);
-    expect(response.status === 201, `Storing a photo returned ${response.status}.`);
-  }
+  const photos = [randomBytes(1_500_000), randomBytes(2_000)].map((bytes) => [addPhoto(LIVE, shopId, bytes), bytes]);
+  await expectPhotos(LIVE, liveBrowser, photos);
   const before = fingerprint(LIVE);
   const liveStart = startedAt(LIVE);
 
@@ -340,15 +348,15 @@ async function main() {
     return script.done;
   }
   const afterwardsRunning = async () => {
-    expect(running(LIVE, "api") && running(LIVE, "azurite"), "SnapFix is not running again.");
+    expect(running(LIVE, "api"), "SnapFix is not running again.");
     expect(connectionLimit() === "-1", `The database is still closed (connection limit ${connectionLimit()}).`);
     expect((await new Browser({ port: ports.live.https, ca }).signIn(owner.email, owner.password)) === 200,
       "The owner cannot sign in after the backup.");
   };
 
-  await check("during a backup, the API and the photo store are stopped and the database refuses the app's roles", async () => {
+  await check("during a backup, the API is stopped and the database refuses the app's roles", async () => {
     const result = await killBackupAt(shells[0], "after-lock", async () => {
-      expect(!running(LIVE, "api") && !running(LIVE, "azurite"), "The API or the photo store kept running.");
+      expect(!running(LIVE, "api"), "The API kept running.");
       for (const [role, password] of [["snapfix_app", appPasswords.app], ["snapfix_migrator", appPasswords.migrator]]) {
         const attempt = compose(LIVE, ["exec", "-T", "-e", `PGPASSWORD=${password}`, "postgres", "psql", "-h", "127.0.0.1",
           "-U", role, "-d", "snapfix", "-c", "SELECT 1"]);
@@ -424,7 +432,9 @@ async function main() {
     ["a backup from a newer version", join(bad, "newer.age"), identity("a"), /made by a newer SnapFix/],
     ["a backup that records no database version", join(bad, "unversioned.age"), identity("a"), /does not record its database version/],
     ["another backup format", join(bad, "format2.age"), identity("a"), /format '2' is not supported/],
-    ["another storage account", join(bad, "account.age"), identity("a"), /storage account name differs/],
+    ["another photo store", join(bad, "store.age"), identity("a"), /photo store \(someone-elses-store\) is not this installation's/],
+    ["an older Azurite backup that records photos", join(bad, "azurite-photos.age"), identity("a"),
+      /holds 2 photos in the older Azurite photo store.*Nothing was changed.*Older backups/s],
     ["a tampered photo", join(bad, "tampered.age"), identity("a"), /do not match its checksums/],
   ];
   const refusalName = (label) => `a restore refuses ${label}, and creates nothing`;
@@ -441,7 +451,8 @@ async function main() {
   alter("newer.age", "sed -i 's/^latest_migration=.*/latest_migration=99991231235959_FromTheFuture/' manifest.txt");
   alter("unversioned.age", "sed -i 's/^latest_migration=.*/latest_migration=/' manifest.txt");
   alter("format2.age", "sed -i 's/^format=.*/format=2/' manifest.txt");
-  alter("account.age", "sed -i 's/^storage_account=.*/storage_account=someoneelse/' manifest.txt");
+  alter("store.age", "sed -i 's/^photo_store=.*/photo_store=someone-elses-store/' manifest.txt");
+  alter("azurite-photos.age", `sed -i 's|^photo_store=.*|photo_store=${LEGACY_STORE}|' manifest.txt`);
   alter("tampered.age", "f=$(find photos -type f -name '*' | sort | tail -n1); printf 'X' >> \"$f\"");
   tool("chmod 0644 /w/bad/*");
   }
@@ -513,12 +524,9 @@ async function main() {
         const diff = a1.filter((line) => !b1.includes(line)).slice(0, 5).concat(["--- restored:"], b1.filter((line) => !a1.includes(line)).slice(0, 5));
         throw new Error(`The restored database differs:\n${diff.join("\n")}`);
       }
-      for (const [path, bytes] of Object.entries(photos)) {
-        const response = await blob(ports.restored.azurite, "GET", path);
-        expect(response.status === 200 && response.body.equals(bytes), `The photo ${path} did not come back intact.`);
-      }
       const browser = new Browser({ port: ports.restored.https, ca });
       expect((await browser.signIn(owner.email, owner.password)) === 200, "The owner cannot sign in.");
+      await expectPhotos(target, browser, photos);
       expect((await new Browser({ port: ports.restored.https, ca }).signIn(staff.email, staff.password)) === 200, "Staff cannot sign in.");
       const services = await browser.request("GET", "/api/shop/services");
       expect(services.status === 200 && services.json?.length === 2, `The services did not come back (${services.status}).`);
@@ -556,15 +564,15 @@ async function main() {
     const migrateTo = (target) => mustCompose(OLDER, ["run", "--rm", "-T", "--no-deps", "migrate", ...target, "--connection",
       `Host=postgres;Database=snapfix;Username=snapfix_migrator;Password=${appPasswords.migrator};GSS Encryption Mode=Disable`],
     { env });
-    mustCompose(OLDER, ["up", "-d", "--wait", "postgres", "azurite"], { env });
+    mustCompose(OLDER, ["up", "-d", "--wait", "postgres"], { env });
     migrateTo([]);
     mustCompose(OLDER, ["up", "-d", "--wait", "--no-deps", "api"], { env });
     const oldOwner = { email: "owner@older.test", password: strongPassword() };
     const oldStaff = { email: "staff@older.test", password: strongPassword() };
     const { id } = await makeShop(OLDER, ports.restored.https, oldOwner, oldStaff, env);
-    const photo = [`photos/${id}/older/photo.jpg`, randomBytes(300_000)];
-    expect((await blob(ports.restored.azurite, "PUT", ...photo)).status === 201, "Storing a photo failed.");
-    mustCompose(OLDER, ["stop", "api", "azurite"], { env });
+    const photoBytes = randomBytes(300_000);
+    const photo = [addPhoto(OLDER, id, photoBytes), photoBytes];
+    mustCompose(OLDER, ["stop", "api"], { env });
     migrateTo([previous]);
     expect(latestMigration(OLDER) === previous, `The older installation is at ${latestMigration(OLDER)}.`);
     // Every table's rows, as the previous version's columns hold them. A migration may add columns, which changes a whole
@@ -604,16 +612,29 @@ async function main() {
       "Staff cannot sign in after the migrated restore.");
     const services = await browser.request("GET", "/api/shop/services");
     expect(services.status === 200 && services.json?.length === 2, `The services did not come back (${services.status}).`);
-    const back = await blob(ports.restored.azurite, "GET", photo[0]);
-    expect(back.status === 200 && back.body.equals(photo[1]), "The photo did not come back intact.");
+    await expectPhotos(restored(6), browser, [photo]);
   }
+
+  // An installation from before ADR 0022 without photos: its backup, of the Azurite store, restores into this version.
+  await check("an older Azurite backup without photos restores, and none of its store's files are written", async () => {
+    try {
+      const result = runScript(shells[0], "restore",
+        { options: restoreOptions(join(bad, "azurite-empty.age"), identity("a"), restored(7), ports.restored.http), env: restoreEnv });
+      expect(result.status === 0 && /older Azurite photo store and records no photos/.test(result.stderr),
+        `Exit ${result.status}:
+${result.stderr.slice(-1500)}`);
+      const folder = mustCompose(restored(7), ["exec", "-T", "api", "ls", "-A", PHOTO_ROOT]).trim();
+      expect(folder === ".snapfix-photo-store", `The restored photo folder holds: ${folder}.`);
+    } finally {
+      compose(restored(7), ["--profile", "tools", "down", "-v", "--remove-orphans"]);
+    }
+  });
 
   await check("the running installation is unchanged by every backup and restore", async () => {
     expect(fingerprint(LIVE) === before, "The installation's database changed.");
-    for (const [path, bytes] of Object.entries(photos)) {
-      const response = await blob(ports.live.azurite, "GET", path);
-      expect(response.status === 200 && response.body.equals(bytes), `The photo ${path} changed.`);
-    }
+    const browser = new Browser({ port: ports.live.https, ca });
+    expect((await browser.signIn(owner.email, owner.password)) === 200, "The owner cannot sign in.");
+    await expectPhotos(LIVE, browser, photos);
   });
 }
 

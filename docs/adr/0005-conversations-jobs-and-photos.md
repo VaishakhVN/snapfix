@@ -78,7 +78,7 @@ Agreed on 2026-12-03, before PR 3:
 - **Transaction.** Ingestion opens its own, because losing to a simultaneous duplicate must undo everything. PR 5's
   simulator route cannot run inside `TenantUnitOfWorkFilter`, and needs a guarded, named exception.
 - **Inactive shops** are treated like any other, because nothing enforces `tenants.is_active` yet. **This must be
-  settled before production** (see "Obligations for later").
+  settled before production** (see "Obligations for later"). *Settled by ADR 0021.*
 
 ## 4. Opt-out
 - The text is trimmed and compared without case, culture-independently. `Please stop` does not match.
@@ -228,6 +228,9 @@ Limitations:
 
 **Storage.** One private container; names are random IDs under the tenant ID. Storage has no RLS, so a name
 is used only after an RLS-protected lookup of its `message_photos` row.
+
+*Storage and links superseded by [ADR 0022](0022-photos-as-files-served-by-the-api.md): photos are files served by the
+API, and there are no links.*
 
 **Links.** A separate endpoint returns one read-only link for one photo, valid 5 minutes, HTTPS-only except
 locally. The client reuses it, so polling does not download photos again. Links are never logged. **Anyone holding
@@ -411,11 +414,11 @@ unique delivery key, the decode limit or metadata removal must each fail a test.
 - **M7:** managed identity and user-delegation links; HTTPS-only links; HEIC decision. Monitoring of dead-lettered jobs,
   failed cleanups and the oldest unfinished job; an audited way to resolve a job by hand; whether a stuck runner fails a
   health check. Before production, delete succeeded jobs after 30 days and dead ones after 90, in small batches.
-- **Before production (decide by M7):** enforce `tenants.is_active` everywhere together: sign-in, existing sessions,
+- **Before production (decide by M7), settled by ADR 0021:** enforce `tenants.is_active` everywhere together: sign-in, existing sessions,
   inbound messages, queued jobs and delivery. Decide what a customer of an inactive shop sees, and how opt-outs
   that arrive meanwhile are kept.
 - **Before production:** lift PR 6's limit of 5 pages, so that staff can reach every conversation and message. It needs
-  polling whose cost does not grow with the pages loaded.
+  polling whose cost does not grow with the pages loaded. *Done in ADR 0021.*
 - **M8, production-readiness requirement: delivery.** Every real provider needs an explicit **idempotency** strategy and an
   explicit **reconciliation** strategy before it is used. Together they must cover the gap accepted in section 5: a
   delivery that happens after the reply was marked Blocked or Failed, and an outcome that is unknown after a crash or

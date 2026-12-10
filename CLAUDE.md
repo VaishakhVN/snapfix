@@ -38,8 +38,9 @@ Requirements: docs/plan.md.
   `ChannelEndpointDirectory` for inbound messages. Until providers are authenticated (M8), `IngestInboundMessage`
   only compares the directory's tenant with the cookie's. Nothing else may use `channel_endpoints`
   (`InboundMessageArchitectureTests`).
-- Storage has no RLS. Build a blob name or link only after an RLS-protected lookup of its `message_photos` row. Links are
-  read-only for one blob. Never log a link or the account key.
+- Photos (ADR 0022) are files in `Photos:Root`, which has no RLS. Build a path only through `PhotoStore`, from the shop's and
+  photo's IDs, after an RLS-protected lookup of its `message_photos` row. Files are written once (never overwritten) and
+  private to the API's user. Photos reach browsers only through the API; never publish the folder or log a path.
 - Photos are deleted only by their cleanup job. Storing a message must hold its jobs back (`TryHoldBackAsync`).
 - Job lanes (ADR 0007): whatever may wait for a model registers in `JobLane.Assistant`; deliveries stay in the delivery lane.
 - Every route that accepts photos calls `LimitPhotoRequests()`. `SendSimulatorMessage` must not bind anything from its body.
@@ -81,8 +82,8 @@ Requirements: docs/plan.md.
   invocations' charges. The audit holds metadata only: never customer text, arguments, results, errors or request hashes.
   Real spending stays off (`PlatformMonthlyMicros` 0) until the owner decides otherwise.
 - A turn's photos (ADR 0010) are checked under RLS against their message and conversation before storage is read, with no
-  transaction open during reads or decoding. The model gets only prepared bytes and a media type: never an ID, blob name or
-  link. All selected photos or no model call. `PhotoObservation` only when the model received them. Decoding shares
+  transaction open during reads or decoding. The model gets only prepared bytes and a media type: never an ID or a
+  path. All selected photos or no model call. `PhotoObservation` only when the model received them. Decoding shares
   `PhotoDecodeGate` with ingestion.
 - Anthropic (ADR 0011): nothing leaves the process unless `Assistant:Anthropic:LiveAccess` is set, whatever else is configured;
   `LiveAccessGate` stays directly above the network. SDK retries stay zero. Keep the explicit key, base URL and telemetry off.
@@ -107,7 +108,20 @@ Requirements: docs/plan.md.
   photo clean-up is retried by hand; any other dead job is only marked handled, never resent. Each action is one conditional
   UPDATE, logged after it commits. Retention never touches unfinished, leased or unresolved dead jobs. A stuck runner never
   fails readiness.
+- Shops (ADR 0021): only `admin deactivate-shop`/`activate-shop` change `is_active`. Deactivating replaces every stamp and
+  withdraws queued replies in one transaction, after advancing the switch's version (turns hold it `FOR SHARE`); the shop
+  row is locked `FOR NO KEY UPDATE`. Reactivating revives no turn, sign-in or reply. An inactive shop is checked uncached at sign-in,
+  on every request, at ingestion (opt-outs only), in turns (after the hazard check) and before every hand-over. List limits
+  are counted under `ListLimits.LockAsync`. Inbox paging polls only the newest page and fills gaps; never refetch every page.
+- Sign-in keys and limits (ADR 0023): in production the Data Protection keys are encrypted with their own certificate
+  (`signin-keys.pfx`, never the HTTPS one); at start the API removes any key not encrypted to it. Never log, back up or
+  commit the certificate or `SNAPFIX_SIGNIN_KEY_PASSWORD`. Sign-ins are limited per normalised account (bounded, keyed
+  buckets; never a per-address dictionary) and per installation, with one identical 429. Keep lockout and generic errors.
+- Photo store (ADR 0022): no Azurite in an active configuration. Backups record `files-v1`; an older Azurite backup restores
+  only without photos, otherwise with its own release. An upgrade from Azurite refuses an installation with photos, backs up
+  with the previous release's tool, and keeps the `blobdata` volume (`docker-compose.legacy-azurite.yml` is for going back only).
 - Upgrades (ADR 0017): in production `up` never migrates, and the API starts only on a database at exactly its own version
   (`DatabaseVersionGate`). Only the upgrade script migrates: lock, pinned images, backup with the app's role kept out, then
   migrate. Never restart an older version unless the database is at exactly its version. Backup, restore and upgrade share
-  one lock.
+  one lock. The scripts say a version runs only once Docker's health check calls it healthy, never on `up --wait`'s exit code
+  alone; before the API stops, nothing recreates the database (`up --no-recreate`, `run --no-deps`).

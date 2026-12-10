@@ -35,6 +35,8 @@ public static class AdminCommands
           admin add-staff --shop SHOP_ID --email EMAIL
           admin add-counter-device --shop SHOP_ID --email EMAIL
           admin reset-password --email OWNER_EMAIL
+          admin deactivate-shop --shop SHOP_ID
+          admin activate-shop --shop SHOP_ID
         The password is read hidden at a terminal, or as one line from standard input.
         Exit codes: 0 done, 1 failed (nothing changed), 2 usage, 3 the account exists already (nothing changed).
         """;
@@ -45,6 +47,8 @@ public static class AdminCommands
         ["add-staff"] = ["shop", "email"],
         ["add-counter-device"] = ["shop", "email"],
         ["reset-password"] = ["email"],
+        ["deactivate-shop"] = ["shop"],
+        ["activate-shop"] = ["shop"],
     };
 
     public static async Task<int> RunAsync(
@@ -67,6 +71,8 @@ public static class AdminCommands
             "create-shop" => await CreateShopAsync(services, values, passwords, output, error, cancellationToken),
             "add-staff" => await AddAccountAsync(services, values, Roles.Staff, passwords, output, error, cancellationToken),
             "reset-password" => await ResetOwnerPasswordAsync(services, values, passwords, output, error, cancellationToken),
+            "deactivate-shop" => await SetActiveAsync(services, values, false, output, error, cancellationToken),
+            "activate-shop" => await SetActiveAsync(services, values, true, output, error, cancellationToken),
             _ => await AddAccountAsync(services, values, Roles.Counter, passwords, output, error, cancellationToken),
         };
     }
@@ -265,6 +271,55 @@ public static class AdminCommands
             scope.ServiceProvider.GetRequiredService<ILoggerFactory>().Logger(), account.Id, account.TenantId);
         await output.WriteLineAsync(
             $"Reset the password of owner {email} in shop {account.TenantId}. Every sign-in of this account has ended.");
+        return Done;
+    }
+
+    /// <summary>
+    /// Deactivates or reactivates a shop (ADR 0021). The log line is written after the change has committed, with IDs only.
+    /// </summary>
+    private static async Task<int> SetActiveAsync(
+        IServiceProvider services,
+        Dictionary<string, string> values,
+        bool active,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(values["shop"], out var tenantId))
+        {
+            await error.WriteLineAsync("A shop ID is required. Nothing was changed.");
+            return Failed;
+        }
+
+        await using var scope = services.CreateAsyncScope();
+        var activation = scope.ServiceProvider.GetRequiredService<ShopActivation>();
+        var (outcome, withdrawn) = active
+            ? (await activation.ReactivateAsync(tenantId, cancellationToken), 0)
+            : await activation.DeactivateAsync(tenantId, cancellationToken);
+        switch (outcome)
+        {
+            case ShopActivationOutcome.NotFound:
+                await error.WriteLineAsync("There is no shop with this ID. Nothing was changed.");
+                return Failed;
+            case ShopActivationOutcome.AlreadySo:
+                await output.WriteLineAsync($"Shop {tenantId} is already {(active ? "active" : "inactive")}. Nothing was changed.");
+                return Done;
+        }
+
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().Logger();
+        if (active)
+        {
+            SecurityEvents.ShopReactivated(logger, tenantId);
+            await output.WriteLineAsync(
+                $"Reactivated shop {tenantId}. Its accounts can sign in again; no earlier sign-in or withdrawn reply returns.");
+        }
+        else
+        {
+            SecurityEvents.ShopDeactivated(logger, tenantId, withdrawn);
+            await output.WriteLineAsync(
+                $"Deactivated shop {tenantId}. Every sign-in of its accounts has ended, and {withdrawn} queued replies were withdrawn.");
+        }
+
         return Done;
     }
 

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 /** The password of every disposable account: the seeded owner's, whose hash is copied. */
@@ -64,12 +64,18 @@ export function createDisposableShop(): DisposableShop {
 }
 
 /**
- * Gives the shop a conversation with one photo, and returns the path its link comes from. Straight into the
- * database and Azurite, because no upload route exists yet. The photo is never processed here: any image will do.
+ * Gives the shop a conversation with one photo, and returns the API path that serves it. Straight into the database and the
+ * API's photo folder (ADR 0022), written as the API's own user, because no upload route exists yet. The photo is never
+ * processed here: any image will do.
  */
-export async function addPhoto(shop: DisposableShop, image: Buffer): Promise<string> {
+export function addPhoto(shop: DisposableShop, image: Buffer): string {
   const [customer, contact, conversation, message, photo] = Array.from({ length: 5 }, () => randomUUID());
-  await uploadBlob(`${shop.id}/${photo}`, image);
+  // Both names are generated here, so there is nothing to escape.
+  execFileSync("docker", ["compose", "-p", composeProject(), "exec", "-T", "api", "sh", "-c",
+    `umask 077 && mkdir -p ${photoRoot}/${shop.id} && cat > ${photoRoot}/${shop.id}/${photo}`], {
+    cwd: repository,
+    input: image,
+  });
   psql(`
     BEGIN;
     INSERT INTO customers (id, tenant_id, created_at) VALUES ('${customer}', '${shop.id}', now());
@@ -82,34 +88,11 @@ export async function addPhoto(shop: DisposableShop, image: Buffer): Promise<str
     INSERT INTO message_photos (id, tenant_id, message_id, position, content_type, width, height)
     VALUES ('${photo}', '${shop.id}', '${message}', 0, 'image/png', 2, 1);
     COMMIT;`);
-  return `/api/conversations/${conversation}/photos/${photo}/link`;
+  return `/api/conversations/${conversation}/photos/${photo}`;
 }
 
-/** Signed with Azurite's published development key, which opens nothing else. */
-async function uploadBlob(name: string, content: Buffer): Promise<void> {
-  const key = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
-  const account = "devstoreaccount1";
-  const path = `/${account}/photos/${name}`;
-  const headers = {
-    "x-ms-blob-type": "BlockBlob",
-    "x-ms-date": new Date().toUTCString(),
-    "x-ms-version": "2021-12-02",
-  };
-  const signed = [
-    "PUT", "", "", content.length, "", "image/png", "", "", "", "", "", "",
-    ...Object.entries(headers).map(([header, value]) => `${header}:${value}`),
-    `/${account}${path}`,
-  ].join("\n");
-  const signature = createHmac("sha256", Buffer.from(key, "base64")).update(signed, "utf8").digest("base64");
-  const response = await fetch(`http://127.0.0.1:10000${path}`, {
-    method: "PUT",
-    headers: { ...headers, "Content-Type": "image/png", Authorization: `SharedKey ${account}:${signature}` },
-    body: new Uint8Array(content),
-  });
-  if (!response.ok) {
-    throw new Error(`The photo could not be stored: ${response.status}`);
-  }
-}
+/** The API's photo folder in docker-compose.yml. */
+export const photoRoot = "/var/lib/snapfix/photos";
 
 /** Open around the clock, with three benches and one service at 50 to 90 dollars. */
 export function openForBusiness(shop: DisposableShop): void {
@@ -141,6 +124,23 @@ export function addDeadJob(shop: DisposableShop, kind: "delete-unreferenced-phot
 /** A job's status, attempts and resolution, as "status|attempts|resolution". */
 export function jobState(id: string): string {
   return psql(`SELECT concat_ws('|', status, attempts, coalesce(resolution, '-')) FROM jobs WHERE id = '${id}';`).trim();
+}
+
+/** Runs a shop-computer admin command in the running API container (README, "Shops and accounts"). Returns its output. */
+export function admin(...args: string[]): string {
+  return compose(["exec", "-T", "api", "dotnet", "SnapFix.Api.dll", "admin", ...args]);
+}
+
+/** As if a customer had written this many messages, oldest first, in the shop's only conversation. */
+export function addInboundMessages(shop: DisposableShop, count: number): void {
+  psql(`
+    BEGIN;
+    SELECT set_config('app.tenant_id', '${shop.id}', true);
+    INSERT INTO messages (id, tenant_id, conversation_id, channel, direction, provider_message_id, text, received_at)
+    SELECT gen_random_uuid(), '${shop.id}', c.id, 'Simulated', 'Inbound', 'bulk-' || n, 'Bulk ' || n,
+           now() - interval '1 day' + n * interval '1 second'
+    FROM conversations c, generate_series(1, ${count}) n WHERE c.tenant_id = '${shop.id}';
+    COMMIT;`);
 }
 
 /** Everything the stack has logged. */

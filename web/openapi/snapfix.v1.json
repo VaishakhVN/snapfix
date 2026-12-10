@@ -1092,6 +1092,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2586,13 +2596,13 @@
         }
       }
     },
-    "/api/conversations/{id}/photos/{photoId}/link": {
+    "/api/conversations/{id}/photos/{photoId}": {
       "get": {
         "tags": [
           "Conversations"
         ],
-        "summary": "Returns a link to one photo, valid for 5 minutes.",
-        "operationId": "GetPhotoLink",
+        "summary": "One photo of the conversation, served by the API itself over its HTTPS (ADR 0022). 404 for a photo of another conversation or shop, and for one whose file is not in this store (for example, one from before it).",
+        "operationId": "GetPhoto",
         "parameters": [
           {
             "name": "id",
@@ -2615,14 +2625,7 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PhotoLinkResponse"
-                }
-              }
-            }
+            "description": "OK"
           },
           "401": {
             "description": "Unauthorized",
@@ -4808,23 +4811,6 @@
             "description": "In the order sent."
           }
         }
-      },
-      "PhotoLinkResponse": {
-        "required": [
-          "url",
-          "expiresAt"
-        ],
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "description": "A link that anyone holding it can use until it expires."
       },
       "PhotoResponse": {
         "required": [

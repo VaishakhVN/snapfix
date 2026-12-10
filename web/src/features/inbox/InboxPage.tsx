@@ -4,14 +4,15 @@ import type { Handling, MessagePreview } from "../../api/client";
 import { formatInstant } from "../../format";
 import { useAssistantSettings } from "../assistant/assistant";
 import { useShop } from "../shop/shop";
-import { describeStatus, itemsOf, MAX_PAGES, pollErrorOf, useConversations } from "./inbox";
+import { describeStatus, useConversations } from "./inbox";
 import { PollNotice } from "./PollNotice";
 
 export function InboxPage() {
   const shop = useShop().data;
-  const query = useConversations();
-  const conversations = itemsOf(query.data);
-  const pollError = pollErrorOf(query);
+  const list = useConversations();
+  const query = list.query;
+  const conversations = list.items;
+  const pollError = list.error;
 
   return (
     <PageLayout>
@@ -40,20 +41,15 @@ export function InboxPage() {
             ))}
           </ul>
         )}
-        {query.isFetchNextPageError && !pollError && <p role="alert">Could not load more conversations.</p>}
-        {query.hasNextPage &&
-          (query.data && query.data.pages.length >= MAX_PAGES ? (
-            <p className="hint">Older conversations cannot be shown here yet.</p>
-          ) : (
-            <button
-              type="button"
-              className="secondary"
-              disabled={query.isFetchingNextPage}
-              onClick={() => void query.fetchNextPage()}
-            >
-              Load more
-            </button>
-          ))}
+        {list.restarted && (
+          <p role="status">Many conversations changed at once, so the list starts again from the newest.</p>
+        )}
+        {list.olderError && <p role="alert">Could not load more conversations.</p>}
+        {list.hasOlder && (
+          <button type="button" className="secondary" disabled={list.isLoadingOlder} onClick={() => void list.loadOlder()}>
+            Load more
+          </button>
+        )}
       </section>
     </PageLayout>
   );

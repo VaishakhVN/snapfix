@@ -35,6 +35,7 @@ internal sealed class TurnRunner(
     TurnEndings endings,
     IHazardCheck hazards,
     IShopConfigurationReader shops,
+    IShopStatus shopStatus,
     JobLease lease,
     TurnLimits limits,
     IClock clock,
@@ -65,7 +66,8 @@ internal sealed class TurnRunner(
                 return ct => EndWithHazardAsync(messageId, hazard, ct);
             }
 
-            if (!await AppliesAsync(turn, cancellationToken))
+            // An inactive shop calls no model and replies nothing (ADR 0021). After the hazard check, which must come first.
+            if (!await shopStatus.IsActiveAsync(job.TenantId, cancellationToken) || !await AppliesAsync(turn, cancellationToken))
             {
                 return ct => DiscardAsync(messageId, ct);
             }

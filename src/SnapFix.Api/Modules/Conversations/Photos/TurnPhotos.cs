@@ -12,7 +12,7 @@ namespace SnapFix.Api.Modules.Conversations.Photos;
 /// tenant's row-level security, with its message and conversation. Neither a blob's name nor a link ever leaves this class.
 /// </summary>
 internal sealed class TurnPhotos(
-    AppDbContext db, TenantUnitOfWork unitOfWork, ITenantContext tenant, BlobStore blobs, ModelImagePreparer preparer) : ITurnPhotos
+    AppDbContext db, TenantUnitOfWork unitOfWork, ITenantContext tenant, PhotoStore store, ModelImagePreparer preparer) : ITurnPhotos
 {
     public async Task<IReadOnlyList<TurnPhoto>> SelectAsync(
         Guid conversationId, IReadOnlyCollection<Guid> messageIds, int max, CancellationToken cancellationToken)
@@ -58,8 +58,7 @@ internal sealed class TurnPhotos(
         long total = 0;
         foreach (var photo in photos)
         {
-            var stored = await blobs.DownloadAsync(
-                MessagePhoto.BlobName(tenant.TenantId, photo.PhotoId), PhotoRules.MaxStoredBytes, cancellationToken);
+            var stored = await store.DownloadAsync(tenant.TenantId, photo.PhotoId, PhotoRules.MaxStoredBytes, cancellationToken);
             if (stored is null)
             {
                 return new PreparedImages([], PreparationFailure.Missing);

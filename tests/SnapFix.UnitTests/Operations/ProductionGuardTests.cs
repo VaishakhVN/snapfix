@@ -31,7 +31,9 @@ public sealed class ProductionGuardTests : IClassFixture<ProductionGuardTests.Ce
     {
         ["AllowedHosts"] = $"localhost;{TestCertificates.HostName};{TestCertificates.LanAddress}",
         ["DataProtection:KeysPath"] = "/var/lib/snapfix/keys",
-        ["Storage:AccountKey"] = Convert.ToBase64String(new byte[64]),
+        ["Photos:Root"] = "/var/lib/snapfix/photos",
+        ["DataProtection:CertificatePath"] = "/var/lib/snapfix/tls/signin-keys.pfx",
+        ["DataProtection:CertificatePassword"] = "Not-a-real-password-77",
         ["Seed:Enabled"] = "false",
         ["Simulator:Enabled"] = "false",
         ["Assistant:Provider"] = "",
@@ -56,7 +58,6 @@ public sealed class ProductionGuardTests : IClassFixture<ProductionGuardTests.Ce
     [InlineData("Simulator:Enabled", "true")]
     [InlineData("Simulator:Enabled", "yes")] // not a boolean: counts as on
     [InlineData("Security:AllowAntiforgeryOverHttp", "true")]
-    [InlineData("Storage:AllowHttpLinks", "True")]
     [InlineData("Assistant:Anthropic:LiveAccess", "true")]
     [InlineData("Assistant:Provider", "Fake")]
     [InlineData("Assistant:Provider", "Anthropic")]
@@ -67,7 +68,12 @@ public sealed class ProductionGuardTests : IClassFixture<ProductionGuardTests.Ce
     [InlineData("AllowedHosts", null)]
     [InlineData("DataProtection:KeysPath", "")]
     [InlineData("DataProtection:KeysPath", "keys")]
-    [InlineData("Storage:AccountKey", ProductionGuard.PublishedAzuriteKey)]
+    [InlineData("Photos:Root", "")]
+    [InlineData("DataProtection:CertificatePath", "")]
+    [InlineData("DataProtection:CertificatePath", "signin-keys.pfx")]
+    [InlineData("DataProtection:CertificatePassword", "")]
+    [InlineData("DataProtection:CertificatePassword", null)]
+    [InlineData("Photos:Root", "relative-folder")] // a value that the message never contains as a word
     public void Each_development_setting_is_refused_by_its_name_and_never_its_value(string key, string? value)
     {
         var problem = Assert.Single(Check((key, value)));

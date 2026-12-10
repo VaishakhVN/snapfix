@@ -46,7 +46,7 @@ The repo (`C:\Users\<user>\Documents\snapfix`) is empty.
 | GitHub Actions CI (build, unit, integration, E2E) | **M1** | Keeps every later milestone honest |
 | Structured logging + correlation ID, health checks | **M1** | Nearly free; needed for debugging |
 | OpenAPI → generated TS types | **M1** | Prevents frontend/backend drift from day one |
-| Blob storage (Azurite locally) | M3 | First milestone with photos |
+| Photo storage (Azurite until M6 Part B; files served by the API since, ADR 0022) | M3 | First milestone with photos |
 | Postgres job table + outbox, in-process runner | M3 | First async work (outbound messages, AI turns) |
 | AI provider adapter, eval suite, token budgets | M5 | After the deterministic flow is proven with a fake model |
 | OpenTelemetry → Azure Monitor, Key Vault, managed identity | M7 | Only meaningful once deployed |
@@ -139,7 +139,7 @@ Login → see your own shop. RLS proven. CI green.
 ### M3 — Conversations, simulated channel, photos, job runner
 - **Build:** the messaging model from §1.4, plus customers and contacts.
   - **Customer Simulator** page: available only in Development or to staff with a feature flag. It lets you pick a shop endpoint, type a message, attach a photo, and see outbound replies.
-  - Blob storage via Azurite: EXIF/GPS metadata stripped, image type and size checked, read through short-lived SAS URLs.
+  - Blob storage via Azurite: EXIF/GPS metadata stripped, image type and size checked, read through short-lived SAS URLs. (Superseded by ADR 0022: files served by the API.)
   - Postgres job table + outbox runner (retries with backoff, dead-letter status).
   - **Staff inbox:** list and thread views, and manual staff replies.
 - **Demo:** a simulated customer sends text plus a photo → it shows up in the inbox → staff reply → the reply appears in the simulator.
@@ -386,12 +386,12 @@ ADRs and earlier documents keep their wording. Read their milestone numbers thro
 | Provisioned storage containers (`BlobStore`) | M7 | M6 Part B |
 | Managed identity, user-delegation links, Key Vault, OIDC deployment, Azure Monitor (plan §2, ADR 0005) | M7 | Hosted deployment (optional) |
 | HTTPS-only photo links | M7 | M6 Part B (on the shop's network) |
-| Production photo storage: Azurite is an emulator, and its image needs a vulnerability check | M7 | M6 Part B: decide the shop-hosted store |
+| Production photo storage | M6 Part B | Decided in ADR 0022: files on a Docker volume, served only by the authenticated API |
 | HEIC decision | M7 | Before the counter accepts photos |
 | Monitoring of dead-lettered jobs, failed cleanups and the oldest unfinished job; resolving a job by hand; a stuck runner reported (not in readiness); deleting old jobs (ADR 0005) | M7 | M6 Part B PR 7 (ADR 0020, merged) |
 | Retention of the model audit (ADR 0009) | M7 | With live AI (M5, deferred) |
-| Enforcing `tenants.is_active` everywhere (ADR 0005) | Decide by M7 | M6 Part B |
-| Inbox page limit and list limits; tax presentation of estimates (handoff) | Before production | M6 Part B |
+| Enforcing `tenants.is_active` everywhere (ADR 0005) | Decide by M7 | M6 Part B PR 8 (ADR 0021, merged) |
+| Inbox page limit and list limits (ADR 0021, B8 merged); tax presentation of estimates (handoff, not in B8) | Before production | M6 Part B |
 | Retention, export and erasure, including job rows, intake, offers, model invocations and an audited way around the append-only triggers (ADR 0005, ADR 0009) | M8 | Decided in M6 Part B for the pilot's country; built there if required, otherwise M8+ |
 | Provider authentication before routing; idempotency and reconciliation of every real provider; opt-out languages and legal review; media fetched in a job (ADR 0005) | M8 | M8+, with the first real channel. The counter is not a provider channel: its shop comes from the device's sign-in |
 | No real customer before a real channel (ADR 0011) | M8 | Customers are served at the counter from M6. A model still answers no customer until the deferred M5 criteria are met |

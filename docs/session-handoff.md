@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-07 (M6 Part A and Part B PRs 1–7 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; Part B PR 8 proposed, not started). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-07 (M6 Part A and Part B PRs 1–7 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; Part B PR 8, shop activation and list limits, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -88,27 +88,22 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     been run in check mode and with `-WhatIf`. Then check that another network or subnet is refused, and that SnapFix
     and any other Docker workload still work;
   - the router's local DNS entry for `snapfix.home.arpa`, and the DHCP reservation.
-- **Shared sign-in rate limit under Docker Desktop (open operational concern).** Docker Desktop replaces every device's
-  address with its bridge gateway (measured), so the sign-in limit (10 attempts a minute, `RateLimitPolicies`) is one
-  bucket for the whole shop. One device, or one person guessing, can use up the shop's allowance and keep every other
-  device from signing in for up to a minute, repeatedly. Per-account lockout still applies. Options to decide later:
-  - Linux Docker Engine, which normally keeps client addresses (to be confirmed on the shop's computer);
-  - a limit keyed on something a device cannot forge;
-  - a higher shop-wide limit with lockout as the main defence.
-
-  Forwarded headers stay untrusted.
+- **Shared sign-in rate limit under Docker Desktop**: addressed in B11 (ADR 0023, in review): 5 attempts a minute per
+  normalised account (bounded buckets) and 60 a minute for the installation, lockout unchanged. **Accepted limitation:**
+  exhausting the installation's 60 can still keep every device from signing in for up to a minute, repeatedly. Forwarded
+  headers stay untrusted.
 - **Backups and a tested restore**: built in B2 (open, ADR 0015). What remains after it:
   - the **restore drill on the shop's computer**, which the owner runs and records (README "Backups");
   - restoring a backup made by an older **release**. The test restores a backup from the previous database version (one
     migration back) and checks that the migrator upgrades it and keeps every row. B2 introduces the backup format, so no
     earlier release can make a backup;
   - an off-site copy (rotating disks) is the shop's routine; `.env.production` is kept apart from the backups by hand.
-- The photo store on the shop's computer: Azurite is an emulator. Photo links need HTTPS. Backups record the store's image
-  and refuse another (ADR 0015); they do not make Azurite the permanent store.
-- Data Protection keys encrypted at rest. Today they are protected by the volume's file permissions only. Backups
-  deliberately leave them out (owner's decision, ADR 0015); that does not settle this item for the running keys.
+- The photo store on the shop's computer: built in B10 (ADR 0022, merged). Photos are files on the `photos` volume, served
+  only by the authenticated API; Azurite is gone from every active configuration. Encryption at rest is still open.
+- Data Protection keys encrypted at rest: built in B11 (ADR 0023, in review), with their own certificate; the upgrade
+  rotates plain keys (one sign-out). Full-disk encryption of the shop computer is a deployment requirement (README).
 - Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
-  ADR 0020). Enforcing `tenants.is_active` and the list limits remain for B8.
+  ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 and B9 (merged, ADR 0021).
 - **Upgrades**: built in B4 (ADR 0017). What remains after it:
   - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
     failure, and one rollback, recorded by the owner;
@@ -117,6 +112,14 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     removed by hand;
   - **full application-version downgrade protection, outstanding until numbered releases are introduced** (owner,
     2026-12-05). Only downgrades that cross a migration are refused. No Git-dependent workaround.
+  - **The database restarted during a refused upgrade: fixed in B12** (in review). Before the API stops, the scripts start
+    the database's container as it is (`up --no-recreate`, and `--no-deps` on `backup check`, since `compose run` recreates
+    a dependency whose definition changed); this version's definition is applied after the API has stopped. Tested from
+    the Azurite release, whose database is defined differently.
+  - **"Upgraded" without a healthy SnapFix: fixed in B12** (in review). The scripts check Docker's health status themselves
+    before saying "Installed", "Upgraded" or "the previous version runs again", never `up --wait`'s exit code alone.
+  - A refusal at the preparation stage (preflight, `backup check`, the sign-in key certificate) still recreates the API
+    with the previous version's images (recovery restarts it), a brief interruption. Not a safety issue; open.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
@@ -178,11 +181,37 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 10. **Intermittent Upgrade check failure: test fix open as [#86](https://github.com/VaishakhVN/snapfix/pull/86).** It was a
    test-observation problem, not a SnapFix defect: Compose before 5.6 can exit 0 from `up --wait` when its wait times out.
    The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
-   upgrade scripts can print "Upgraded" when SnapFix never became healthy. A separate fix for that is proposed, not
-   approved. #86 is up to date with `main` (after #87) and waits for exact-head CI and that condition.
-11. **Part B PR 8 (tenant activation and list limits): proposed, not started.** It needs the owner's approval. The rest of
-   "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
-   [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
+   upgrade scripts can print "Upgraded" when SnapFix never became healthy. That fix is B12 (approved 2026-12-10, in
+   review). Once B12 is merged, #86 is updated from `main` and merged separately.
+11. **Part B PR 8, shop activation and list limits: merged** as `780be4e` ([#88](https://github.com/VaishakhVN/snapfix/pull/88))
+   on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
+   deviations and limitations in ADR 0021. `main` CI on it
+   failed once (two 30-second timeouts, see item 12) and passed on a rerun of the failed jobs.
+   - **Gap found 2026-12-07, fixed by B9:** an assistant turn pending at deactivation could finish after reactivation.
+     Deactivating now advances the switch's version, which every turn is bound to (ADR 0021).
+   - The rest of "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
+     [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
+
+12. **Cross-shop test lock: fixed in [#89](https://github.com/VaishakhVN/snapfix/pull/89)** (test only, merged at the exact
+   head `bbd06a7`). `DeliveryTests` locked `consent_events` in ACCESS EXCLUSIVE mode, which stalled
+   a booking test running in parallel until both timed out. It now locks only its own reply's row. A mutation that skips
+   the lease check still fails it.
+
+13. **Part B PR 9, stale turns after reactivation: merged** as `6713c65` ([#91](https://github.com/VaishakhVN/snapfix/pull/91))
+   on 2026-12-07, at the exact head `1378531` with all six required checks and CodeQL green; `main` CI passed on it. The
+   owner accepted its limitations: a turn whose start check passed just before a deactivation committed can still make one
+   model call during it (its result is discarded), and changing the assistant switch waits for a turn transaction that is
+   checking or writing. **Revisit the in-flight model-call window before live AI is enabled.**
+14. **Part B PR 10, photos as files served by the API: merged** as `7b56840` ([#93](https://github.com/VaishakhVN/snapfix/pull/93))
+   on 2026-12-08, at the exact head `90a46b0` with all six required checks and CodeQL green; `main` CI passed on it. The
+   owner accepted the documented limitations, including that existing Azurite photos are not migrated (ADR 0022). Keep the
+   recovery path for older backups and the `blobdata` rollback volumes. Option B (files on a Docker volume). Dev and demo photos in Azurite are not migrated; their volumes stay. The upgrade
+   from Azurite refuses an installation with photos, backs up with the previous release's tool and keeps the `blobdata`
+   volume; older Azurite backups restore only without photos, otherwise with their own release (README "Older backups").
+   Encryption at rest, tax presentation, HEIC and counter photo intake remain separate decisions.
+15. **Part B PR 11, sign-in keys encrypted at rest and sign-in limits: open for review, not merged** (ADR 0023). Approved
+   2026-12-08: option A (plain keys rotated during the upgrade, one sign-out), `ProtectKeysWithCertificate` with a separate
+   certificate, 5 attempts a minute per account and 60 per installation. #86 stays separate.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
@@ -206,18 +235,6 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     now "Ruth", and the test refuses hex-only markers.
   - **Lesson for new tests:** filter `jobs` by tenant, subject or a per-test kind, and never run DDL on a shared table
     during the run.
-- **Upgrade test "The previous version started on the partly upgraded database" (once, on #84's first run): a Compose
-  flaw, not a product defect.** CI's Compose 5.1.3 may exit 0 when `up --wait --wait-timeout` times out
-  (docker/compose 06f4f9d6 fixed it in August 2026; reproduced on Linux with 5.1.3, 3 runs in 12). With the database
-  closed to the app, the old API's version gate retries for 60 s, crashes with 53300 and is restarted by Docker. Compose
-  notices only if it polls during the brief "unhealthy" moment of that restart; otherwise it waits out the 90 s, which the
-  failing run's timing matches. Diagnostics showed that the API never listened, never answered `/health/ready` and never
-  became healthy, and that the database stayed closed. The three checks that expect a refusal now watch the container
-  themselves (`apiRefuses`): no HTTP answer, never healthy, no "Now listening", and a crash in `DatabaseVersionGate`
-  followed by Docker's restart. Mutation-checked with the gate disabled: all three fail. Two fail because the API listened.
-  The part-way check fails because the API crashed outside its gate (on the stopped photo store), which `up --wait` would
-  have accepted as a refusal.
-  **Lesson:** never take `up --wait`'s exit status as proof that something did not start.
 
 ## Carried forward
 Mapped by subject in plan section 7:

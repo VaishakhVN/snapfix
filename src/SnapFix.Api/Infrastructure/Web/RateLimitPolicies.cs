@@ -8,7 +8,11 @@ public sealed class LoginRateLimitOptions
 {
     public const string SectionName = "RateLimiting:Login";
 
-    public int PermitLimit { get; set; } = 10;
+    /// <summary>Sign-in attempts a window across the whole installation (ADR 0023).</summary>
+    public int PermitLimit { get; set; } = 60;
+
+    /// <summary>Sign-in attempts a window for one normalised e-mail address (<see cref="AccountSignInLimiter"/>).</summary>
+    public int AccountPermitLimit { get; set; } = 5;
 
     public int WindowSeconds { get; set; } = 60;
 }
@@ -34,19 +38,17 @@ public static class RateLimitPolicies
     public const string PasswordChange = "password-change";
 
     /// <summary>
-    /// Limits login attempts per client IP. Together with Identity's per-account lockout this
-    /// slows down both password guessing against one account and spraying across many.
+    /// Limits sign-in attempts across the whole installation (ADR 0023), one window for every device: on Docker Desktop every
+    /// device arrives from one address (ADR 0016, section 5), and forwarded headers are not trusted, so a client address
+    /// would mean nothing more. The login endpoint also limits each account (<see cref="AccountSignInLimiter"/>), and
+    /// Identity's lockout stays. Whoever uses up this window blocks every sign-in in the shop until it ends.
     /// </summary>
-    /// <remarks>
-    /// Behind a reverse proxy the remote IP is the proxy's until forwarded headers are configured
-    /// (planned with the Azure deployment in M7). On Docker Desktop every device on the shop's network arrives from the
-    /// Docker bridge's gateway, so the whole shop shares one bucket (ADR 0016, section 5). Forwarded headers are not trusted.
-    /// </remarks>
     public static IServiceCollection AddSnapFixRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<LoginRateLimitOptions>(configuration.GetSection(LoginRateLimitOptions.SectionName));
         services.Configure<PasswordChangeRateLimitOptions>(configuration.GetSection(PasswordChangeRateLimitOptions.SectionName));
 
+        services.AddSingleton<AccountSignInLimiter>();
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -54,7 +56,7 @@ public static class RateLimitPolicies
             {
                 var limits = http.RequestServices.GetRequiredService<IOptions<LoginRateLimitOptions>>().Value;
                 return RateLimitPartition.GetFixedWindowLimiter(
-                    http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    "installation",
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = limits.PermitLimit,

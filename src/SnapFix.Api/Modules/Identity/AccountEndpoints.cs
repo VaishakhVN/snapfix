@@ -82,6 +82,7 @@ public static class AccountEndpoints
         CreateAccountRequest request,
         ClaimsPrincipal owner,
         UserManager<ApplicationUser> users,
+        AppDbContext db,
         ITenantContext tenant,
         ILoggerFactory loggers,
         TimeProvider time,
@@ -115,6 +116,19 @@ public static class AccountEndpoints
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
+        }
+
+        await ListLimits.LockAsync(db, tenant.TenantId, "accounts", cancellationToken);
+        var managed = await db.Database.SqlQuery<int>(
+                $"""
+                SELECT count(*)::int AS "Value" FROM users u
+                JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+                WHERE u.tenant_id = {tenant.TenantId} AND r.name IN ({Roles.Staff}, {Roles.Counter})
+                """)
+            .SingleAsync(cancellationToken);
+        if (managed >= ListLimits.StaffAndDevices)
+        {
+            return ListLimits.Reached("staff and device accounts", ListLimits.StaffAndDevices);
         }
 
         // Emails are unique across SnapFix. The answer does not say in which shop one is used.

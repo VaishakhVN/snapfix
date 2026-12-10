@@ -102,7 +102,8 @@ warning. Only TLS 1.2 and 1.3 are accepted.
 Per-device rate limiting by IP address would need the device's real address. **Measured on Docker Desktop for Windows**
 (2026-12-04): connections from the host and from another device's address both reach Kestrel from the Docker bridge's
 gateway (`::ffff:172.17.0.1`). Docker Desktop's port forwarding replaces the source address. So:
-- every device shares one sign-in rate-limit bucket on Docker Desktop (10 attempts a minute by default). Together with the
+- every device shares one sign-in rate-limit bucket on Docker Desktop (10 attempts a minute by default; since ADR 0023, 60 a
+  minute for the installation and 5 for each account). Together with the
   per-account lockout it still slows password guessing, but one device's failures can delay another's sign-in for up to a
   minute;
 - SnapFix does not trust `X-Forwarded-For` or similar headers, because no proxy sets them and a device could forge them;

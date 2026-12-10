@@ -48,8 +48,8 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
             var conversation = (await client.Http.GetFromJsonAsync<ConversationPage>("/api/conversations", Ct))!.Items.Single();
             Assert.Equal(("héllo 📱", 3), (conversation.LatestMessage!.Text, conversation.LatestMessage.PhotoCount));
             var message = (await client.Http.GetFromJsonAsync<MessagePage>($"/api/conversations/{conversation.Id}/messages", Ct))!.Items[0];
-            using var link = await client.Http.GetAsync($"/api/conversations/{conversation.Id}/photos/{message.Photos[0].Id}/link", Ct);
-            Assert.Equal(HttpStatusCode.OK, link.StatusCode);
+            using var photo = await client.Http.GetAsync($"/api/conversations/{conversation.Id}/photos/{message.Photos[0].Id}", Ct);
+            Assert.Equal(HttpStatusCode.OK, photo.StatusCode);
         }
     }
 

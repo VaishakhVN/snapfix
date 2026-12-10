@@ -5,6 +5,7 @@
 #   init-destination          mark the mounted destination (/backups) as SnapFix's, once
 #   keygen DIR                make an age identity (private key) in DIR, never overwriting one; print only its public key
 #   check                     before any downtime: recipients, destination, free space
+#   photo-count               print how many photos the database records (message_photos rows)
 #   create                    close the database to everyone else, dump it, add the photo store, encrypt, check what was
 #                             written, publish it, then apply retention
 #   unlock                    reopen the database to the app (safe to repeat)
@@ -38,8 +39,12 @@ readonly MIGRATIONS=/usr/local/share/snapfix/migrations.txt
 readonly HISTORY=__ef_migrations_history
 readonly ENTRY=/usr/local/lib/snapfix/entry.sh
 readonly NAME_RE='^snapfix-[0-9]{8}T[0-9]{6}Z\.age$'
-# Written by Azurite in its --location directory. The photo section of a backup is specific to the photo store (ADR 0015).
-readonly PHOTO_STORE_PROBE=__azurite_db_blob__.json
+# Written by the API in its photo folder (PhotoStore.MarkerName). A backup's photo section is specific to the photo store's
+# format, SNAPFIX_PHOTO_STORE (ADR 0015, ADR 0022).
+readonly PHOTO_STORE_PROBE=.snapfix-photo-store
+readonly PHOTO_STORE_MARK='snapfix-photos 1'
+# Backups made before ADR 0022 kept photos in Azurite and recorded its image here.
+readonly LEGACY_STORE_RE='^mcr\.microsoft\.com/azure-storage/azurite:'
 
 say() { printf '%s\n' "$*" >&2; }
 fail() { say "ERROR: $*"; exit 1; }
@@ -78,7 +83,25 @@ require_destination() {
 }
 
 require_photo_store() {
-  [[ -f "$PHOTOS/$PHOTO_STORE_PROBE" ]] || fail "The photo store's data was not found."
+  if [[ -f "$PHOTOS/$PHOTO_STORE_PROBE" ]]; then
+    [[ "$(head -n1 "$PHOTOS/$PHOTO_STORE_PROBE")" == "$PHOTO_STORE_MARK" ]] || fail "The photo folder is not SnapFix's."
+    return
+  fi
+  # Not prepared yet (the API prepares it when it starts): only an empty folder of a database without photos, as when an
+  # installation from before ADR 0022 is upgraded. Anything else is the wrong folder, or a missing one.
+  [[ -z "$(ls -A "$PHOTOS")" && "$(photo_count)" == 0 ]] ||
+    fail "The photo folder was not found: start SnapFix once so that it prepares the folder, then back up again."
+}
+
+# The photo files a backup holds: never a partial file that the API left when it was stopped mid-write.
+photo_files() { (cd / && find photos -type f ! -name '.*.partial' -print0 | sort -z); }
+
+photo_count() { sql "SELECT count(*) FROM message_photos"; }
+
+# Rows of message_photos in the backup's database dump.
+dump_photo_rows() {
+  pg_restore --data-only --table=message_photos -f - "$WORK/database.dump" |
+    awk '/^COPY /{c=1; next} /^\\.$/{c=0} c{n++} END{print n+0}'
 }
 
 init_destination() {
@@ -226,15 +249,14 @@ created=$stamp
 latest_migration=$latest
 postgres_major=$major
 photo_store=${SNAPFIX_PHOTO_STORE:?}
-storage_account=${STORAGE_ACCOUNT_NAME:?}
 rls_tables=$rls
 triggers=$triggers
 EOF
   (cd "$WORK" && sha256sum database.dump) >"$WORK/checksums.sha256"
-  (cd / && find photos -type f -print0 | sort -z | xargs -0 -r sha256sum) >>"$WORK/checksums.sha256"
+  photo_files | (cd / && xargs -0 -r sha256sum) >>"$WORK/checksums.sha256"
 
   say "Encrypting to $name"
-  written=$(tar -cf - -C "$WORK" manifest.txt checksums.sha256 database.dump -C / photos |
+  written=$( { tar -cf - -C "$WORK" manifest.txt checksums.sha256 database.dump -C / --no-recursion --null -T <(photo_files); } |
     age "${RECIPIENTS[@]}" | tee "$partial" | sha256sum | cut -d' ' -f1)
   rm -f "$WORK/database.dump"
   fault after-write
@@ -337,11 +359,20 @@ read_backup() {
   tool_major=$(pg_restore --version | grep -oE '[0-9]+' | head -n1)
   [[ "$backup_major" =~ ^[0-9]+$ ]] && ((backup_major <= tool_major)) ||
     fail "The backup comes from PostgreSQL $backup_major, newer than this version's $tool_major."
-  [[ "$(manifest photo_store)" == "${SNAPFIX_PHOTO_STORE:?}" ]] ||
-    fail "The backup's photo store ($(manifest photo_store)) is not this installation's (${SNAPFIX_PHOTO_STORE})."
-  [[ "$(manifest storage_account)" == "${STORAGE_ACCOUNT_NAME:?}" ]] ||
-    fail "The backup's storage account name differs from STORAGE_ACCOUNT_NAME in the env file."
   pg_restore --list "$WORK/database.dump" >/dev/null 2>&1 || fail "The backup's database dump is not readable."
+  local store rows
+  store=$(manifest photo_store)
+  LEGACY_PHOTOS=0
+  if [[ "$store" != "${SNAPFIX_PHOTO_STORE:?}" ]]; then
+    # An older backup's Azurite files cannot be put into the file store. It restores here only if it records no photos;
+    # otherwise only the release that made it restores it, with docker-compose.legacy-azurite.yml (README "Older backups").
+    [[ "$store" =~ $LEGACY_STORE_RE ]] ||
+      fail "The backup's photo store ($store) is not this installation's (${SNAPFIX_PHOTO_STORE})."
+    rows=$(dump_photo_rows)
+    ((rows == 0)) ||
+      fail "The backup holds $rows photos in the older Azurite photo store, which this version cannot restore. Nothing was changed. Restore it with the SnapFix release that made it (README \"Older backups\")."
+    LEGACY_PHOTOS=1
+  fi
   BACKUP_SHA=$sha
 }
 
@@ -359,7 +390,12 @@ apply() {
     fail "The database here is not empty: a restore writes only into a fresh installation."
   say "Checking the backup again while restoring the photos"
   read_backup apply
+  # The restored files belong to the API's user, like the folder (Dockerfile), and stay private to it.
+  chown -R "$(stat -c %u:%g "$PHOTOS")" "$PHOTOS"
   fault after-photos
+  if ((LEGACY_PHOTOS)); then
+    say "The backup comes from the older Azurite photo store and records no photos: its store's own files were not restored."
+  fi
 
   say "Restoring the database"
   pg_restore --single-transaction --exit-on-error -d "$DB" "$WORK/database.dump"
@@ -381,6 +417,7 @@ case "$command" in
   init-destination) init_destination ;;
   keygen) keygen "${1:-}" ;;
   check) check ;;
+  photo-count) photo_count ;;
   create) create ;;
   unlock) unlock ;;
   verify) verify ;;

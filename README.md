@@ -16,7 +16,7 @@ integration and end-to-end tests.
 | API | ASP.NET Core (.NET 10), EF Core + Npgsql, ASP.NET Core Identity (cookie auth) |
 | Web | React 19, TypeScript, Vite, TanStack Query, React Router |
 | Database | PostgreSQL 17 with row-level security |
-| Photos | Azure Blob Storage (Azurite locally), SkiaSharp |
+| Photos | Files on a Docker volume, served only by the API ([ADR 0022](docs/adr/0022-photos-as-files-served-by-the-api.md)); SkiaSharp |
 | Tests | xUnit v3, Testcontainers, NetArchTest, Vitest + Testing Library + MSW, Playwright |
 | Delivery | Docker (multi-stage), docker compose, GitHub Actions |
 
@@ -59,11 +59,11 @@ customer, and so do 3 minutes without a touch.
 
 ### Inner-loop development
 
-Use the compose database and photo storage (Azurite) with a hot-reloading API and SPA (requires .NET SDK 10 and Node ≥ 22.22):
+Use the compose database with a hot-reloading API and SPA (requires .NET SDK 10 and Node ≥ 22.22):
 
 ```bash
-docker compose up -d postgres migrate azurite
-dotnet run --project src/SnapFix.Api        # http://localhost:5080
+docker compose up -d postgres migrate
+dotnet run --project src/SnapFix.Api        # http://localhost:5080; photos in %LOCALAPPDATA%\SnapFix\photos (or ~/.local/share)
 cd web && npm install && npm run dev        # http://localhost:5173 (proxies /api)
 ```
 
@@ -85,8 +85,13 @@ The upgrade script installs SnapFix on a new computer, and later upgrades it ("U
 database's tables: the API starts only on a database at exactly its own version.
 
 Devices use `https://snapfix.home.arpa` (or `https://<SNAPFIX_LAN_IP>`). The computer itself also has
-<http://localhost:8080>, which no other device can reach. Sign-ins survive restarts, upgrades and certificate renewals,
-because their keys are kept on the `dpkeys` volume.
+<http://localhost:8080>, which no other device can reach. Sign-ins survive restarts, upgrades and HTTPS certificate renewals,
+because their keys are kept on the `dpkeys` volume, encrypted ("Sign-in keys" below).
+
+**Full-disk encryption is required.** Turn on BitLocker (Windows: Settings, Privacy & security, Device encryption, or
+BitLocker in Control Panel) or LUKS (Linux) on the shop computer's disk before installing, and keep its recovery key with the
+backup keys. The database, the photos and `.env.production` are stored as files on that disk; disk encryption is what
+protects them if the computer is stolen.
 
 ### HTTPS on the shop's network
 
@@ -100,13 +105,13 @@ does not trust the CA yet, or something is impersonating SnapFix. Stop, and chec
   that key can make certificates that the shop's devices trust (see "The CA's limits" below). It is never in a backup.
 - `SNAPFIX_TLS_DIR` on the shop computer: the server's key and certificate, and the CA's public certificate `ca.crt`.
   Keep the folder readable by the administrator only. The cert tool writes the keys with mode 0400; never commit or e-mail
-  them.
+  them. It also holds `signin-keys.pfx`, the sign-in key certificate ("Sign-in keys" below).
 
 **1. A fixed address.** Give the shop computer a fixed private address: a DHCP reservation on the router (best), or a static
 address. Put it in `SNAPFIX_LAN_IP`. Keep `SNAPFIX_HOSTNAME=snapfix.home.arpa` unless you need another name. Never forward a
 port to SnapFix on the router, and turn off UPnP if the router allows it.
 
-**2. The firewall.** HTTPS is published on `SNAPFIX_LAN_IP` only; the database and the photo store are not published.
+**2. The firewall.** HTTPS is published on `SNAPFIX_LAN_IP` only; the database is not published, and photos reach devices only through the API.
 - **Windows.** Use `scripts\https\windows-firewall.ps1`. It never changes anything unless run with `-Apply`, as
   administrator.
   - **Why it is needed.** Docker Desktop's backend forwards every port that any container publishes. When Windows asks
@@ -212,9 +217,11 @@ tool issues nothing else. But a thief does not use our tool, and not every devic
 installed CA. **On such a device, whoever has the CA key can impersonate any website.** That is why the key stays on an
 offline disk, the CA goes only on the shop's devices, and a lost disk means replacing the CA.
 
-**The shop's sign-in limit.** On Docker Desktop every device reaches SnapFix from the same internal address, so the sign-in
-rate limit (10 attempts a minute) is shared by the whole shop. Too many wrong passwords on one device can make another wait
-up to a minute.
+**Sign-in limits** ([ADR 0023](docs/adr/0023-sign-in-keys-and-sign-in-limits.md)). Each account gets 5 sign-in attempts a
+minute, and the whole installation 60 a minute; after 5 wrong passwords an account is also locked for a while. **Limitation:**
+whoever uses up the installation's 60 attempts (a device guessing many addresses, for example) keeps every device in the shop
+from signing in until the minute ends, and can do so again. Devices already signed in are not affected. On Docker Desktop
+every device reaches SnapFix from one address, so no limit can be kept per device (ADR 0016 §5).
 
 ### Accounts
 
@@ -267,15 +274,53 @@ It works for owner accounts only. It clears a lockout from failed sign-ins, and 
 device at once; other accounts stay signed in. A refused password, or two entries that differ, change nothing (exit code 1).
 Whoever can run Docker on the shop's computer can do this, so keep that computer's account to the owner.
 
+**Deactivating a shop** stops it completely, on the shop's computer only
+([ADR 0021](docs/adr/0021-shop-activation-and-list-limits.md)):
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api   admin deactivate-shop --shop <SHOP_ID>
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api   admin activate-shop --shop <SHOP_ID>
+```
+
+Deactivating ends every sign-in of the shop's accounts, withdraws every reply that was still waiting to be sent, and from then
+on stores no customer message except an opt-out, calls no model and sends nothing. Reactivating lets the accounts sign in
+again; it revives no earlier sign-in and sends none of the withdrawn replies. One reply already being handed over at that
+moment can still go out.
+
+**Limits.** A shop can have 200 active services, 500 upcoming closures (the list shows those and the last 90 days) and 50
+staff and device accounts. The inbox and every conversation load all their pages, a page at a time.
+
 **Changing your own password**: signed-in owners and staff use "Change password" in the app. It needs the current password;
 wrong entries count toward the account's lockout (5 failures lock it for 15 minutes), and each account may try 5 times in 15
 minutes. Changing it signs you out everywhere else.
+
+### Sign-in keys
+
+The keys that protect sign-in cookies and antiforgery tokens ([ADR 0023](docs/adr/0023-sign-in-keys-and-sign-in-limits.md)) are
+kept on the `dpkeys` volume, encrypted with a certificate of their own: `signin-keys.pfx` in `SNAPFIX_TLS_DIR`. It is not the
+HTTPS certificate and needs no CA. Its password is `SNAPFIX_SIGNIN_KEY_PASSWORD` in `.env.production` (at least 20 characters,
+for example from `openssl rand -base64 32`). The API refuses to start without the certificate, or with a wrong password, and
+never prints the password.
+
+- **Making it.** The upgrade script makes it when there is none (a new installation, or the upgrade from a version without
+  it), and otherwise checks that the password opens it, before anything stops. By hand:
+  `docker compose -f docker-compose.prod.yml --env-file .env.production run --rm cert signin-key`.
+- **Upgrading from a version without it** signs everyone out once: at its first start the API removes every key that is not
+  encrypted to the certificate, so that no key stays in plain text. Everyone signs in again with their password.
+- **Renewing it, or after losing it or its password:** `... run --rm cert signin-key-replace` (with the password you want in
+  `.env.production`), then restart the API. Everyone signs in again once; the old keys are removed. The certificate lasts ten
+  years.
+- **Rolling back** to a version without it: that version cannot read the encrypted keys, so everyone signs in again and it
+  writes a key in plain text. Upgrading again removes that key at once.
+- **Where it is kept.** Never in a backup, a log or the repository: neither the certificate nor the password. Keep
+  `.env.production` readable by the administrator only, as for the database passwords. The password reaches only the API and
+  the cert tool, in their environment.
 
 ### Backups
 
 Each backup is one encrypted file on a disk the shop already has, such as a USB disk ([ADR 0015](docs/adr/0015-backup-and-restore.md)). A backup holds:
 - the database;
-- the photo store's data;
+- the photos (files of the `photos` volume, which only the API reads and serves);
 - a manifest and checksums.
 
 Backups are encrypted with [age](https://age-encryption.org) to **public keys**. The shop's computer never needs the private
@@ -378,8 +423,17 @@ A restore refuses:
 - a wrong key;
 - a damaged, truncated or altered backup;
 - a backup from a newer SnapFix (restore with that version or a later one);
-- a backup with another photo store or another `STORAGE_ACCOUNT_NAME`;
+- a backup with another photo store;
+- an older backup that keeps photos in Azurite (see "Older backups" below);
 - an existing project.
+
+**Older backups.** Until ADR 0022, photos were kept in Azurite, and backups hold Azurite's files. Such a backup restores into
+this version only if it records no photos; then Azurite's files are left out and the restore says so. A backup that records
+photos is refused, and nothing is created. It is not lost: restore it with the release that made it. Check out that
+release's files (`git checkout <its tag>`), build its images with its upgrade script or `docker compose -f
+docker-compose.prod.yml --env-file .env.production --profile tools build`, keep `STORAGE_ACCOUNT_NAME`, `STORAGE_ACCOUNT_KEY`
+and `STORAGE_PUBLIC_ENDPOINT` in the env file, and restore with that release's `restore.ps1` or `restore.sh`. Never delete
+an older installation's `<project>_blobdata` volume while its backups may be needed.
 
 **6. Drill it.** Before the shop relies on SnapFix, and then every few months:
 1. restore the latest backup into a new project, beside the running one;
@@ -412,13 +466,21 @@ While SnapFix keeps running, the script builds the new version and pins it for t
 - checks the stored shop profiles (the preflight);
 - checks the backup destination and the key.
 
-Then it stops the API and the photo store. It closes the database to the app, takes a backup and reads it back, upgrades
-the database, and starts the new version. No customer data can change between the backup and the upgrade.
-Sign-ins, the HTTPS certificate, `.env.production` and all data are kept.
+Then it stops the API. It closes the database to the app, takes a backup and reads it back, upgrades the database, and
+starts the new version. No customer data can change between the backup and the upgrade. Sign-ins, the HTTPS certificate,
+`.env.production` and all data are kept.
+
+**Photos before files** (ADR 0022). An installation from before ADR 0022 kept photos in Azurite. The upgrade to files
+moves no photo: it refuses, before stopping anything, an installation that still records photos (production made none:
+its simulator is off and the counter takes no photos). Without photos, it takes the backup with the previous version's own
+tool, so that the backup stays in that version's format and that version can restore it. Once the new version runs, it
+removes the old Azurite container and keeps its `<project>_blobdata` volume. If the upgrade fails before the migration, the
+previous version starts again with its Azurite store (`docker-compose.legacy-azurite.yml`). Keep `STORAGE_ACCOUNT_NAME`,
+`STORAGE_ACCOUNT_KEY` and `STORAGE_PUBLIC_ENDPOINT` in `.env.production` until no rollback past this version is needed.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Upgraded or installed. Run again at the same version, it takes a backup and restarts SnapFix; nothing else changes. |
+| 0 | Upgraded or installed, and SnapFix answers its health check. Run again at the same version, it takes a backup and restarts SnapFix; nothing else changes. |
 | 1 | Refused or failed **before the database changed**: the previous version runs again, as it was. Fix what it printed, and run it again. |
 | 2 | `.env.production` was not found. |
 | 4 | **Stopped for attention: SnapFix is NOT running.** It printed what happened and what to do. |
@@ -461,6 +523,8 @@ upgrade was left in, and either finishes or starts the previous version again.
    ```
 3. Restore that backup into a new project ("Backups", step 5), check it, and put it into use as described there.
 4. Go back to the previous version's files too (`git checkout <previous tag>`). Otherwise the next upgrade upgrades again.
+   Rolling back past ADR 0022 (photos in Azurite), do this **first**, before step 3, and restore with that version's scripts:
+   its files bring back its Azurite store, which the backup from before the upgrade needs.
 
 Everyone signs in again after a rollback, as after any restore. The previous version's images stay until you remove them:
 `docker image rm snapfix/api:before-upgrade-<time>` (and `migrator`, `backup`), once the new version has run well for a while.
@@ -480,7 +544,7 @@ migration, a health check that fails, a migration that fails part-way, the rollb
 
 It also runs the cert tool and the HTTPS checks, as a device on the shop's network would: trusting only the shop's CA, by
 name and by address; refused without the CA, under another name or Host, over plain HTTP or TLS 1.0 and 1.1, and to the
-database and the photo store; and a renewal that keeps sign-ins. It publishes HTTPS on this computer's private address for
+database; and a renewal that keeps sign-ins. It publishes HTTPS on this computer's private address for
 the run (or `SNAPFIX_TEST_LAN_IP`). CI runs it as **Production smoke**.
 
 ## Tests
@@ -489,7 +553,7 @@ the run (or `SNAPFIX_TEST_LAN_IP`). CI runs it as **Production smoke**.
 dotnet test SnapFix.slnx                    # unit + integration (needs Docker for Testcontainers)
 (cd web && npm test)                        # frontend unit tests
 
-# End-to-end (Playwright), on a stack and database of its own. It uses ports 8080, 5432 and 10000.
+# End-to-end (Playwright), on a stack and database of its own. It uses ports 8080 and 5432.
 export COMPOSE_PROJECT_NAME=snapfix-e2e     # PowerShell: $env:COMPOSE_PROJECT_NAME = "snapfix-e2e"
 docker compose up -d --build --wait
 (cd web && npm run e2e)
@@ -504,7 +568,7 @@ project in `down -v`, as above: a bare one can delete the everyday database.
 | Suite | What it proves |
 |---|---|
 | `tests/SnapFix.UnitTests` | Tenant context rules, domain validation, EF tenant guards, slot generation, photo cleaning, hazard and reply rules, module boundaries (architecture tests) |
-| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and Azurite: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, messages, photos, opt-out, jobs and delivery (including killed processes), bookings and their races, assistant turns, health, OpenAPI contract |
+| `tests/SnapFix.IntegrationTests` | Real PostgreSQL and a temporary photo folder: RLS policies, pooled-connection isolation, DB role privileges, auth/cookies/antiforgery/lockout/rate limiting, messages, photos, opt-out, jobs and delivery (including killed processes), bookings and their races, assistant turns, health, OpenAPI contract |
 | `web/src/**/*.test.tsx` | Every screen, including polling, lost answers and conflicts; route guard; API client (antiforgery header, retry, problem details) |
 | `web/e2e` | The real stack in a browser: sign in/out, tenant separation, cookie flags, configuring a shop and seeing its availability, the customer-to-staff round trip with photos, opt-out, the assistant from first message to confirmed appointment |
 

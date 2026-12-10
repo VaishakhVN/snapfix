@@ -336,13 +336,14 @@ public sealed class IngestInboundMessageTests(IntegrationFixture fixture)
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(IntegrationFixture.StorageSettings).Build();
         var services = new ServiceCollection();
         services.AddJobs(configuration);
-        services.AddBlobStorage(configuration);
+        services.AddPhotoStore(configuration);
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         services.AddDbContext<AppDbContext>(o => AppDbContext.Configure(o, fixture.AppConnectionString()));
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
         services.AddScoped<TenantUnitOfWork>();
         services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
+        services.AddScoped<IShopStatus, ShopStatus>();
         services.AddConversationsModule();
         await using var provider = services.BuildServiceProvider(validateScopes: true);
         var shop = await NewShopAsync();

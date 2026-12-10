@@ -8,6 +8,7 @@ using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Domain;
+using SnapFix.Api.Modules.Shops;
 using SnapFix.IntegrationTests.Conversations;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Jobs;
@@ -214,7 +215,7 @@ internal sealed class CrashingDelivery(
     AppDbContext db, TenantUnitOfWork unitOfWork, ITenantContext tenant, ContactConsent consent, JobLease lease) : IJobHandler
 {
     private readonly DeliverReply _handler =
-        new(db, unitOfWork, consent, lease, [new CrashChannel(new SimulatedChannel(db, unitOfWork, tenant))]);
+        new(db, unitOfWork, consent, lease, new ShopStatus(db), [new CrashChannel(new SimulatedChannel(db, unitOfWork, tenant))]);
 
     public Task<JobCompletion> HandleAsync(JobContext job, CancellationToken cancellationToken) =>
         _handler.HandleAsync(job, cancellationToken);

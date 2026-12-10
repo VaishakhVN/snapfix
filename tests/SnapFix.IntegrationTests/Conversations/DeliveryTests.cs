@@ -7,6 +7,8 @@ using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Modules.Conversations;
 using SnapFix.Api.Modules.Conversations.Delivery;
 using SnapFix.Api.Modules.Conversations.Domain;
+using SnapFix.Api.Modules.Shops;
+using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Jobs;
 
@@ -151,7 +153,8 @@ public sealed class DeliveryTests(IntegrationFixture fixture)
         await using var delivery = await Delivery.CreateAsync(fixture);
         var reply = await delivery.QueueAsync("a");
         await using var blocker = await fixture.OpenTenantTransactionAsync(delivery.Jobs.TenantId, Ct);
-        await blocker.ExecuteAsync("LOCK TABLE consent_events IN ACCESS EXCLUSIVE MODE", Ct);
+        // The attempt updates the reply's own row, before the lease check. A table lock would also stall other shops' tests.
+        await blocker.ExecuteAsync($"SELECT 1 FROM messages WHERE id = '{reply.Id}' FOR UPDATE", Ct);
 
         var running = delivery.RunAsync();
         await fixture.WaitUntilBlockedByAsync(blocker, running, Ct);
@@ -286,6 +289,7 @@ public sealed class DeliveryTests(IntegrationFixture fixture)
             var jobs = await JobHarness.CreateAsync(fixture, addHandler: (services, kind) =>
             {
                 services.AddScoped<ContactConsent>();
+                services.AddScoped<IShopStatus, ShopStatus>();
                 if (addChannel is not null)
                 {
                     addChannel(services);
