@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-09 (M6 Part A and Part B PRs 1–11 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; B12 proposed, not approved). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-09 (M6 Part A and Part B PRs 1–11 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; B12 in review as #102). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -219,10 +219,15 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    The Upgrade check failed once on #95 ("The previous version started on the partly upgraded database"): the `up --wait`
    exit-0 problem that #86 fixes, in code B11 does not reach. It passed on a rerun of the failed job. The same check also
    failed on `main` at `2579c9c` (docs only). `main` CI passed on `8f2a3e9`.
-16. **Next: B12, upgrade readiness, proposed 2026-12-09, not approved.** The upgrade scripts print "Upgraded" only after
-   checking SnapFix's health themselves, never on `up --wait`'s exit code alone, and a refused upgrade no longer recreates
-   the database container. That settles the condition on #86, which is then updated from `main` and merged separately.
-   Do not start B12 without the owner's approval.
+16. **Part B PR 12, upgrade readiness: open for review as [#102](https://github.com/VaishakhVN/snapfix/pull/102), not
+   merged.** Approved 2026-12-10. The upgrade scripts say "Installed", "Upgraded" or "runs again" only once Docker's health
+   check calls the service healthy, and a refused upgrade no longer recreates the database container. All checks green at
+   `b13ca54`; local Windows PowerShell mutations all caught. Once it is merged, #86 is updated from `main` and merged.
+17. **NuGet advisory GHSA-47j5-f64q-w7xc (2026-12-10).** It made NU1902 an error in every build (Identity 10.0.15). With
+   the owner's approval: Dependabot [#99](https://github.com/VaishakhVN/snapfix/pull/99) moved to 10.0.16 (merged as
+   `9cfb0cf`), and [#103](https://github.com/VaishakhVN/snapfix/pull/103) turns the audit off only for the upgrade test's
+   frozen Azurite-release fixture (merged as `9f33305`). `main` CI passed on `9f33305`. The intermittent Upgrade check
+   (#86's problem) failed again on #103 and passed on a rerun.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
