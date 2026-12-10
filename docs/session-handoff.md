@@ -132,22 +132,22 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 **Stack** (each PR builds on the one above it; none is merged). Every head now includes main at `da06e01`, so the Upgrade job runs the fixed upgrade test from VaishakhVN/snapfix#86.
 
 - [VaishakhVN/snapfix#105](https://github.com/VaishakhVN/snapfix/pull/105), check-in backend (PR 1). Head `0d31413`. At `3cdb87e`, CI passed for backend, frontend, E2E, smoke and backup. Upgrade failed on the pre-#86 script, which trusted the exit status of `compose up --wait`. Rerun on `0d31413`: pending.
-- [VaishakhVN/snapfix#108](https://github.com/VaishakhVN/snapfix/pull/108), concurrency and photo-linking tests, on #105. Head `1fd75f2`. 13 of 13 check-in tests passed at `e5d9397`. The eight-way test catches a removed conversation lock. The lock-removal mutation on the strengthened test: see Not done. Photo linking: the other-conversation filter mutation is caught. Cross-shop photo and work-order isolation is tested but not mutation-verified. The ADR 0024 owner-question label is resolved.
+- [VaishakhVN/snapfix#108](https://github.com/VaishakhVN/snapfix/pull/108), concurrency and photo-linking tests, on #105. Head `1fd75f2`. 13 of 13 check-in tests passed at `e5d9397`. The eight-way test catches a removed conversation lock. Lock-removal mutation on the strengthened tests: both now fail when the conversation lock is removed (the eight-way test gets none of the 7 expected 200s; the matching-and-stale test gets a response outside its allowed set). Photo linking: the other-conversation filter mutation is caught. Cross-shop photo and work-order isolation is tested but not mutation-verified. The ADR 0024 owner-question label is resolved.
 - [VaishakhVN/snapfix#106](https://github.com/VaishakhVN/snapfix/pull/106), work-order screens, PR 2. Head `5364772`. At `4317a80`, CI passed for backend, frontend, E2E, smoke and backup. Upgrade pending.
-- [VaishakhVN/snapfix#107](https://github.com/VaishakhVN/snapfix/pull/107), counter-to-work-order E2E spec, PR 3. This head. The spec passed at `3448974` (1 passed, 5.4 s), and Prettier, ESLint and tsc passed. Re-run on this head: pending. Other E2E specs not run.
+- [VaishakhVN/snapfix#107](https://github.com/VaishakhVN/snapfix/pull/107), counter-to-work-order E2E spec, PR 3. This head. The spec passed at `3448974` (1 passed, 5.4 s), and Prettier, ESLint and tsc passed. Re-run on `2a1cb78` (one docs-only commit behind this head): 1 passed, 5.6 s. Other E2E specs not run.
 - [VaishakhVN/snapfix#109](https://github.com/VaishakhVN/snapfix/pull/109), closure audit, ADR 0006, base main. Head `c6e72b4`. At `7847132`: build 0 warnings; 79 integration tests passed (audit, guard, role and migration suites); 27 architecture tests passed. Not run: full suite, frontend, E2E. Lock order was read from the code, not tested under concurrency. Its commit names Opus, not Haiku, as co-author.
 
 **Tenant isolation:** covered by existing tests, not mutation-verified. Check-in: `Another_shop_neither_checks_in_nor_reads_a_work_order` (CheckInTests). Photos and work orders: `Photos_and_work_orders_of_another_shop_are_never_linked_or_visible` (CheckInPhotoTests). Closures: other-shop tests in ClosureAuditTests.
 
 **Not done**
-- Results of the lock-removal mutation re-run, the E2E re-run on this head, and the Upgrade job on each head.
+- The Upgrade job on each head: see CI on each PR.
 - ADR 0006 row 10 still says "Revisit with the audit trail (M6)".
 - Dependabot reports one low-severity alert on the default branch. Not reviewed.
 - The final M6 handoff is in [VaishakhVN/snapfix#110](https://github.com/VaishakhVN/snapfix/pull/110), unmerged. This file also carries M7 edits, so expect a conflict when both merge.
 
 **Process notes**
 - Earlier E2E runs used `docker compose down -v`, which removed the `snapfix-e2e_pgdata` and `snapfix-e2e_photos` volumes. The operating constraints list the e2e data volume as one to preserve. Use `docker compose down` without `-v` from now on.
-- The temporary `.env` copy in the E2E worktree is removed after its re-run.
+- The temporary `.env` copy in the E2E worktree was removed after its run.
 
 ## Next action
 1. **Publication: done** on 2026-12-04. The repository is public with its full history (the owner accepted that the Gmail
