@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-07 (M6 Part A and Part B PRs 1–7 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; Part B PR 8, shop activation and list limits, in review). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-09 (M6 Part A and Part B PRs 1–11 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; B12 merged; #86 next). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -88,7 +88,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     been run in check mode and with `-WhatIf`. Then check that another network or subnet is refused, and that SnapFix
     and any other Docker workload still work;
   - the router's local DNS entry for `snapfix.home.arpa`, and the DHCP reservation.
-- **Shared sign-in rate limit under Docker Desktop**: addressed in B11 (ADR 0023, in review): 5 attempts a minute per
+- **Shared sign-in rate limit under Docker Desktop**: addressed in B11 (ADR 0023, merged): 5 attempts a minute per
   normalised account (bounded buckets) and 60 a minute for the installation, lockout unchanged. **Accepted limitation:**
   exhausting the installation's 60 can still keep every device from signing in for up to a minute, repeatedly. Forwarded
   headers stay untrusted.
@@ -100,7 +100,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
   - an off-site copy (rotating disks) is the shop's routine; `.env.production` is kept apart from the backups by hand.
 - The photo store on the shop's computer: built in B10 (ADR 0022, merged). Photos are files on the `photos` volume, served
   only by the authenticated API; Azurite is gone from every active configuration. Encryption at rest is still open.
-- Data Protection keys encrypted at rest: built in B11 (ADR 0023, in review), with their own certificate; the upgrade
+- Data Protection keys encrypted at rest: built in B11 (ADR 0023, merged), with their own certificate; the upgrade
   rotates plain keys (one sign-out). Full-disk encryption of the shop computer is a deployment requirement (README).
 - Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
   ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 and B9 (merged, ADR 0021).
@@ -112,14 +112,15 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     removed by hand;
   - **full application-version downgrade protection, outstanding until numbered releases are introduced** (owner,
     2026-12-05). Only downgrades that cross a migration are refused. No Git-dependent workaround.
-  - **The database restarted during a refused upgrade: fixed in B12** (in review). Before the API stops, the scripts start
+  - **The database restarted during a refused upgrade: fixed in B12** (merged as `bd114d5`). Before the API stops, the scripts start
     the database's container as it is (`up --no-recreate`, and `--no-deps` on `backup check`, since `compose run` recreates
     a dependency whose definition changed); this version's definition is applied after the API has stopped. Tested from
     the Azurite release, whose database is defined differently.
-  - **"Upgraded" without a healthy SnapFix: fixed in B12** (in review). The scripts check Docker's health status themselves
+  - **"Upgraded" without a healthy SnapFix: fixed in B12** (merged as `bd114d5`). The scripts check Docker's health status themselves
     before saying "Installed", "Upgraded" or "the previous version runs again", never `up --wait`'s exit code alone.
-  - A refusal at the preparation stage (preflight, `backup check`, the sign-in key certificate) still recreates the API
-    with the previous version's images (recovery restarts it), a brief interruption. Not a safety issue; open.
+  - **Known operational limitation (deferred by the owner, 2026-12-10):** a refusal at the preparation stage (preflight,
+    `backup check`, the sign-in key certificate) still recreates the API with the previous version's images, because the
+    recovery restarts it: a brief interruption, not a safety issue. Not part of M6.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
@@ -181,8 +182,8 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 10. **Intermittent Upgrade check failure: test fix open as [#86](https://github.com/VaishakhVN/snapfix/pull/86).** It was a
    test-observation problem, not a SnapFix defect: Compose before 5.6 can exit 0 from `up --wait` when its wait times out.
    The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
-   upgrade scripts can print "Upgraded" when SnapFix never became healthy. That fix is B12 (approved 2026-12-10, in
-   review). Once B12 is merged, #86 is updated from `main` and merged separately.
+   upgrade scripts can print "Upgraded" when SnapFix never became healthy. That fix is B12, merged as `bd114d5`. #86 is
+   updated from `main` and merged next (owner, 2026-12-10).
 11. **Part B PR 8, shop activation and list limits: merged** as `780be4e` ([#88](https://github.com/VaishakhVN/snapfix/pull/88))
    on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
    deviations and limitations in ADR 0021. `main` CI on it
@@ -209,9 +210,25 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    from Azurite refuses an installation with photos, backs up with the previous release's tool and keeps the `blobdata`
    volume; older Azurite backups restore only without photos, otherwise with their own release (README "Older backups").
    Encryption at rest, tax presentation, HEIC and counter photo intake remain separate decisions.
-15. **Part B PR 11, sign-in keys encrypted at rest and sign-in limits: open for review, not merged** (ADR 0023). Approved
-   2026-12-08: option A (plain keys rotated during the upgrade, one sign-out), `ProtectKeysWithCertificate` with a separate
-   certificate, 5 attempts a minute per account and 60 per installation. #86 stays separate.
+15. **Part B PR 11, sign-in keys encrypted at rest and sign-in limits: merged** as `8f2a3e9`
+   ([#95](https://github.com/VaishakhVN/snapfix/pull/95)) on 2026-12-09, at the exact head `c6ba58c` with all six required
+   checks and CodeQL green (ADR 0023). Option A (plain keys rotated during the upgrade, one sign-out),
+   `ProtectKeysWithCertificate` with a separate certificate, 5 attempts a minute per account and 60 per installation.
+   Before merging, the owner asked for and got: a test with distinct client addresses (a per-address partition fails it),
+   refused starts leaving every key untouched, an atomic replacement, and the lost-password recovery in the smoke test.
+   **Accepted limitation:** exhausting the installation's 60 attempts can block every sign-in for up to a minute, repeatedly.
+   The Upgrade check failed once on #95 ("The previous version started on the partly upgraded database"): the `up --wait`
+   exit-0 problem that #86 fixes, in code B11 does not reach. It passed on a rerun of the failed job. The same check also
+   failed on `main` at `2579c9c` (docs only). `main` CI passed on `8f2a3e9`.
+16. **Part B PR 12, upgrade readiness: merged** as `bd114d5` ([#102](https://github.com/VaishakhVN/snapfix/pull/102)) on
+   2026-12-10, at the exact head `b13ca54` with all checks green. Approved 2026-12-10. The upgrade scripts say "Installed", "Upgraded" or "runs again" only once Docker's health
+   check calls the service healthy, and a refused upgrade no longer recreates the database container. All checks green at
+   `b13ca54`; local Windows PowerShell mutations all caught. #86 is updated from `main` and merged next.
+17. **NuGet advisory GHSA-47j5-f64q-w7xc (2026-12-10).** It made NU1902 an error in every build (Identity 10.0.15). With
+   the owner's approval: Dependabot [#99](https://github.com/VaishakhVN/snapfix/pull/99) moved to 10.0.16 (merged as
+   `9cfb0cf`), and [#103](https://github.com/VaishakhVN/snapfix/pull/103) turns the audit off only for the upgrade test's
+   frozen Azurite-release fixture (merged as `9f33305`). `main` CI passed on `9f33305`. The intermittent Upgrade check
+   (#86's problem) failed again on #103 and passed on a rerun.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
