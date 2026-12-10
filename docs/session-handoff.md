@@ -127,13 +127,26 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 
 ## M7: check-in and work orders (in review, not merged)
 
-- **#105, backend (ADR 0024):** `POST /api/appointments/{id}/check-in` makes one work order per appointment from the intake revision staff reviewed (`reviewedThrough`). A work order links the customer, the conversation, the device, the reviewed intake and the conversation's photos at that moment. `GET /api/work-orders` and `GET /api/work-orders/{id}` are tenant-scoped. The intake response now reports `revision`, the revision its fields reflect. Migration `WorkOrders` has RLS on both tables.
-- **#106, web (stacked on #105):** the check-in dialog (shows the device and symptoms, sends the revision on screen), the work-order list and detail pages, and the navigation link.
-- **Checks run locally:** `CheckInTests` (7), the guard, role and architecture tests, the format check, the refreshed OpenAPI snapshot, and the web typecheck, lint (`--max-warnings 0`) and tests (445). Mutation checks: removing the intake check, the confirmed check or the repeat check each makes a test fail.
-- **Not done:** the Playwright story (counter intake, staff confirmation, check-in, linked work order); the closure-change audit (ADR 0006: closures are owner-only, and the audit trail is M7's); a test that links photos; a two-connection test for concurrent check-ins.
-- **Owner decisions:** whether check-in links every conversation photo at that moment, as it does now, including photos that arrived after the review (the intake check does not cover photos); whether check-in needs a time window; whether the intake acceptance rule should change.
-- **Lock order:** the appointment row (shared), then the contact and the conversation (`FOR UPDATE`). Cancellation takes the appointment row first too, so no cycle is possible. That is argued in ADR 0024 and not yet tested under concurrency.
-- **Merge order:** merge #105 first, then retarget #106 to `main` and re-check its CI at its exact head. Verify `main` after each merge.
+**Owner decisions:** at check-in, a work order links every photo present in the same tenant and conversation. The work-order page says staff did not review each photo individually. There is no check-in time window. Intake acceptance and stale-revision protection are unchanged. ADR 0024 decision 7 records the photo rule as decided.
+
+**Stack** (each PR builds on the one above it; none is merged). Every head now includes main at `da06e01`, so the Upgrade job runs the fixed upgrade test from VaishakhVN/snapfix#86.
+
+- [VaishakhVN/snapfix#105](https://github.com/VaishakhVN/snapfix/pull/105), check-in backend (PR 1). Head `0d31413`. At `3cdb87e`, CI passed for backend, frontend, E2E, smoke and backup. Upgrade failed on the pre-#86 script, which trusted the exit status of `compose up --wait`. Rerun on `0d31413`: pending.
+- [VaishakhVN/snapfix#108](https://github.com/VaishakhVN/snapfix/pull/108), concurrency and photo-linking tests, on #105. Head `1fd75f2`. 13 of 13 check-in tests passed at `e5d9397`. The eight-way test catches a removed conversation lock. The lock-removal mutation on the strengthened test: see Not done. Photo linking: the other-conversation filter mutation is caught. Cross-shop photo and work-order isolation is tested but not mutation-verified. The ADR 0024 owner-question label is resolved.
+- [VaishakhVN/snapfix#106](https://github.com/VaishakhVN/snapfix/pull/106), work-order screens, PR 2. Head `5364772`. At `4317a80`, CI passed for backend, frontend, E2E, smoke and backup. Upgrade pending.
+- [VaishakhVN/snapfix#107](https://github.com/VaishakhVN/snapfix/pull/107), counter-to-work-order E2E spec, PR 3. This head. The spec passed at `3448974` (1 passed, 5.4 s), and Prettier, ESLint and tsc passed. Re-run on this head: pending. Other E2E specs not run.
+- [VaishakhVN/snapfix#109](https://github.com/VaishakhVN/snapfix/pull/109), closure audit, ADR 0006, base main. Head `c6e72b4`. At `7847132`: build 0 warnings; 79 integration tests passed (audit, guard, role and migration suites); 27 architecture tests passed. Not run: full suite, frontend, E2E. Lock order was read from the code, not tested under concurrency. Its commit names Opus, not Haiku, as co-author.
+
+**Not done**
+- A focused cross-shop test for check-in: another shop's appointment should be refused and nothing written. Only the photo and work-order cross-shop tests exist.
+- Results of the lock-removal mutation re-run, the E2E re-run on this head, and the Upgrade job on each head.
+- ADR 0006 row 10 still says "Revisit with the audit trail (M6)".
+- Dependabot reports one low-severity alert on the default branch. Not reviewed.
+- The final M6 handoff is in [VaishakhVN/snapfix#110](https://github.com/VaishakhVN/snapfix/pull/110), unmerged. This file also carries M7 edits, so expect a conflict when both merge.
+
+**Process notes**
+- Earlier E2E runs used `docker compose down -v`, which removed the `snapfix-e2e_pgdata` and `snapfix-e2e_photos` volumes. The operating constraints list the e2e data volume as one to preserve. Use `docker compose down` without `-v` from now on.
+- The temporary `.env` copy in the E2E worktree is removed after its re-run.
 
 ## Next action
 1. **Publication: done** on 2026-12-04. The repository is public with its full history (the owner accepted that the Gmail
