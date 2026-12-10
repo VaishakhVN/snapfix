@@ -1,6 +1,6 @@
 # SnapFix: session handoff (Milestone 6 in progress)
 
-Written 2026-12-09 (M6 Part A and Part B PRs 1–11 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; B12 in review as #102). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
+Written 2026-12-09 (M6 Part A and Part B PRs 1–11 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; B12 merged; #86 next). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
 history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
@@ -112,14 +112,15 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     removed by hand;
   - **full application-version downgrade protection, outstanding until numbered releases are introduced** (owner,
     2026-12-05). Only downgrades that cross a migration are refused. No Git-dependent workaround.
-  - **The database restarted during a refused upgrade: fixed in B12** (in review). Before the API stops, the scripts start
+  - **The database restarted during a refused upgrade: fixed in B12** (merged as `bd114d5`). Before the API stops, the scripts start
     the database's container as it is (`up --no-recreate`, and `--no-deps` on `backup check`, since `compose run` recreates
     a dependency whose definition changed); this version's definition is applied after the API has stopped. Tested from
     the Azurite release, whose database is defined differently.
-  - **"Upgraded" without a healthy SnapFix: fixed in B12** (in review). The scripts check Docker's health status themselves
+  - **"Upgraded" without a healthy SnapFix: fixed in B12** (merged as `bd114d5`). The scripts check Docker's health status themselves
     before saying "Installed", "Upgraded" or "the previous version runs again", never `up --wait`'s exit code alone.
-  - A refusal at the preparation stage (preflight, `backup check`, the sign-in key certificate) still recreates the API
-    with the previous version's images (recovery restarts it), a brief interruption. Not a safety issue; open.
+  - **Known operational limitation (deferred by the owner, 2026-12-10):** a refusal at the preparation stage (preflight,
+    `backup check`, the sign-in key certificate) still recreates the API with the previous version's images, because the
+    recovery restarts it: a brief interruption, not a safety issue. Not part of M6.
 - The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
 
 ## Next action
@@ -181,8 +182,8 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 10. **Intermittent Upgrade check failure: test fix open as [#86](https://github.com/VaishakhVN/snapfix/pull/86).** It was a
    test-observation problem, not a SnapFix defect: Compose before 5.6 can exit 0 from `up --wait` when its wait times out.
    The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
-   upgrade scripts can print "Upgraded" when SnapFix never became healthy. That fix is B12 (approved 2026-12-10, in
-   review). Once B12 is merged, #86 is updated from `main` and merged separately.
+   upgrade scripts can print "Upgraded" when SnapFix never became healthy. That fix is B12, merged as `bd114d5`. #86 is
+   updated from `main` and merged next (owner, 2026-12-10).
 11. **Part B PR 8, shop activation and list limits: merged** as `780be4e` ([#88](https://github.com/VaishakhVN/snapfix/pull/88))
    on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
    deviations and limitations in ADR 0021. `main` CI on it
@@ -219,10 +220,10 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
    The Upgrade check failed once on #95 ("The previous version started on the partly upgraded database"): the `up --wait`
    exit-0 problem that #86 fixes, in code B11 does not reach. It passed on a rerun of the failed job. The same check also
    failed on `main` at `2579c9c` (docs only). `main` CI passed on `8f2a3e9`.
-16. **Part B PR 12, upgrade readiness: open for review as [#102](https://github.com/VaishakhVN/snapfix/pull/102), not
-   merged.** Approved 2026-12-10. The upgrade scripts say "Installed", "Upgraded" or "runs again" only once Docker's health
+16. **Part B PR 12, upgrade readiness: merged** as `bd114d5` ([#102](https://github.com/VaishakhVN/snapfix/pull/102)) on
+   2026-12-10, at the exact head `b13ca54` with all checks green. Approved 2026-12-10. The upgrade scripts say "Installed", "Upgraded" or "runs again" only once Docker's health
    check calls the service healthy, and a refused upgrade no longer recreates the database container. All checks green at
-   `b13ca54`; local Windows PowerShell mutations all caught. Once it is merged, #86 is updated from `main` and merged.
+   `b13ca54`; local Windows PowerShell mutations all caught. #86 is updated from `main` and merged next.
 17. **NuGet advisory GHSA-47j5-f64q-w7xc (2026-12-10).** It made NU1902 an error in every build (Identity 10.0.15). With
    the owner's approval: Dependabot [#99](https://github.com/VaishakhVN/snapfix/pull/99) moved to 10.0.16 (merged as
    `9cfb0cf`), and [#103](https://github.com/VaishakhVN/snapfix/pull/103) turns the audit off only for the upgrade test's
