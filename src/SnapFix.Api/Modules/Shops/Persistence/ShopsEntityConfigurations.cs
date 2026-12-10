@@ -94,6 +94,29 @@ internal sealed class ShopClosureConfiguration : IEntityTypeConfiguration<ShopCl
     }
 }
 
+internal sealed class ClosureChangeConfiguration : IEntityTypeConfiguration<ClosureChange>
+{
+    public void Configure(EntityTypeBuilder<ClosureChange> builder)
+    {
+        builder.ToTable("closure_changes", table =>
+        {
+            table.HasCheckConstraint("ck_closure_changes_action", "action IN ('Created', 'Updated', 'Deleted')");
+            table.HasCheckConstraint(
+                "ck_closure_changes_values",
+                "(action = 'Created' AND before_first_date IS NULL AND after_first_date IS NOT NULL) OR "
+                + "(action = 'Updated' AND before_first_date IS NOT NULL AND after_first_date IS NOT NULL) OR "
+                + "(action = 'Deleted' AND before_first_date IS NOT NULL AND after_first_date IS NULL)");
+        });
+        builder.HasKey(c => new { c.TenantId, c.Id });
+        builder.Property(c => c.Id).ValueGeneratedNever();
+        builder.Property(c => c.Action).HasConversion<string>().HasMaxLength(10);
+        builder.Property(c => c.BeforeReason).HasMaxLength(ClosureRules.ReasonMaxLength);
+        builder.Property(c => c.AfterReason).HasMaxLength(ClosureRules.ReasonMaxLength);
+        builder.HasIndex(c => new { c.TenantId, c.ClosureId, c.OccurredAt });
+        builder.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 internal sealed class ShopServiceConfiguration : IEntityTypeConfiguration<ShopService>
 {
     public void Configure(EntityTypeBuilder<ShopService> builder)

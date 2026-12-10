@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Persistence;
@@ -54,7 +55,7 @@ public static class ClosureEndpoints
 
     /// <summary>Adds a closure. Owner only. It may overlap others.</summary>
     internal static async Task<Results<Created<ClosureResponse>, ValidationProblem, ProblemHttpResult>> CreateClosure(
-        CreateClosureRequest request, AppDbContext db, ITenantContext tenant, TimeProvider time,
+        CreateClosureRequest request, AppDbContext db, ITenantContext tenant, TimeProvider time, ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
         var errors = ClosureRules.Validate(
@@ -73,6 +74,9 @@ public static class ClosureEndpoints
         }
 
         db.ShopClosures.Add(closure);
+        db.ClosureChanges.Add(ClosureChange.Record(
+            tenant.TenantId, closure.Id, ClosureChangeAction.Created, ActorId(user), time.GetUtcNow(),
+            before: null, after: ClosureValues.Of(closure)));
         await db.SaveChangesAsync(cancellationToken);
 
         return TypedResults.Created(
@@ -85,7 +89,7 @@ public static class ClosureEndpoints
     /// <summary>Replaces one closure. Owner only. The version must be the one the edit was based on.</summary>
     internal static async Task<Results<Ok<ClosureResponse>, ValidationProblem, ProblemHttpResult>> UpdateClosure(
         Guid id, UpdateClosureRequest request, AppDbContext db, ITenantContext tenant, TimeProvider time,
-        CancellationToken cancellationToken)
+        ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         var errors = ClosureRules.Validate(
             request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, request.Reason);
@@ -101,7 +105,13 @@ public static class ClosureEndpoints
             return Full();
         }
 
-        // One conditional statement: a competing save makes this wait and then re-check the version.
+        // The lock makes a competing save wait, and then the version is checked again.
+        var before = await LockCurrentAsync(db, id, request.Version, cancellationToken);
+        if (before is null)
+        {
+            return await MissingOrStaleAsync(id, db, cancellationToken);
+        }
+
         var reason = ClosureRules.NormalizeReason(request.Reason);
         var updated = await db.ShopClosures
             .Where(c => c.Id == id && c.Version == request.Version)
@@ -113,16 +123,24 @@ public static class ClosureEndpoints
                     .SetProperty(x => x.Reason, reason)
                     .SetProperty(x => x.Version, x => x.Version + 1),
                 cancellationToken);
+        if (updated != 1)
+        {
+            throw new InvalidOperationException("A locked closure was not updated.");
+        }
 
-        return updated == 0
-            ? await MissingOrStaleAsync(id, db, cancellationToken)
-            : TypedResults.Ok(new ClosureResponse(
-                id, request.Version + 1, request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, reason));
+        var after = new ClosureValues(request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, reason);
+        db.ClosureChanges.Add(ClosureChange.Record(
+            tenant.TenantId, id, ClosureChangeAction.Updated, ActorId(user), time.GetUtcNow(), before, after));
+        await db.SaveChangesAsync(cancellationToken);
+
+        return TypedResults.Ok(new ClosureResponse(
+            id, request.Version + 1, request.FirstDate, request.LastDate, request.StartMinute, request.EndMinute, reason));
     }
 
     /// <summary>Permanently removes one closure. Owner only. Other closures stay in force.</summary>
     internal static async Task<Results<NoContent, ValidationProblem, ProblemHttpResult>> DeleteClosure(
-        Guid id, int? version, AppDbContext db, ITenantContext tenant, CancellationToken cancellationToken)
+        Guid id, int? version, AppDbContext db, ITenantContext tenant, TimeProvider time, ClaimsPrincipal user,
+        CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
         AddVersionError(errors, version);
@@ -132,12 +150,38 @@ public static class ClosureEndpoints
         }
 
         await WaitForBookingsAsync(db, tenant, cancellationToken);
+        var before = await LockCurrentAsync(db, id, version!.Value, cancellationToken);
+        if (before is null)
+        {
+            return await MissingOrStaleAsync(id, db, cancellationToken);
+        }
+
         var deleted = await db.ShopClosures
             .Where(c => c.Id == id && c.Version == version)
             .ExecuteDeleteAsync(cancellationToken);
+        if (deleted != 1)
+        {
+            throw new InvalidOperationException("A locked closure was not deleted.");
+        }
 
-        return deleted == 0 ? await MissingOrStaleAsync(id, db, cancellationToken) : TypedResults.NoContent();
+        db.ClosureChanges.Add(ClosureChange.Record(
+            tenant.TenantId, id, ClosureChangeAction.Deleted, ActorId(user), time.GetUtcNow(), before, after: null));
+        await db.SaveChangesAsync(cancellationToken);
+        return TypedResults.NoContent();
     }
+
+    /// <summary>Locks the closure at this version and returns its values, or null if it is missing or stale.</summary>
+    private static async Task<ClosureValues?> LockCurrentAsync(
+        AppDbContext db, Guid id, int version, CancellationToken cancellationToken)
+    {
+        var row = await db.ShopClosures
+            .FromSql($"SELECT * FROM closures WHERE id = {id} AND version = {version} FOR UPDATE")
+            .AsNoTracking()
+            .SingleOrDefaultAsync(cancellationToken);
+        return row is null ? null : ClosureValues.Of(row);
+    }
+
+    private static Guid ActorId(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     private static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime).AddDays(-1);
 
