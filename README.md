@@ -480,7 +480,7 @@ previous version starts again with its Azurite store (`docker-compose.legacy-azu
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Upgraded or installed. Run again at the same version, it takes a backup and restarts SnapFix; nothing else changes. |
+| 0 | Upgraded or installed, and SnapFix answers its health check. Run again at the same version, it takes a backup and restarts SnapFix; nothing else changes. |
 | 1 | Refused or failed **before the database changed**: the previous version runs again, as it was. Fix what it printed, and run it again. |
 | 2 | `.env.production` was not found. |
 | 4 | **Stopped for attention: SnapFix is NOT running.** It printed what happened and what to do. |

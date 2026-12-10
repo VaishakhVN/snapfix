@@ -49,6 +49,17 @@ $migrations = '/usr/local/share/snapfix/migrations.txt'
 # function returns only whether the command succeeded.
 function Invoke-At {
     $env:SNAPFIX_IMAGE_TAG, $rest = $args
+    # Test only (scripts/upgrade-test.mjs): with SNAPFIX_TEST_COMPOSE_WAIT=skip, `up` returns as soon as its containers start,
+    # as `up --wait` of Compose before 5.6 can when its wait times out: success, without a healthy service.
+    if ($env:SNAPFIX_TEST_COMPOSE_WAIT -eq 'skip' -and "$($rest[0])" -eq 'up') {
+        $skip = $false
+        $rest = @(foreach ($argument in $rest) {
+                if ($skip) { $skip = $false; continue }
+                if ("$argument" -eq '--wait') { continue }
+                if ("$argument" -eq '--wait-timeout') { $skip = $true; continue }
+                $argument
+            })
+    }
     & docker compose --env-file $envFile @rest | Out-Host
     return ($LASTEXITCODE -eq 0)
 }
@@ -72,6 +83,20 @@ function Get-LegacyAt {
 }
 function Invoke-Tool { return (Invoke-At $pin run --rm -T --no-deps backup @args) }
 function Get-Tool { $lines = Get-At $pin run --rm -T --no-deps backup @args; if ($null -eq $lines) { return $null }; return "$($lines | Select-Object -Last 1)" }
+# Whether the service runs and Docker's health check calls it healthy (for the API: GET /health/ready), within $seconds. The
+# script checks this itself before it says anything runs: `up --wait` can exit 0 without a healthy service.
+function Test-Healthy([string] $service, [int] $seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ($true) {
+        $id = "$(Get-At local ps -q $service | Select-Object -First 1)".Trim()
+        if ($id) {
+            $state = "$(& docker inspect -f '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{end}}' $id 2>$null)".Trim()
+            if ($state -eq 'running/healthy') { return $true }
+        }
+        if ((Get-Date) -ge $deadline) { return $false }
+        Start-Sleep -Seconds 3
+    }
+}
 function Get-ImageId([string] $ref) {
     $id = & docker image inspect -f '{{.Id}}' $ref 2>$null
     if ($LASTEXITCODE -ne 0) { return '' }
@@ -101,7 +126,9 @@ if (-not (Invoke-At $pin --profile tools build)) {
 }
 $pinned = @{}
 foreach ($image in $images) { $pinned[$image] = Get-ImageId "snapfix/${image}:$pin" }
-if (-not (Invoke-At local up -d --wait postgres)) {
+# Started as it is, never recreated: an upgrade that is refused must not restart the database. This version's definition of
+# the database is applied once the API has stopped.
+if (-not ((Invoke-At local up -d --wait --no-recreate postgres) -and (Test-Healthy postgres 60))) {
     Write-Step 'Upgrade not started: the database did not start.'
     exit 1
 }
@@ -143,7 +170,7 @@ if ($version -eq 'fresh') {
     Write-Step "A new installation: creating the database's tables"
     if (-not (Invoke-At $pin run --rm -T migrate)) { Write-Step 'Installation FAILED (README "Upgrades").'; exit 1 }
     Set-LocalImages 'pinned'
-    if (-not (Invoke-At local up -d --wait --wait-timeout 300)) { Write-Step 'Installation FAILED: SnapFix did not start (README "Upgrades").'; exit 1 }
+    if (-not ((Invoke-At local up -d --wait --wait-timeout 300) -and (Test-Healthy api 60))) { Write-Step 'Installation FAILED: SnapFix did not start (README "Upgrades").'; exit 1 }
     Write-Step "Installed. Create the shop and its owner next (README `"Production on the shop's computer`")."
     exit 0
 }
@@ -219,7 +246,7 @@ try {
     Write-Step 'Checking the stored shop profiles against this version (nothing is stopped yet)'
     if (-not (Invoke-At $pin run --rm -T --no-deps api preflight)) { throw 'Fix the profiles above first.' }
     Write-Step 'Checking the backup destination, the key and the free space'
-    $checked = if ($oldTool) { Invoke-LegacyAt $before run --rm -T backup check } else { Invoke-At $pin run --rm -T backup check }
+    $checked = if ($oldTool) { Invoke-LegacyAt $before run --rm -T --no-deps backup check } else { Invoke-At $pin run --rm -T --no-deps backup check }
     if (-not $checked) { throw 'Backups must work first.' }
 
     # Made if there is none, or checked against its password (ADR 0023). This version encrypts its sign-in keys with it and,
@@ -235,6 +262,11 @@ try {
     else {
         Write-Step 'Stopping the API'
         if (-not (Invoke-At local stop api)) { throw 'SnapFix did not stop.' }
+    }
+    # Now that nothing uses it: Compose recreates the database only if this version defines it differently.
+    Write-Step "Applying this version's definition of the database"
+    if (-not ((Invoke-At local up -d --wait --wait-timeout 120 --no-deps postgres) -and (Test-Healthy postgres 60))) {
+        throw 'The database did not start.'
     }
     if (-not (Test-HostFault 'before-backup')) { throw 'test fault' }
     Write-Step 'Closing the database to the app'
@@ -259,6 +291,7 @@ try {
     if (-not (Invoke-Tool unblock-app)) { throw 'The app could not be let in again.' }
     Write-Step 'Starting this version'
     if (-not (Invoke-At local up -d --wait --wait-timeout 300 --no-deps --force-recreate api)) { throw 'This version did not start.' }
+    if (-not (Test-Healthy api 60)) { throw 'This version did not become healthy.' }
     if ((Get-ApiImage) -ne $pinned['api']) { throw 'The API runs another image than the one built for this upgrade.' }
     $status = 0
     if ($legacy) {
@@ -294,6 +327,7 @@ finally {
                 if ($up) { $up = (Invoke-LegacyAt local up -d --wait --wait-timeout 300 --no-deps --force-recreate api) }
             }
             elseif ($up) { $up = (Invoke-At local up -d --wait --wait-timeout 300 --no-deps --force-recreate api) }
+            if ($up) { $up = (Test-Healthy api 60) }
             if ($up) {
                 Write-Step "Upgrade FAILED at '$stage'. The database is as it was, and the previous version runs again."
             }

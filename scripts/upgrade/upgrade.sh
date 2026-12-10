@@ -37,7 +37,32 @@ migrate_container="snapfix-upgrade-$stamp-$$"
 readonly MIGRATIONS=/usr/local/share/snapfix/migrations.txt
 
 # Every Compose call names its images' tag: never whatever SNAPFIX_IMAGE_TAG happens to say.
-at() { local tag=$1; shift; SNAPFIX_IMAGE_TAG="$tag" docker compose --env-file "$env_file" "$@"; }
+# Test only (scripts/upgrade-test.mjs): with SNAPFIX_TEST_COMPOSE_WAIT=skip, `up` returns as soon as its containers start, as
+# `up --wait` of Compose before 5.6 can when its wait times out: success, without a healthy service.
+at() {
+  local tag=$1 args=() arg skip=""
+  shift
+  if [[ "${SNAPFIX_TEST_COMPOSE_WAIT:-}" == skip && "${1:-}" == up ]]; then
+    for arg in "$@"; do
+      if [[ -n "$skip" ]]; then skip=""; continue; fi
+      case "$arg" in --wait) ;; --wait-timeout) skip=yes ;; *) args+=("$arg") ;; esac
+    done
+    set -- "${args[@]}"
+  fi
+  SNAPFIX_IMAGE_TAG="$tag" docker compose --env-file "$env_file" "$@"
+}
+# Whether the service runs and Docker's health check calls it healthy (for the API: GET /health/ready), within the given
+# seconds. The script checks this itself before it says anything runs: `up --wait` can exit 0 without a healthy service.
+healthy() {
+  local service=$1 deadline=$((SECONDS + $2)) id
+  while :; do
+    id=$(at local ps -q "$service" 2>/dev/null | head -n1)
+    [[ -n "$id" && "$(docker inspect -f '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id" 2>/dev/null)" == running/healthy ]] &&
+      return 0
+    ((SECONDS < deadline)) || return 1
+    sleep 3
+  done
+}
 tool() { at "$pin" run --rm -T --no-deps backup "$@"; }
 # The previous release's Compose model, when it kept photos in Azurite (docker-compose.legacy-azurite.yml, ADR 0022).
 legacy_at() { COMPOSE_FILE="$COMPOSE_FILE:docker-compose.legacy-azurite.yml" at "$@"; }
@@ -54,7 +79,10 @@ log "Building this version (SnapFix keeps running)"
 at "$pin" --profile tools build || { log "Upgrade not started: the build failed. SnapFix was not stopped."; exit 1; }
 declare -A pinned=()
 for image in "${images[@]}"; do pinned[$image]=$(image_id "snapfix/$image:$pin"); done
-at local up -d --wait postgres || { log "Upgrade not started: the database did not start."; exit 1; }
+# Started as it is, never recreated: an upgrade that is refused must not restart the database. This version's definition of
+# the database is applied once the API has stopped.
+{ at local up -d --wait --no-recreate postgres && healthy postgres 60; } ||
+  { log "Upgrade not started: the database did not start."; exit 1; }
 
 # The version that runs now, under a tag of its own, for a rollback. Its migrations decide, at the end of a failed upgrade,
 # whether it may run again: only on a database at exactly its own version. Only when snapfix/*:local is that version: after
@@ -82,7 +110,8 @@ case "$version" in
     log "A new installation: creating the database's tables"
     at "$pin" run --rm -T migrate || { log "Installation FAILED (README \"Upgrades\")."; exit 1; }
     retag pinned
-    at local up -d --wait --wait-timeout 300 || { log "Installation FAILED: SnapFix did not start (README \"Upgrades\")."; exit 1; }
+    { at local up -d --wait --wait-timeout 300 && healthy api 60; } ||
+      { log "Installation FAILED: SnapFix did not start (README \"Upgrades\")."; exit 1; }
     log "Installed. Create the shop and its owner next (README \"Production on the shop's computer\")."
     exit 0
     ;;
@@ -158,9 +187,10 @@ recover() {
     local started=""
     if [[ -n "$legacy" ]]; then
       tool unblock-app && legacy_at local up -d --wait --wait-timeout 300 azurite &&
-        legacy_at local up -d --wait --wait-timeout 300 --no-deps --force-recreate api && started=yes
+        legacy_at local up -d --wait --wait-timeout 300 --no-deps --force-recreate api && healthy api 60 && started=yes
     else
-      tool unblock-app && at local up -d --wait --wait-timeout 300 --no-deps --force-recreate api && started=yes
+      tool unblock-app && at local up -d --wait --wait-timeout 300 --no-deps --force-recreate api && healthy api 60 &&
+        started=yes
     fi
     if [[ -n "$started" ]]; then
       log "Upgrade FAILED at '$stage'. The database is as it was, and the previous version runs again."
@@ -204,9 +234,9 @@ log "Checking the stored shop profiles against this version (nothing is stopped 
 at "$pin" run --rm -T --no-deps api preflight || { log "Fix the profiles above first."; exit; }
 log "Checking the backup destination, the key and the free space"
 if [[ -n "$old_tool" ]]; then
-  legacy_at "$before" run --rm -T backup check || { log "Backups must work first."; exit; }
+  legacy_at "$before" run --rm -T --no-deps backup check || { log "Backups must work first."; exit; }
 else
-  at "$pin" run --rm -T backup check || { log "Backups must work first."; exit; }
+  at "$pin" run --rm -T --no-deps backup check || { log "Backups must work first."; exit; }
 fi
 
 # Made if there is none, or checked against its password (ADR 0023). This version encrypts its sign-in keys with it and,
@@ -222,6 +252,9 @@ else
   log "Stopping the API"
   at local stop api || exit
 fi
+# Now that nothing uses it: Compose recreates the database only if this version defines it differently.
+log "Applying this version's definition of the database"
+{ at local up -d --wait --wait-timeout 120 --no-deps postgres && healthy postgres 60; } || exit
 host_fault before-backup || exit
 log "Closing the database to the app"
 tool block-app || exit
@@ -246,7 +279,8 @@ stage=start
 retag pinned
 tool unblock-app || exit
 log "Starting this version"
-at local up -d --wait --wait-timeout 300 --no-deps --force-recreate api || exit
+{ at local up -d --wait --wait-timeout 300 --no-deps --force-recreate api && healthy api 60; } ||
+  { log "ERROR: this version did not become healthy."; exit 1; }
 [[ "$(api_image)" == "${pinned[api]}" ]] || { log "ERROR: the API runs another image than the one built for this upgrade."; exit; }
 status=0
 if [[ -n "$legacy" ]]; then
