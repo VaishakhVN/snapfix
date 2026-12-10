@@ -20,7 +20,7 @@ risks are **double booking**, **an assistant that invents or books something**, 
 | 7 | Changed hours, closures, capacity or zone cancel nothing. Affected appointments are found when read (PR 2) |
 | 8 | Staff can cancel: it releases the bench, records who and when, and tolerates a retry. **No message is sent**, and the UI says so. A confirmation that is not being handed over yet is stopped (section 4a). No rescheduling |
 | 9 | Services are archived, never deleted, and archiving clears the live price |
-| 10 | Closures stay Owner-only (ADR 0004, obligation 10). Staff can reject and cancel. Revisit with the audit trail (M6) |
+| 10 | Closures stay Owner-only (ADR 0004, obligation 10). Staff can reject and cancel. Every create, change and deletion of a closure is recorded in `closure_changes` with the acting user, the time and the values before and after, in the same transaction; the table is tenant-scoped and append-only (M7, #109) |
 | 11 | The assistant is switched per shop by the Owner and is off by default. A staff reply, a handoff or a rejected proposal stops it for that conversation until staff resume it |
 | 12 | Replies are approved templates with validated, typed references (plan deviation D11, section 5) |
 | 13 | Model calls run outside transactions. Buffered effects are committed once, after rechecking (section 5) |
