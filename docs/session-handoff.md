@@ -1,19 +1,22 @@
-# SnapFix: session handoff (Milestone 6 in progress)
+# SnapFix: session handoff (Milestone 6: implementation complete, pilot readiness open)
 
-Written 2026-12-09 (M6 Part A and Part B PRs 1–11 merged; the Upgrade check fix #86 open, held on an upgrade-script readiness concern; B12 merged; #86 next). **Live state beats this file:** check Git, CI and open PRs first. Earlier versions are in Git
-history. Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
+Written 2026-12-10, after M6 Part B PR 12 and #86 were merged. **Live state beats this file:** check Git, CI and open PRs
+first. Part B's PR-by-PR history, with each review's findings, is in the PRs and in this file's Git history (at
+`edc29ea`). Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
 
 ## Operating constraints
 - **$0 recurring provider or hosting cost.** Live AI and every live provider stay off. Credentials, data sharing, live calls
   and spending each need the owner's separate approval.
-- **Preserve the Docker volumes `snapfix_pgdata` and `snapfix-demo_pgdata`.** Migrate neither without approval. Never run a
-  bare `docker compose down -v`. For E2E use `COMPOSE_PROJECT_NAME=snapfix-e2e`.
+- **Preserve the Docker volumes `snapfix_pgdata`, `snapfix-demo_pgdata` and `snapfix-e2e_pgdata`.** Migrate none without
+  approval. Never run a bare `docker compose down -v`. For E2E use `COMPOSE_PROJECT_NAME=snapfix-e2e`; destructive tests
+  use disposable projects and volumes.
 - **Preserve the parked local commits `7d18b60` on `m5-pr7-live-smoke` and `c9e3878` on `m6-handoff`.** Never pushed.
-  Do not merge or publish them. Also preserve the volume `snapfix-e2e_pgdata`.
-- Focused PRs. Merge only with the owner's approval and every check green on the final head, then verify `main`. The
-  `main` ruleset requires six checks, Backup and restore and Upgrade included (see [`github-settings.md`](github-settings.md)).
-  Dependabot PRs stay separate.
+  Do not merge or publish them.
+- Never change the owner's own firewall or network settings.
+- Focused PRs. Merge only with the owner's approval and every check green on the final head, then verify `main`. Report
+  any unresolved safety gap before a merge, even when the PR improves on `main`. The `main` ruleset requires six checks,
+  Backup and restore and Upgrade included ([`github-settings.md`](github-settings.md)). Dependabot PRs stay separate.
 
 ## M5: real AI provider: offline work complete, live acceptance deferred (open)
 PRs 1–6 are merged; the last is #68 (`b86ea02`). The Anthropic adapter and evaluation harness work offline only. The live smoke
@@ -21,214 +24,117 @@ test (PR 7) was cancelled before any provider request. It is parked unbuilt and 
 stays open until a live evaluation is separately approved.
 
 ## M6: in-store counter intake, shop-hosted
-Design: [ADR 0013](adr/0013-counter-channel.md) (counter), [ADR 0014](adr/0014-production-run-mode.md) (production mode),
-[ADR 0015](adr/0015-backup-and-restore.md) (backups), [ADR 0016](adr/0016-https-on-the-shop-network.md) (HTTPS),
-[ADR 0017](adr/0017-safe-upgrades.md) (upgrades), [ADR 0018](adr/0018-owner-recovery-and-session-revocation.md) (owner recovery,
-revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device accounts).
 
-| M6 PR | Content | Status |
+**Status, 2026-12-10: the planned implementation is complete; the pilot is not ready.** Part A and Part B PRs 1–12 are
+merged, and `main` CI passed on `<MAIN_SHA>`. That covers the code only. A real shop may rely on SnapFix once the
+[pilot readiness checklist](#pilot-readiness-checklist) is done, and two of its decisions (tax presentation and
+retention) can still add M6 work.
+
+Design: ADR [0013](adr/0013-counter-channel.md) (counter), [0014](adr/0014-production-run-mode.md) (production mode),
+[0015](adr/0015-backup-and-restore.md) (backups), [0016](adr/0016-https-on-the-shop-network.md) (HTTPS),
+[0017](adr/0017-safe-upgrades.md) (upgrades), [0018](adr/0018-owner-recovery-and-session-revocation.md) (owner recovery),
+[0019](adr/0019-owner-managed-accounts.md) (accounts), [0020](adr/0020-minimum-job-operations.md) (job operations),
+[0021](adr/0021-shop-activation-and-list-limits.md) (shop activation, list limits),
+[0022](adr/0022-photos-as-files-served-by-the-api.md) (photo store), [0023](adr/0023-sign-in-keys-and-sign-in-limits.md)
+(sign-in keys and limits).
+
+| PR | Content | Merged as |
 |---|---|---|
-| A1 | Counter backend, [#69](https://github.com/VaishakhVN/snapfix/pull/69) | **Merged** as `187c301` |
-| A2 | Counter tablet UI and the two-customer E2E story, [#70](https://github.com/VaishakhVN/snapfix/pull/70) | **Merged** as `38d5b5c`. Part A is complete |
-| B1 | Production run mode, account setup, pre-pilot review record, [#71](https://github.com/VaishakhVN/snapfix/pull/71) (branch `m6b-pr1-production-mode`) | **Merged** as `31eb364` |
-| B2 | Encrypted backups and a tested restore, [#74](https://github.com/VaishakhVN/snapfix/pull/74) | **Merged** as `822f79a` |
-| B3 | HTTPS on the shop's network, [#76](https://github.com/VaishakhVN/snapfix/pull/76) | **Merged** as `5b7b99b` |
-| B4 | Safe upgrades on the shop's computer, [#80](https://github.com/VaishakhVN/snapfix/pull/80) | **Merged** as `e790c34` (2026-12-05) |
-| B5 | Owner password recovery, own password change, immediate session revocation ([ADR 0018](adr/0018-owner-recovery-and-session-revocation.md)), [#81](https://github.com/VaishakhVN/snapfix/pull/81) | **Merged** as `e82b9e7` (2026-12-05) |
-| B6 | Owner-managed staff and device accounts ([ADR 0019](adr/0019-owner-managed-accounts.md)), [#82](https://github.com/VaishakhVN/snapfix/pull/82) | **Merged** as `05a4036` (2026-12-05) |
+| A1 | Counter backend ([#69](https://github.com/VaishakhVN/snapfix/pull/69)) | `187c301` |
+| A2 | Counter tablet UI and the two-customer E2E story ([#70](https://github.com/VaishakhVN/snapfix/pull/70)) | `38d5b5c` |
+| B1 | Production run mode, account setup, pre-pilot review record ([#71](https://github.com/VaishakhVN/snapfix/pull/71)) | `31eb364` |
+| B2 | Encrypted backups and a tested restore ([#74](https://github.com/VaishakhVN/snapfix/pull/74)) | `822f79a` |
+| B3 | HTTPS on the shop's network ([#76](https://github.com/VaishakhVN/snapfix/pull/76)) | `5b7b99b` |
+| B4 | Safe upgrades ([#80](https://github.com/VaishakhVN/snapfix/pull/80)) | `e790c34` |
+| B5 | Owner password recovery, immediate session revocation ([#81](https://github.com/VaishakhVN/snapfix/pull/81)) | `e82b9e7` |
+| B6 | Owner-managed staff and device accounts ([#82](https://github.com/VaishakhVN/snapfix/pull/82)) | `05a4036` |
+| B7 | Minimum job operations ([#85](https://github.com/VaishakhVN/snapfix/pull/85)) | `6b31a4c` |
+| B8 | Shop activation and list limits ([#88](https://github.com/VaishakhVN/snapfix/pull/88)) | `780be4e` |
+| B9 | No stale turns after a reactivation ([#91](https://github.com/VaishakhVN/snapfix/pull/91)) | `6713c65` |
+| B10 | Photos as files served by the API ([#93](https://github.com/VaishakhVN/snapfix/pull/93)) | `7b56840` |
+| B11 | Sign-in keys encrypted at rest; sign-in limits per account and installation ([#95](https://github.com/VaishakhVN/snapfix/pull/95)) | `8f2a3e9` |
+| B12 | Upgrades check health themselves; a refusal leaves the database's container alone ([#102](https://github.com/VaishakhVN/snapfix/pull/102)) | `bd114d5` |
+| Test | The Upgrade check proves the API's refusals without trusting `up --wait`, the cause of its intermittent failure ([#86](https://github.com/VaishakhVN/snapfix/pull/86)) | `<SHA86>` |
+| Build | Advisory GHSA-47j5-f64q-w7xc: packages to 10.0.16 ([#99](https://github.com/VaishakhVN/snapfix/pull/99)); the NuGet audit off for the upgrade test's frozen Azurite-release fixture only ([#103](https://github.com/VaishakhVN/snapfix/pull/103)) | `9cfb0cf`, `9f33305` |
 
-### Part B PR 1: what it adds
-- **`ProductionGuard`.** Outside Development and Testing, the API refuses to start, naming each setting, if any of these
-  holds:
-  - the seeder, simulator, http antiforgery, http photo links or live AI access is on;
-  - any assistant provider is set;
-  - `AllowedHosts` is `*`;
-  - persisted keys are missing;
-  - Azurite's published key is used.
+### Pilot readiness checklist
+Nothing here is done yet. Items marked **Now** can be done without the pilot shop. The others need its computer, devices
+or network.
 
-  The counter keeps its own `HazardWordingReviewed` gate.
-- **`docker-compose.prod.yml`** (project `snapfix-prod`). Production environment, no published port except the API's on
-  `127.0.0.1`, secrets in `.env.production` (git-ignored), Azurite with the shop's own account, Data Protection keys on the
-  `dpkeys` volume, and the counter off.
-- **`admin` commands**: `create-shop` (shop and first owner together), `add-staff` and `add-counter-device`.
-  - Each is all or nothing.
-  - An existing account changes nothing and is never given a new password (exit 3).
-  - Passwords are hidden at a terminal, or piped in; never arguments, never printed.
-- **`docs/pre-pilot-review.md`**: the three agreed items (safety questions, "automated assistant" handoff text, "Battery
-  drains fast" handoff), plus the items already waiting. Wording and detector are unchanged.
-- **CI job "Production smoke"** (`scripts/production-smoke.mjs`) runs the production stack in the throwaway project
-  `snapfix-prod-smoke` with random secrets, and removes its volumes. It checks:
-  - every refusal;
-  - that there are no seeded accounts;
-  - the account commands, including a failed and a repeated run;
-  - a sign-in over HTTPS (a throwaway certificate) that is reused after the API's container is recreated.
-- **The integration tests' Azurite has its own account**, so that the API can run in Production in tests. `ShopProvisioner`
-  moved to `SnapFix.Api.Operations`.
+**A. Owner decisions** (all **Now**)
+- [ ] **A qualified review of all hazard wording** (ADR 0006, ADR 0013), including the [pre-pilot review](pre-pilot-review.md)'s
+  items 1–3:
+  - the customer-facing safety questions;
+  - the "automated assistant" handoff text;
+  - "Battery drains fast" being handed to staff.
 
-### Part B outstanding (later PRs, each needs approval)
-- **Owner password recovery**: built in B5 (ADR 0018): `admin reset-password` on the shop's computer, owners only.
-- **Owner-managed staff and device accounts**: built in B6 (merged, ADR 0019). The owner's decisions (2026-12-05):
-  - a staff password reset by the owner is temporary: the person must change it at their next sign-in;
-  - counter device accounts need no interactive change;
-  - owner recovery stays the shop-computer admin command only;
-  - accounts are disabled explicitly (a column of their own), not by Identity's temporary lockout;
-  - tenant isolation is kept, and a disabled account's sessions end at once (B5's stamp check);
-  - a disabled counter device's open sessions stay visible to staff.
+  It needs a qualified reviewer, not the shop. Until it is done, `Counter:HazardWordingReviewed` stays unset and the counter
+  cannot start outside Development and Testing.
+- [ ] **Tax presentation of estimates** on the tablet, for the pilot's country. *Can add M6 work.*
+- [ ] **Retention, export and erasure**: are they required before go-live in the pilot's country? If so, they are built in
+  M6; otherwise in M8+. *Can add M6 work.*
+- [ ] **Photo encryption at rest** (ADR 0022): is the required full-disk encryption enough?
 
-  Limitations the owner accepted for now (ADR 0019): an owner can learn that an email is in use somewhere in SnapFix
-  (never where); the `account-*` security log lines are written before the request commits, so they are **not proof of a
-  committed change** (the account's row is the record); staff and devices are disabled, never deleted or re-roled;
-  `admin add-staff` does not force a password change.
-- HTTPS on the shop's network: built in B3 (ADR 0016). **Device and shop-network verification remains** (owner,
-  2026-12-04; each needs the shop's own hardware):
-  - installing the CA on the shop's actual iPad or Android devices and browsers, with the fingerprint check;
-  - which of those clients enforce the CA's name constraints;
-  - the client address Kestrel sees on the shop's own computer and network;
-  - `scripts/https/windows-firewall.ps1 -Apply` on the shop's network, run by the owner as administrator. It has only
-    been run in check mode and with `-WhatIf`. Then check that another network or subnet is refused, and that SnapFix
-    and any other Docker workload still work;
-  - the router's local DNS entry for `snapfix.home.arpa`, and the DHCP reservation.
-- **Shared sign-in rate limit under Docker Desktop**: addressed in B11 (ADR 0023, merged): 5 attempts a minute per
-  normalised account (bounded buckets) and 60 a minute for the installation, lockout unchanged. **Accepted limitation:**
-  exhausting the installation's 60 can still keep every device from signing in for up to a minute, repeatedly. Forwarded
-  headers stay untrusted.
-- **Backups and a tested restore**: built in B2 (open, ADR 0015). What remains after it:
-  - the **restore drill on the shop's computer**, which the owner runs and records (README "Backups");
-  - restoring a backup made by an older **release**. The test restores a backup from the previous database version (one
-    migration back) and checks that the migrator upgrades it and keeps every row. B2 introduces the backup format, so no
-    earlier release can make a backup;
-  - an off-site copy (rotating disks) is the shop's routine; `.env.production` is kept apart from the backups by hand.
-- The photo store on the shop's computer: built in B10 (ADR 0022, merged). Photos are files on the `photos` volume, served
-  only by the authenticated API; Azurite is gone from every active configuration. Encryption at rest is still open.
-- Data Protection keys encrypted at rest: built in B11 (ADR 0023, merged), with their own certificate; the upgrade
-  rotates plain keys (one sign-out). Full-disk encryption of the shop computer is a deployment requirement (README).
-- Minimum operations: job alerts, resolving a job by hand, retention and a stuck-runner report are built in B7 (merged,
-  ADR 0020). Enforcing `tenants.is_active` and the list limits are built in B8 and B9 (merged, ADR 0021).
-- **Upgrades**: built in B4 (ADR 0017). What remains after it:
-  - the **upgrade drill on the shop's computer**, outstanding until the pilot deployment: one upgrade, one deliberate
-    failure, and one rollback, recorded by the owner;
-  - the accepted limitations in ADR 0017: bash needs `flock`; superuser (privileged) database access is not kept out during
-    maintenance; a same-version run still costs a minute or two of downtime; `before-upgrade-<time>` images are kept until
-    removed by hand;
-  - **full application-version downgrade protection, outstanding until numbered releases are introduced** (owner,
-    2026-12-05). Only downgrades that cross a migration are refused. No Git-dependent workaround.
-  - **The database restarted during a refused upgrade: fixed in B12** (merged as `bd114d5`). Before the API stops, the scripts start
-    the database's container as it is (`up --no-recreate`, and `--no-deps` on `backup check`, since `compose run` recreates
-    a dependency whose definition changed); this version's definition is applied after the API has stopped. Tested from
-    the Azurite release, whose database is defined differently.
-  - **"Upgraded" without a healthy SnapFix: fixed in B12** (merged as `bd114d5`). The scripts check Docker's health status themselves
-    before saying "Installed", "Upgraded" or "the previous version runs again", never `up --wait`'s exit code alone.
-  - **Known operational limitation (deferred by the owner, 2026-12-10):** a refusal at the preparation stage (preflight,
-    `backup check`, the sign-in key certificate) still recreates the API with the previous version's images, because the
-    recovery restarts it: a brief interruption, not a safety issue. Not part of M6.
-- The [pre-pilot review](pre-pilot-review.md), including tax presentation and the retention decision.
+**B. Deployment on the shop's own hardware**
+- [ ] Full-disk encryption on the shop computer before installing (README). Checking that the chosen computer supports
+  Device encryption or BitLocker is **Now**.
+- [ ] The shop's CA on its actual tablets, phones and browsers, with the fingerprint check, and a note of which of them
+  enforce the CA's name constraints (ADR 0016). A rehearsal on the owner's own devices of the same kinds is **Now**.
+- [ ] `scripts/https/windows-firewall.ps1 -Apply`, run by the owner as administrator on the shop's Private network. So far
+  it has run only in check mode and with `-WhatIf`. Then check that another network is refused and that Docker workloads
+  still work.
+- [ ] The router: a local DNS entry for `snapfix.home.arpa`, and a DHCP reservation.
+- [ ] The client address SnapFix sees on the shop's computer and network (ADR 0016, ADR 0023).
+- [ ] The **restore drill**, recorded by the owner (README "Backups"). A rehearsal in a disposable project is **Now**.
+- [ ] The **upgrade drill**: one upgrade, one deliberate failure and one rollback, recorded (ADR 0017). A rehearsal in a
+  disposable project is **Now**.
+- [ ] The off-site copy (rotating disks) as the shop's routine, with `.env.production` kept apart from the backups.
+
+**C. Deferred or accepted, not blocking the pilot**
+- **Live AI:** the M5 criteria (plan section 7). Before it is enabled, revisit B9's in-flight model-call window and the
+  model audit's retention (ADR 0009). Spending stays 0.
+- **Upgrades** (ADR 0017):
+  - full downgrade protection waits for numbered releases;
+  - bash needs `flock`;
+  - superuser database access is not kept out during maintenance;
+  - a same-version run costs a minute or two of downtime;
+  - `before-upgrade-<time>` images are removed by hand;
+  - a refusal at the preparation stage (preflight, `backup check`, the sign-in key certificate) briefly recreates the API
+    with the previous version's images (deferred by the owner, 2026-12-10).
+- **Backups** (ADR 0015): restoring a backup made by an older *release* is untested until a second release exists.
+- **Sign-in** (ADR 0023): using up the installation's 60 attempts a minute can block every sign-in for up to a minute,
+  repeatedly.
+- **Accounts** (ADR 0019):
+  - an owner can learn that an email is in use somewhere in SnapFix, never where;
+  - `account-*` log lines are not proof of a committed change;
+  - staff and devices are disabled, never deleted or re-roled;
+  - `admin add-staff` does not force a password change.
+- **Photos** (ADR 0022): Azurite photos are not migrated. Keep the older-backup recovery path and the `blobdata` volumes.
+  The counter takes no photos yet: decide counter photo intake and HEIC before it does.
+- **Dependabot:**
+  - [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
+  - [#97](https://github.com/VaishakhVN/snapfix/pull/97) moves the backup tool to the PostgreSQL 19 client while the server
+    stays on 17. A newer `pg_dump`'s output is not guaranteed to load into an older server, so #97 waits for a plan to
+    upgrade the database's major version.
+  - The other Dependabot PRs each wait for the owner's approval.
+
+## Remaining roadmap (plan section 7)
+| Milestone | State | What remains |
+|---|---|---|
+| M1–M4 | Closed | |
+| M5, real AI provider | Offline work complete; live acceptance deferred | A live evaluation against a real model. It needs spending, which the $0 constraint rules out until the owner decides otherwise |
+| M6, in-store counter intake | Implementation complete; pilot not ready | The checklist above |
+| M7, check-in → work order | Not started | Check-in on a confirmed appointment creates a work order linking the customer, device, reviewed intake, photos and conversation, with a list and detail page. The path from counter intake to work order is one Playwright test. Also: who may change closures, with an audit trail |
+| Hosted deployment | Optional, not numbered | It has a recurring cost, so it waits for the owner |
+| M8+ | Not started | A real channel (its cost is the shop's), with provider authentication, idempotency and reconciliation. Then estimates and approval, assignment and notifications, inventory, invoicing, a dashboard, and export and erasure |
 
 ## Next action
-1. **Publication: done** on 2026-12-04. The repository is public with its full history (the owner accepted that the Gmail
-   address in older commits stays visible). New commits use the GitHub no-reply address. License: MIT. The settings in
-   [`github-settings.md`](github-settings.md) are applied and read back:
-   - squash-only merges;
-   - the `main` ruleset with the required checks (five since B2); a direct push to `main` was refused (GH013);
-   - Dependabot alerts and security updates, secret scanning with push protection, private vulnerability reporting, CodeQL
-     default setup;
-   - fork workflows need approval; Actions have a read-only token.
-2. **Part B PR 2: merged** as `822f79a` (#74), at the exact head `0361528` with all five required checks green, after the
-   owner's conditions were met (`main` CI on `822f79a`: all five checks passed). **Backup and restore** is the ruleset's fifth required check
-   (owner's approval, 2026-12-04). The review rounds found and fixed:
-   - Linux: the tool now runs under `tini` (a minimal init that forwards signals), so Ctrl+C ends it;
-   - backups recorded an empty database version, because the tool read EF Core's default history table, not
-     `__ef_migrations_history`. The newer-version refusal was therefore off for real backups. A backup now refuses to start
-     without a known version, and a restore refuses a backup without one;
-   - Windows PowerShell 5.1 ended an interrupted restore with exit code 0;
-   - test passwords sometimes lacked a digit.
+**Recommended:**
+1. The owner makes the decisions in checklist A, tax presentation and retention first: only they can add M6 work.
+2. Book the qualified hazard-wording review now, since it has the longest lead time.
+3. Alongside, rehearse the restore and upgrade drills in a disposable project.
 
-   Verified for the owner's conditions:
-   - a backup from the previous database version is migrated on restore, keeping every row;
-   - Ctrl+C during a backup and during a restore works through bash, PowerShell 7 and Windows PowerShell 5.1 (locally:
-     24/24);
-   - the photos-left-out mutation is caught by the restored-photo comparison itself.
-3. **Part B PR 3: merged** as `5b7b99b` (#76), at the reviewed head `baf4010` with all five required checks and CodeQL
-   green (owner's approval, 2026-12-04).
-   - Kestrel serves HTTPS with a certificate from the shop's own CA (`scripts/https/snapfix-cert.sh`).
-   - The API refuses a missing, expired, mismatched or foreign certificate.
-   - HTTPS is published on `SNAPFIX_LAN_IP` only.
-
-   `main` CI on `5b7b99b`: the counter flake below failed once; a rerun passed all five. A follow-up docs PR explains the
-   firewall script's effect on other Docker workloads, how to review its changes and how to reverse them. The script now
-   prints a restore command for each rule, and `-Apply` changes nothing on a non-Private network.
-4. **Test reliability: merged** as `4dc13a9` ([#78](https://github.com/VaishakhVN/snapfix/pull/78)). It fixes the three
-   intermittent backend failures below at their cause; only tests changed. The firewall and handoff docs merged as
-   `80e74bb` ([#79](https://github.com/VaishakhVN/snapfix/pull/79)). `main` CI on `80e74bb`: all five checks passed.
-5. **Part B PR 4, safe upgrades: merged** as `e790c34` ([#80](https://github.com/VaishakhVN/snapfix/pull/80)) on 2026-12-05,
-   at the verified head `1886e5c` with all checks green, after the owner's approval. The final review found and fixed two
-   blockers before the merge: the operation lock was per env-file folder (now one per computer), and a re-run after a
-   partial migration offered its own backup as the way back (now it points to the first stopped upgrade's names). **Upgrade**
-   became the sixth required check right after; `main` CI on `e790c34`: all six passed. The real-shop upgrade drill stays
-   outstanding until the pilot deployment.
-6. **Part B PR 5: merged** as `e82b9e7` ([#81](https://github.com/VaishakhVN/snapfix/pull/81)) on 2026-12-05, at the exact
-   head `5dcb806` with all six required checks and CodeQL green, after the owner's approval. `main` CI on `e82b9e7`: all six
-   passed.
-7. **Part B PR 6: merged** as `05a4036` ([#82](https://github.com/VaishakhVN/snapfix/pull/82)) on 2026-12-05, at the exact
-   head `4881d3d` with all six required checks and CodeQL green, after the owner's approval. `main` CI on `05a4036`: all six
-   passed. The review found that the migrated-restore check compared whole rows as text, so the first migration to add
-   columns to a table with rows failed it without losing data; it now compares the previous version's columns.
-8. **Test synchronization fix: merged** as `ffda2cf` ([#83](https://github.com/VaishakhVN/snapfix/pull/83)) and the B6
-   handoff as `2e4ef7e` ([#84](https://github.com/VaishakhVN/snapfix/pull/84)), each at its reviewed head with all six
-   required checks green (owner's approval, 2026-12-07). `main` CI on `2e4ef7e`: all six passed.
-9. **Part B PR 7, minimum job operations: merged** as `6b31a4c` ([#85](https://github.com/VaishakhVN/snapfix/pull/85)) on
-   2026-12-07, at the exact head `321e075` with all six required checks and CodeQL green, after the owner's approval. The
-   owner accepted the limitations in ADR 0020, including keeping failed jobs nobody has dealt with. The first CI run caught
-   the `jobs` column guard (`JobStoreTests`); the three resolution columns hold no customer data and were added to it.
-10. **Intermittent Upgrade check failure: test fix open as [#86](https://github.com/VaishakhVN/snapfix/pull/86).** It was a
-   test-observation problem, not a SnapFix defect: Compose before 5.6 can exit 0 from `up --wait` when its wait times out.
-   The owner approved merging it once green, **on condition** that a related production concern is addressed first: the
-   upgrade scripts can print "Upgraded" when SnapFix never became healthy. That fix is B12, merged as `bd114d5`. #86 is
-   updated from `main` and merged next (owner, 2026-12-10).
-11. **Part B PR 8, shop activation and list limits: merged** as `780be4e` ([#88](https://github.com/VaishakhVN/snapfix/pull/88))
-   on 2026-12-07, at the exact head `7a44615` with all six required checks and CodeQL green. The owner accepted the
-   deviations and limitations in ADR 0021. `main` CI on it
-   failed once (two 30-second timeouts, see item 12) and passed on a rerun of the failed jobs.
-   - **Gap found 2026-12-07, fixed by B9:** an assistant turn pending at deactivation could finish after reactivation.
-     Deactivating now advances the switch's version, which every turn is bound to (ADR 0021).
-   - The rest of "Part B outstanding" needs approval PR by PR. The remaining scope is frozen. Dependabot
-     [#73](https://github.com/VaishakhVN/snapfix/pull/73) stays separate.
-
-12. **Cross-shop test lock: fixed in [#89](https://github.com/VaishakhVN/snapfix/pull/89)** (test only, merged at the exact
-   head `bbd06a7`). `DeliveryTests` locked `consent_events` in ACCESS EXCLUSIVE mode, which stalled
-   a booking test running in parallel until both timed out. It now locks only its own reply's row. A mutation that skips
-   the lease check still fails it.
-
-13. **Part B PR 9, stale turns after reactivation: merged** as `6713c65` ([#91](https://github.com/VaishakhVN/snapfix/pull/91))
-   on 2026-12-07, at the exact head `1378531` with all six required checks and CodeQL green; `main` CI passed on it. The
-   owner accepted its limitations: a turn whose start check passed just before a deactivation committed can still make one
-   model call during it (its result is discarded), and changing the assistant switch waits for a turn transaction that is
-   checking or writing. **Revisit the in-flight model-call window before live AI is enabled.**
-14. **Part B PR 10, photos as files served by the API: merged** as `7b56840` ([#93](https://github.com/VaishakhVN/snapfix/pull/93))
-   on 2026-12-08, at the exact head `90a46b0` with all six required checks and CodeQL green; `main` CI passed on it. The
-   owner accepted the documented limitations, including that existing Azurite photos are not migrated (ADR 0022). Keep the
-   recovery path for older backups and the `blobdata` rollback volumes. Option B (files on a Docker volume). Dev and demo photos in Azurite are not migrated; their volumes stay. The upgrade
-   from Azurite refuses an installation with photos, backs up with the previous release's tool and keeps the `blobdata`
-   volume; older Azurite backups restore only without photos, otherwise with their own release (README "Older backups").
-   Encryption at rest, tax presentation, HEIC and counter photo intake remain separate decisions.
-15. **Part B PR 11, sign-in keys encrypted at rest and sign-in limits: merged** as `8f2a3e9`
-   ([#95](https://github.com/VaishakhVN/snapfix/pull/95)) on 2026-12-09, at the exact head `c6ba58c` with all six required
-   checks and CodeQL green (ADR 0023). Option A (plain keys rotated during the upgrade, one sign-out),
-   `ProtectKeysWithCertificate` with a separate certificate, 5 attempts a minute per account and 60 per installation.
-   Before merging, the owner asked for and got: a test with distinct client addresses (a per-address partition fails it),
-   refused starts leaving every key untouched, an atomic replacement, and the lost-password recovery in the smoke test.
-   **Accepted limitation:** exhausting the installation's 60 attempts can block every sign-in for up to a minute, repeatedly.
-   The Upgrade check failed once on #95 ("The previous version started on the partly upgraded database"): the `up --wait`
-   exit-0 problem that #86 fixes, in code B11 does not reach. It passed on a rerun of the failed job. The same check also
-   failed on `main` at `2579c9c` (docs only). `main` CI passed on `8f2a3e9`.
-16. **Part B PR 12, upgrade readiness: merged** as `bd114d5` ([#102](https://github.com/VaishakhVN/snapfix/pull/102)) on
-   2026-12-10, at the exact head `b13ca54` with all checks green. Approved 2026-12-10. The upgrade scripts say "Installed", "Upgraded" or "runs again" only once Docker's health
-   check calls the service healthy, and a refused upgrade no longer recreates the database container. All checks green at
-   `b13ca54`; local Windows PowerShell mutations all caught. #86 is updated from `main` and merged next.
-17. **NuGet advisory GHSA-47j5-f64q-w7xc (2026-12-10).** It made NU1902 an error in every build (Identity 10.0.15). With
-   the owner's approval: Dependabot [#99](https://github.com/VaishakhVN/snapfix/pull/99) moved to 10.0.16 (merged as
-   `9cfb0cf`), and [#103](https://github.com/VaishakhVN/snapfix/pull/103) turns the audit off only for the upgrade test's
-   frozen Azurite-release fixture (merged as `9f33305`). `main` CI passed on `9f33305`. The intermittent Upgrade check
-   (#86's problem) failed again on #103 and passed on a rerun.
+No code until a decision needs it. Then either the M6 follow-up it needs or the M7 plan, each proposed for approval first.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
@@ -252,15 +158,7 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
     now "Ruth", and the test refuses hex-only markers.
   - **Lesson for new tests:** filter `jobs` by tenant, subject or a per-test kind, and never run DDL on a shared table
     during the run.
-
-## Carried forward
-Mapped by subject in plan section 7:
-
-| When | What |
-|---|---|
-| M6 Part B | The list under "Part B outstanding" above |
-| M7 (check-in) | Who may change closures (ADR 0004, obligation 10) |
-| Before the counter accepts photos | HEIC support |
-| With live AI (deferred) | The M5 live acceptance; retention of the model audit (ADR 0009) |
-| Hosted deployment (optional) | Managed identity, Key Vault, OIDC, Azure Monitor |
-| M8+ | Provider authentication, idempotency and reconciliation for every real provider; erasure across append-only tables |
+- **Frozen-release fixtures meet new advisories.** On 2026-12-10, GHSA-47j5-f64q-w7xc made NU1902 an error in every
+  build. The upgrade test's Azurite-release fixture cannot be updated, so its build alone runs without the NuGet audit
+  ([#103](https://github.com/VaishakhVN/snapfix/pull/103)). `dotnet ef migrations bundle` hides the compiler's errors: add
+  `--verbose` while diagnosing.
