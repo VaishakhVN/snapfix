@@ -121,7 +121,7 @@ public static class AssistantEndpoints
                     r.Author.ToString(),
                     r.StaffUserId is { } user ? emails.GetValueOrDefault(user) : null,
                     r.RecordedAt))]);
-        })]));
+        })], revisions.Max(r => (long?)r.Sequence) ?? 0));
     }
 
     /// <summary>

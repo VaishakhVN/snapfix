@@ -14,6 +14,7 @@ public static class SchedulingModule
         services.AddScoped<ConfirmProposal>();
         services.AddScoped<RejectProposal>();
         services.AddScoped<CancelAppointment>();
+        services.AddScoped<IAppointmentCheckIn, AppointmentCheckIn>();
         return services;
     }
 }

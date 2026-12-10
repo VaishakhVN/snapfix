@@ -18,6 +18,7 @@ using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Shops;
 using SnapFix.Api.Modules.Shops.Contracts;
+using SnapFix.Api.Modules.WorkOrders;
 using SnapFix.Api.Operations;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -141,6 +142,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", t
 builder.Services.AddIdentityModule();
 builder.Services.AddConversationsModule();
 builder.Services.AddSchedulingModule();
+builder.Services.AddWorkOrdersModule();
 builder.Services.AddAssistantModule(builder.Configuration);
 builder.Services.Configure<SimulatorOptions>(builder.Configuration.GetSection(SimulatorOptions.SectionName));
 builder.Services.AddOptions<CounterOptions>()
@@ -203,6 +205,7 @@ api.MapJobOperationsEndpoints();
 api.MapShopEndpoints();
 api.MapAvailabilityEndpoints();
 api.MapBookingEndpoints();
+api.MapWorkOrderEndpoints();
 api.MapConversationEndpoints();
 api.MapAssistantEndpoints();
 api.MapPhotoEndpoints();

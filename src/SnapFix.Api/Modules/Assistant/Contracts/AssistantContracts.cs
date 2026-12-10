@@ -27,7 +27,8 @@ public sealed record TokenAllowanceResponse(long Limit, long Used, long Outstand
 public sealed record UpdateAssistantSettingsRequest([property: JsonRequired] bool Enabled);
 
 /// <param name="Fields">Device, Symptoms and PhotoObservation, also those without a value.</param>
-public sealed record IntakeResponse(IReadOnlyList<IntakeFieldResponse> Fields);
+/// <param name="Revision">The latest intake revision these fields reflect. A check-in sends it as its reviewed revision; 0 if none.</param>
+public sealed record IntakeResponse(IReadOnlyList<IntakeFieldResponse> Fields, long Revision);
 
 /// <param name="Field">Device, Symptoms or PhotoObservation.</param>
 /// <param name="Value">What counts now. Null if nothing was recorded or staff cleared it.</param>

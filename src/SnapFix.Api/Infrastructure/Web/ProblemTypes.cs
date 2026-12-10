@@ -38,4 +38,16 @@ public static class ProblemTypes
 
     /// <summary>The counter session is not at a stage that allows this, or its request was already submitted (ADR 0013).</summary>
     public const string CounterStage = "urn:snapfix:problem:counter-stage";
+
+    /// <summary>The appointment was cancelled, so it cannot be checked in (ADR 0024).</summary>
+    public const string AppointmentCancelled = "urn:snapfix:problem:appointment-cancelled";
+
+    /// <summary>The intake changed after staff reviewed it; the review must be made again (ADR 0024).</summary>
+    public const string IntakeChanged = "urn:snapfix:problem:intake-changed";
+
+    /// <summary>No device is recorded, so the work order cannot be made (ADR 0024).</summary>
+    public const string DeviceMissing = "urn:snapfix:problem:device-missing";
+
+    /// <summary>The appointment already has a work order from another review (ADR 0024).</summary>
+    public const string AlreadyCheckedIn = "urn:snapfix:problem:already-checked-in";
 }
