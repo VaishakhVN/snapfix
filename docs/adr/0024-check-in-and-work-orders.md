@@ -39,9 +39,7 @@ is a separate PR (see Consequences).
 7. **Photos:** check-in links every photo present in the same conversation and tenant at that moment, in the order sent
    (message sequence, then position), with its dimensions. This is not an individual staff review of each photo. No time
    window applies. Photos of another conversation or another shop are never linked, and photos that arrive later are not
-   linked. **Open decision for the owner:** a repeat visit by the same customer links every
-   photo of the conversation, including those from an earlier visit. A per-visit rule (only photos sent since the previous
-   check-in) is possible but not built here.
+   linked. **Decided by the owner:** a repeat visit by the same customer links every photo of the conversation, including photos from an earlier visit. A per-visit rule (only photos sent since the previous check-in) would be a new decision and is not built.
 8. **Audit:** the work order records who checked in and when, and its links never change. Check-in sends no message to the
    customer. The status stays `Intake`; later statuses are a later decision.
 9. **Reads:** `GET /api/work-orders` (newest first, at most 200, with `hasMore`) and `GET /api/work-orders/{id}`. The detail
