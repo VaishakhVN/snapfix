@@ -18,6 +18,7 @@ public static class AssistantModule
     {
         services.AddScoped<ReplyComposer>();
         services.AddScoped<IntakeLog>();
+        services.AddScoped<ICheckInIntake, CheckInIntake>();
         services.AddOptions<UsageOptions>()
             .Bind(configuration.GetSection(UsageOptions.SectionName))
             .Validate(o => o.IsValid, $"{UsageOptions.SectionName} needs limits of zero or more.")
