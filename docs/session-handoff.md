@@ -137,8 +137,9 @@ revocation), [ADR 0019](adr/0019-owner-managed-accounts.md) (staff and device ac
 - [VaishakhVN/snapfix#107](https://github.com/VaishakhVN/snapfix/pull/107), counter-to-work-order E2E spec, PR 3. This head. The spec passed at `3448974` (1 passed, 5.4 s), and Prettier, ESLint and tsc passed. Re-run on this head: pending. Other E2E specs not run.
 - [VaishakhVN/snapfix#109](https://github.com/VaishakhVN/snapfix/pull/109), closure audit, ADR 0006, base main. Head `c6e72b4`. At `7847132`: build 0 warnings; 79 integration tests passed (audit, guard, role and migration suites); 27 architecture tests passed. Not run: full suite, frontend, E2E. Lock order was read from the code, not tested under concurrency. Its commit names Opus, not Haiku, as co-author.
 
+**Tenant isolation:** covered by existing tests, not mutation-verified. Check-in: `Another_shop_neither_checks_in_nor_reads_a_work_order` (CheckInTests). Photos and work orders: `Photos_and_work_orders_of_another_shop_are_never_linked_or_visible` (CheckInPhotoTests). Closures: other-shop tests in ClosureAuditTests.
+
 **Not done**
-- A focused cross-shop test for check-in: another shop's appointment should be refused and nothing written. Only the photo and work-order cross-shop tests exist.
 - Results of the lock-removal mutation re-run, the E2E re-run on this head, and the Upgrade job on each head.
 - ADR 0006 row 10 still says "Revisit with the audit trail (M6)".
 - Dependabot reports one low-severity alert on the default branch. Not reviewed.
