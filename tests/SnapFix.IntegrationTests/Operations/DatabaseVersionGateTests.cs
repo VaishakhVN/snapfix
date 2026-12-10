@@ -54,6 +54,18 @@ public sealed class DatabaseVersionGateTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task A_database_one_version_behind_is_current_once_migrated()
+    {
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, Known[^2]);
+
+        await MigrateAsync(migrator, target: null);
+
+        await DatabaseVersionGate.EnsureCurrentAsync(app, Ct);
+        Assert.Equal(Known[^1], await LatestAsync(migrator));
+    }
+
+    [Fact]
     public async Task A_database_upgraded_by_a_newer_version_is_refused()
     {
         var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
