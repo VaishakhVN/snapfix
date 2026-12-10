@@ -1315,6 +1315,11 @@ export interface components {
         IntakeResponse: {
             /** @description Device, Symptoms and PhotoObservation, also those without a value. */
             fields: components["schemas"]["IntakeFieldResponse"][];
+            /**
+             * Format: int64
+             * @description The latest intake revision these fields reflect. A check-in sends it as its reviewed revision; 0 if none.
+             */
+            revision: number | string;
         };
         IntakeRevisionResponse: {
             /** @description Null if staff cleared the field. */

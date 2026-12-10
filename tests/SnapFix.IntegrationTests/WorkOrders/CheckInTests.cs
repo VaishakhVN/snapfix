@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Modules.Assistant.Contracts;
 using SnapFix.Api.Modules.Assistant.Domain;
 using SnapFix.Api.Modules.WorkOrders.Contracts;
 using SnapFix.Api.Modules.WorkOrders.Domain;
@@ -45,6 +46,24 @@ public sealed class CheckInTests(IntegrationFixture fixture)
         var detail = (await owner.Http.GetFromJsonAsync<WorkOrderDetail>($"/api/work-orders/{work.Id}", Ct))!;
         Assert.Equal(("Laptop", (string?)null), (detail.Device, detail.Symptoms));
         Assert.Equal((appointment, shop.Conversation), (detail.AppointmentId, detail.ConversationId));
+    }
+
+    [Fact]
+    public async Task The_intake_reports_the_revision_that_a_check_in_reviews()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        var appointment = await ConfirmedAppointmentAsync(shop);
+        await RecordAsync(shop, "Device", "Laptop");
+        var reviewed = await LatestRevisionAsync(shop);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+
+        var intake = await owner.Http.GetFromJsonAsync<IntakeResponse>($"/api/conversations/{shop.Conversation}/intake", Ct);
+
+        Assert.Equal(reviewed, intake!.Revision);
+        var created = await owner.Http.PostAsJsonAsync(
+            $"/api/appointments/{appointment}/check-in", new CheckInRequest(intake.Revision), Ct);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
     [Fact]

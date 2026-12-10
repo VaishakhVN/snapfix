@@ -4791,7 +4791,8 @@
       },
       "IntakeResponse": {
         "required": [
-          "fields"
+          "fields",
+          "revision"
         ],
         "type": "object",
         "properties": {
@@ -4801,6 +4802,15 @@
               "$ref": "#/components/schemas/IntakeFieldResponse"
             },
             "description": "Device, Symptoms and PhotoObservation, also those without a value."
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The latest intake revision these fields reflect. A check-in sends it as its reviewed revision; 0 if none.",
+            "format": "int64"
           }
         }
       },
