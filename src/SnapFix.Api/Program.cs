@@ -17,8 +17,8 @@ using SnapFix.Api.Modules.Conversations.Simulator;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Shops;
-using SnapFix.Api.Modules.WorkOrders;
 using SnapFix.Api.Modules.Shops.Contracts;
+using SnapFix.Api.Modules.WorkOrders;
 using SnapFix.Api.Operations;
 
 var builder = WebApplication.CreateBuilder(args);
