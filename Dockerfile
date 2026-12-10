@@ -51,7 +51,7 @@ ENTRYPOINT ["dotnet", "SnapFix.Api.dll"]
 # ---- Backup tool -------------------------------------------------------------------------
 # pg_dump and pg_restore of the same major version as the server, age from Debian's own packages, and the list of
 # migrations this version knows, so that a restore can refuse a backup from a newer version.
-FROM postgres:17-bookworm AS backup
+FROM postgres:19-bookworm AS backup
 ARG SNAPFIX_APP_UID
 RUN apt-get update \
  && apt-get install -y --no-install-recommends age openssl tini \
