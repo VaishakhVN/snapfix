@@ -416,6 +416,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/appointments/{id}/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes the work order, or repeats the same check-in. Nothing is written for a refusal. */
+        post: operations["CheckInAppointment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Work orders, newest check-in first. Customer addresses are in the response only. */
+        get: operations["GetWorkOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One work order, with the intake as staff reviewed it and the photos linked when it was made. */
+        get: operations["GetWorkOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -919,6 +970,34 @@ export interface components {
             /** @description The password from now on. The same rules as at account setup. */
             newPassword: string;
         };
+        /** @description A check-in request. */
+        CheckInRequest: {
+            /**
+             * Format: int64
+             * @description The highest intake revision staff reviewed, as the intake showed it; 0 if none.
+             */
+            reviewedThrough: number | string;
+        };
+        /** @description A check-in's outcome, when it created or repeated a work order. */
+        CheckInResponse: {
+            /**
+             * Format: uuid
+             * @description The work order.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The appointment it is for.
+             */
+            appointmentId: string;
+            /** @description Its status: Intake. */
+            status: string;
+            /**
+             * Format: date-time
+             * @description When it was checked in.
+             */
+            checkedInAt: string;
+        };
         /** @description Time the shop is closed, exactly as entered. Closures may overlap and are independent records. */
         ClosureResponse: {
             /** Format: uuid */
@@ -1236,6 +1315,11 @@ export interface components {
         IntakeResponse: {
             /** @description Device, Symptoms and PhotoObservation, also those without a value. */
             fields: components["schemas"]["IntakeFieldResponse"][];
+            /**
+             * Format: int64
+             * @description The latest intake revision these fields reflect. A check-in sends it as its reviewed revision; 0 if none.
+             */
+            revision: number | string;
         };
         IntakeRevisionResponse: {
             /** @description Null if staff cleared the field. */
@@ -1282,6 +1366,15 @@ export interface components {
             isBehind: boolean;
             /** @description This process's runner lanes. */
             lanes: components["schemas"]["JobLaneResponse"][];
+        };
+        /** @description A photo linked to a work order. Its image is at /api/conversations/{conversationId}/photos/{id}. */
+        LinkedPhoto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            width: number | string;
+            /** Format: int32 */
+            height: number | string;
         };
         LoginRequest: {
             email: string;
@@ -1621,6 +1714,50 @@ export interface components {
              * @description Minutes after local midnight, 1-1440. 1440 is 24:00 and is valid only here, as a closing boundary.
              */
             closesMinute: number;
+        };
+        /** @description A work order with what staff reviewed. */
+        WorkOrderDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            appointmentId: string;
+            /** Format: uuid */
+            conversationId: string;
+            status: string;
+            customerAddress: string;
+            isOptedOut: boolean;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            /** Format: date-time */
+            checkedInAt: string;
+            checkedInBy: null | string;
+            device: null | string;
+            symptoms: null | string;
+            photos: components["schemas"]["LinkedPhoto"][];
+        };
+        /** @description Work orders, newest check-in first. HasMore says whether more exist. */
+        WorkOrderList: {
+            items: components["schemas"]["WorkOrderSummary"][];
+            hasMore: boolean;
+        };
+        /** @description A work order in the list. */
+        WorkOrderSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            appointmentId: string;
+            /** Format: uuid */
+            conversationId: string;
+            status: string;
+            customerAddress: string;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            /** Format: date-time */
+            checkedInAt: string;
         };
     };
     responses: never;
@@ -3296,6 +3433,182 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CancelAppointmentResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CheckInAppointment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckInRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetWorkOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetWorkOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderDetail"];
                 };
             };
             /** @description Unauthorized */

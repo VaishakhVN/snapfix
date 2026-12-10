@@ -1987,6 +1987,114 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("tenants", (string)null);
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<DateTimeOffset>("CheckedInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_in_at");
+
+                    b.Property<Guid>("CheckedInByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("checked_in_by_user_id");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<long>("ReviewedThroughSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reviewed_through_sequence");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_work_orders");
+
+                    b.HasIndex("TenantId", "AppointmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_work_orders_tenant_id_appointment_id");
+
+                    b.HasIndex("TenantId", "ConversationId")
+                        .HasDatabaseName("ix_work_orders_tenant_id_conversation_id");
+
+                    b.HasIndex("TenantId", "CustomerId")
+                        .HasDatabaseName("ix_work_orders_tenant_id_customer_id");
+
+                    b.HasIndex("TenantId", "CheckedInAt", "Id")
+                        .HasDatabaseName("ix_work_orders_tenant_id_checked_in_at_id");
+
+                    b.ToTable("work_orders", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_work_orders_reviewed", "reviewed_through_sequence >= 0");
+
+                            t.HasCheckConstraint("ck_work_orders_status", "status IN ('Intake')");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrderPhoto", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.Property<Guid>("PhotoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("photo_id");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("integer")
+                        .HasColumnName("height");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("integer")
+                        .HasColumnName("width");
+
+                    b.HasKey("TenantId", "WorkOrderId", "PhotoId")
+                        .HasName("pk_work_order_photos");
+
+                    b.HasIndex("TenantId", "PhotoId")
+                        .HasDatabaseName("ix_work_order_photos_tenant_id_photo_id");
+
+                    b.HasIndex("TenantId", "WorkOrderId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ix_work_order_photos_tenant_id_work_order_id_position");
+
+                    b.ToTable("work_order_photos", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_work_order_photos_position", "position >= 0");
+
+                            t.HasCheckConstraint("ck_work_order_photos_size", "width > 0 AND height > 0");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
@@ -2342,6 +2450,47 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_services_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Scheduling.Domain.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AppointmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_orders_appointments_tenant_id_appointment_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ConversationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_orders_conversations_tenant_id_conversation_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_orders_customers_tenant_id_customer_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrderPhoto", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Conversations.Domain.MessagePhoto", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PhotoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_order_photos_message_photos_tenant_id_photo_id");
+
+                    b.HasOne("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_order_photos_work_orders_tenant_id_work_order_id");
                 });
 #pragma warning restore 612, 618
         }

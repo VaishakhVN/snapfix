@@ -16,7 +16,7 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
     private static readonly HashSet<string> ExemptWrites =
     [
         "Login", "Logout", "ChangePassword", "ApiNotFound", "CreateReply", "SendSimulatorMessage",
-        "ResumeAssistant", "CorrectIntake", "ConfirmProposal", "RejectProposal", "CancelAppointment",
+        "ResumeAssistant", "CorrectIntake", "ConfirmProposal", "RejectProposal", "CancelAppointment", "CheckInAppointment",
         "StartCounterSession", "RecordCounterIntake", "FindCounterTimes", "RequestCounterAppointment", "CloseCounterSession",
     ];
 
