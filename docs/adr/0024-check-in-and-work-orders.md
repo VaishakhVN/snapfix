@@ -36,8 +36,10 @@ is a separate PR (see Consequences).
    `(tenant_id, appointment_id)` is the backstop.
 6. **Refused:** an unknown appointment (`404`) and a cancelled one (`409 appointment-cancelled`). **No time window:** staff
    may check in at any time. This is a reversible default; the owner may ask for a window later.
-7. **Photos:** every photo the conversation holds when the work order is created, in the order sent, with its dimensions.
-   Photos that arrive later are not linked. **Open decision for the owner:** a repeat visit by the same customer links every
+7. **Photos:** check-in links every photo present in the same conversation and tenant at that moment, in the order sent
+   (message sequence, then position), with its dimensions. This is not an individual staff review of each photo. No time
+   window applies. Photos of another conversation or another shop are never linked, and photos that arrive later are not
+   linked. **Open decision for the owner:** a repeat visit by the same customer links every
    photo of the conversation, including those from an earlier visit. A per-visit rule (only photos sent since the previous
    check-in) is possible but not built here.
 8. **Audit:** the work order records who checked in and when, and its links never change. Check-in sends no message to the
