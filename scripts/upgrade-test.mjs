@@ -213,6 +213,43 @@ const startedAt = () => (apiContainer() ? run("docker", ["inspect", "-f", "{{.St
 const latest = (project = PROJECT) => sql("SELECT max(migration_id) FROM __ef_migrations_history", project);
 const appBlocked = () => sql("SELECT rolconnlimit FROM pg_roles WHERE rolname = 'snapfix_app'") === "0";
 const hasColumn = (column) => sql(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'tenants' AND column_name = '${column}'`) === "1";
+
+/**
+ * Starts the API (`up -d` with these arguments) and watches it until it has refused: its version gate ended it, and Docker
+ * restarted it. Until then it must never listen, answer HTTP or become healthy. Returns why it did not refuse, or null.
+ * Not `up --wait`: Compose before docker/compose 06f4f9d6 (August 2026; CI's 5.1.3 among them) may exit 0 when its wait
+ * times out, so that exit status cannot prove a refusal. With the database closed to the app, the gate gives up after 60 s.
+ */
+async function apiRefuses({ up = ["--no-deps", "api"], from, tag, timeoutMs = 150_000 } = {}) {
+  mustCompose(["up", "-d", ...up], { from, tag });
+  const id = apiContainer();
+  const state = () => {
+    const [status, restarts, startedAt, health] = run("docker", ["inspect", "-f",
+      "{{.State.Status}} {{.RestartCount}} {{.State.StartedAt}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", id])
+      .stdout.trim().split(" ");
+    return { status, restarts: Number(restarts), startedAt, health };
+  };
+  const first = state();
+  // Only this start's lines: the same container ran this version before the upgrade.
+  const logs = () => output(run("docker", ["logs", "--since", first.startedAt, id]));
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${ports.http}/health/ready`, { signal: AbortSignal.timeout(1000) });
+      return `it answered HTTP (${response.status} from /health/ready)`;
+    } catch { /* nothing listens, as it should be */ }
+    const now = state();
+    if (now.health === "healthy") return "it became healthy";
+    if (/Now listening on/.test(logs())) return "it listened";
+    if (now.restarts > first.restarts || now.startedAt !== first.startedAt || now.status === "exited") {
+      return /Unhandled exception\.[\s\S]*DatabaseVersionGate/.test(logs())
+        ? null : `it ended, but not in its version gate:\n${logs().slice(-2000)}`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return `it neither refused nor started within ${timeoutMs / 1000} s`;
+}
+
 const setFault = (fault) => sql(fault
   ? `ALTER ROLE snapfix_migrator SET upgrade_test.fault = '${fault}'`
   : "ALTER ROLE snapfix_migrator RESET upgrade_test.fault");
@@ -293,8 +330,8 @@ async function main() {
   const shell = shells[0];
 
   await check("on a new installation, `up` does not migrate and the API refuses to start", async () => {
-    const result = compose(["up", "-d", "--wait", "--wait-timeout", "90"]);
-    expect(result.status !== 0, "The stack started on an empty database.");
+    const notRefused = await apiRefuses({ up: [] });
+    expect(notRefused === null, `The stack started on an empty database: ${notRefused}.`);
     const logs = compose(["logs", "--no-color", "api"]).stdout;
     expect(/Install with the upgrade script/.test(logs), `The API's refusal: ${logs.slice(-1500)}`);
     expect(sql("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'") === "0", "Something created tables.");
@@ -362,8 +399,8 @@ async function main() {
   });
 
   await check("an ordinary start of the next version refuses, and does not migrate", async () => {
-    const result = compose(["up", "-d", "--wait", "--wait-timeout", "90", "--no-deps", "api"], { from: next, tag: NEXT_TAG });
-    expect(result.status !== 0, "The next version started on the previous version's database.");
+    const notRefused = await apiRefuses({ from: next, tag: NEXT_TAG });
+    expect(notRefused === null, `The next version started on the previous version's database: ${notRefused}.`);
     const logs = compose(["logs", "--no-color", "api"]).stdout;
     expect(/Run the upgrade script/.test(logs), `The API's refusal: ${logs.slice(-1500)}`);
     expect(latest() === currentLatest && !hasColumn("upgrade_test_first"), "The database was migrated.");
@@ -518,9 +555,9 @@ async function main() {
     expect(result.status === 4 && /part-way through the database's upgrade/.test(result.stderr), describe(result));
     expect(latest() === FIRST, `The database is at ${latest()}.`);
     expect(!apiRunning() && appBlocked(), "SnapFix runs, or the database is open to the app.");
-    const old = compose(["up", "-d", "--wait", "--wait-timeout", "90", "--no-deps", "api"]);
-    expect(old.status !== 0, "The previous version started on the partly upgraded database.");
+    const notRefused = await apiRefuses();
     compose(["stop", "api"]);
+    expect(notRefused === null, `The previous version started on the partly upgraded database: ${notRefused}.`);
 
     // The rollback, as the instructions say: the previous images, then the backup from before into a new project.
     const stamp = /before-upgrade-(\d{8}T\d{6}Z)/.exec(result.stderr)?.[1];
