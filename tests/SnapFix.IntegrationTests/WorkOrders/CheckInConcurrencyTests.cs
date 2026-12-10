@@ -54,6 +54,16 @@ public sealed class CheckInConcurrencyTests(IntegrationFixture fixture)
             .Select(review => owner.Http.PostAsJsonAsync($"/api/appointments/{appointment}/check-in", new CheckInRequest(review), Ct));
         var responses = await Task.WhenAll(requests);
 
+        // Matching reviews: one creates the work order and the others see that same order (200).
+        // Stale reviews: refused every time, because a newer revision exists (409).
+        for (var i = 0; i < responses.Length; i++)
+        {
+            var allowed = i % 2 == 0
+                ? new[] { HttpStatusCode.Created, HttpStatusCode.OK }
+                : new[] { HttpStatusCode.Conflict };
+            Assert.Contains(responses[i].StatusCode, allowed);
+        }
+
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.Created));
         Assert.Equal(1, await WorkOrderCountAsync(shop, appointment));
         Assert.Equal(reviewed, await ReviewedThroughAsync(shop, appointment));
