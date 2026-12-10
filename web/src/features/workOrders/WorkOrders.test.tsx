@@ -76,6 +76,7 @@ describe("work orders", () => {
 
     expect(await screen.findByText("Laptop")).toBeInTheDocument();
     expect(screen.getByText("Cracked screen")).toBeInTheDocument();
+    expect(screen.getByText(/Staff did not review each photo individually/)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Photo 1" })).toHaveAttribute(
       "src",
       `/api/conversations/${CONVERSATION_ID}/photos/${PHOTO_ID}`,
