@@ -1,6 +1,6 @@
-# SnapFix: session handoff (Milestone 6: implementation complete, pilot readiness open)
+# SnapFix: session handoff (M6 implementation complete, pilot readiness open; M7 in review)
 
-Written 2026-12-10, after M6 Part B PR 12 and #86 were merged. **Live state beats this file:** check Git, CI and open PRs
+Written 2026-12-10, after M6 Part B PR 12 and #86 were merged; M7 status added the same day. **Live state beats this file:** check Git, CI and open PRs
 first. Part B's PR-by-PR history, with each review's findings, is in the PRs and in this file's Git history (at
 `edc29ea`). Working agreement: [`milestone-1-handoff.md`](milestone-1-handoff.md) §11. Roadmap: [plan section 7](plan.md)
 (deviation D12).
@@ -10,7 +10,11 @@ first. Part B's PR-by-PR history, with each review's findings, is in the PRs and
   and spending each need the owner's separate approval.
 - **Preserve the Docker volumes `snapfix_pgdata`, `snapfix-demo_pgdata` and `snapfix-e2e_pgdata`.** Migrate none without
   approval. Never run a bare `docker compose down -v`. For E2E use `COMPOSE_PROJECT_NAME=snapfix-e2e`; destructive tests
-  use disposable projects and volumes.
+  use disposable projects and volumes. Stop the E2E stack with `docker compose down`, never with `-v`.
+  - *Incident, 2026-12-10:* M7 E2E runs used `down -v` and removed `snapfix-e2e_pgdata` and `snapfix-e2e_photos`. A
+    read-only check the same day found `snapfix_pgdata` (created 2026-10-20) and `snapfix-demo_pgdata` (2026-12-03)
+    intact, and both E2E volumes recreated at 21:50Z. Docker's event log no longer reached back that far, so creation
+    dates are the only evidence. No `blobdata` volume exists; whether one existed before is unknown.
 - **Preserve the parked local commits `7d18b60` on `m5-pr7-live-smoke` and `c9e3878` on `m6-handoff`.** Never pushed.
   Do not merge or publish them.
 - Never change the owner's own firewall or network settings.
@@ -26,7 +30,7 @@ stays open until a live evaluation is separately approved.
 ## M6: in-store counter intake, shop-hosted
 
 **Status, 2026-12-10: the planned implementation is complete; the pilot is not ready.** Part A and Part B PRs 1–12 are
-merged, and `main` CI passed on `<MAIN_SHA>`. That covers the code only. A real shop may rely on SnapFix once the
+merged, and `main` CI passed on `da06e01`. That covers the code only. A real shop may rely on SnapFix once the
 [pilot readiness checklist](#pilot-readiness-checklist) is done, and two of its decisions (tax presentation and
 retention) can still add M6 work.
 
@@ -54,7 +58,7 @@ Design: ADR [0013](adr/0013-counter-channel.md) (counter), [0014](adr/0014-produ
 | B10 | Photos as files served by the API ([#93](https://github.com/VaishakhVN/snapfix/pull/93)) | `7b56840` |
 | B11 | Sign-in keys encrypted at rest; sign-in limits per account and installation ([#95](https://github.com/VaishakhVN/snapfix/pull/95)) | `8f2a3e9` |
 | B12 | Upgrades check health themselves; a refusal leaves the database's container alone ([#102](https://github.com/VaishakhVN/snapfix/pull/102)) | `bd114d5` |
-| Test | The Upgrade check proves the API's refusals without trusting `up --wait`, the cause of its intermittent failure ([#86](https://github.com/VaishakhVN/snapfix/pull/86)) | `<SHA86>` |
+| Test | The Upgrade check proves the API's refusals without trusting `up --wait`, the cause of its intermittent failure ([#86](https://github.com/VaishakhVN/snapfix/pull/86)) | `da06e01` |
 | Build | Advisory GHSA-47j5-f64q-w7xc: packages to 10.0.16 ([#99](https://github.com/VaishakhVN/snapfix/pull/99)); the NuGet audit off for the upgrade test's frozen Azurite-release fixture only ([#103](https://github.com/VaishakhVN/snapfix/pull/103)) | `9cfb0cf`, `9f33305` |
 
 ### Pilot readiness checklist
@@ -118,23 +122,75 @@ or network.
     upgrade the database's major version.
   - The other Dependabot PRs each wait for the owner's approval.
 
+## M7: check-in and work orders (in review, nothing on `main` yet)
+
+Design: ADR [0024](adr/0024-check-in-and-work-orders.md); closures: ADR [0006](adr/0006-assistant-proposals-and-appointments.md)
+decision 10.
+
+**Owner decisions:** at check-in, a work order links every photo in the same shop and conversation. The work-order page
+says staff did not review each photo individually. There is no check-in time window. Intake acceptance and stale-revision
+protection are unchanged (ADR 0024 decision 7).
+
+| PR | Content | Base | State, 2026-12-10 |
+|---|---|---|---|
+| [#105](https://github.com/VaishakhVN/snapfix/pull/105) | Check-in makes a work order (backend, migration `WorkOrders`) | `main` | Head `1fd75f2`, which includes #108 |
+| [#108](https://github.com/VaishakhVN/snapfix/pull/108) | Concurrent check-ins and photo-linking tests | #105 | Merged into #105's branch (fast-forward, no new code) |
+| [#106](https://github.com/VaishakhVN/snapfix/pull/106) | Work-order screens and the check-in button (web) | #105 | Head `5364772` |
+| [#107](https://github.com/VaishakhVN/snapfix/pull/107) | Counter request to work order, one Playwright spec | #106 | Head `f84f9b0` |
+| [#109](https://github.com/VaishakhVN/snapfix/pull/109) | Closure changes owner-only and audited (migration `ClosureChanges`) | `main` | Head `3331dd6` (ADR 0006 row 10 added) |
+
+**Verification.** The owner had all 51 reported CI checks across #105–#110 verified independently: each passed,
+Upgrade and CodeQL included where they run. These were the heads before this update. #105's head `1fd75f2` is #108's head, already green on its six required checks. The combined
+tree #105 + #108 + #109 was built and tested locally: build clean; 84 unit and 105 integration tests passed (migrations
+and pending model changes, database roles and RLS, check-in, concurrency, photos, closure audit, endpoint guards,
+architecture, version gate). One photo test failed only because that tree sat under `%TEMP%`, which the test refuses
+in log lines; it passes from the usual checkout.
+- Mutation checks (#108): removing the conversation lock fails both concurrency tests; removing the other-conversation
+  photo filter is caught. Cross-shop isolation is tested, not mutation-checked.
+- #107's spec passed (1 passed, 5.6 s); the other E2E specs ran only in CI.
+- #109's lock order (schedule header `FOR SHARE`, then the closure row) was read from the code, not tested under
+  concurrency.
+
+**Migrations.** `WorkOrders` (`20261210205701`) and `ClosureChanges` (`20261210213038`) were made independently from the
+same snapshot. Git merges the snapshot without a conflict, and the combined model has no pending changes. Order matters:
+`DatabaseVersionGate` requires a database's migrations to be exactly the first ones of the version it runs, so **#105
+must reach `main` before #109**. The other way round, an installation upgraded in between would refuse every later version.
+
+**Photos.** A work order links existing `message_photos` rows (`ON DELETE RESTRICT`) and shows them through the
+conversation's photo route; it never builds a path. The clean-up job deletes a file only when no `message_photos` row
+exists, and nothing deletes those rows, so work orders do not change clean-up or retention. Retention or erasure of
+photos (M8+) must handle the work-order link deliberately; the restriction will refuse it otherwise.
+
+**Merge sequence** (each step: owner approval, update from `main`, every required check green on the final head, then
+verify `main`):
+1. #110 (this handoff). Docs only.
+2. #105 (with #108). First migration.
+3. #106, retargeted to `main` when #105 merges. On updating from `main`, keep `main`'s `session-handoff.md`.
+4. #107, retargeted to `main` the same way. Again keep `main`'s `session-handoff.md`.
+5. #109, updated from `main`. Before merging, confirm the snapshot merge and that the Upgrade check passes on the
+   combined chain.
+6. A short docs PR records the merge commits here.
+
+**Not done:** Dependabot reports one low-severity alert on the default branch, not reviewed.
+
 ## Remaining roadmap (plan section 7)
 | Milestone | State | What remains |
 |---|---|---|
 | M1–M4 | Closed | |
 | M5, real AI provider | Offline work complete; live acceptance deferred | A live evaluation against a real model. It needs spending, which the $0 constraint rules out until the owner decides otherwise |
 | M6, in-store counter intake | Implementation complete; pilot not ready | The checklist above |
-| M7, check-in → work order | Not started | Check-in on a confirmed appointment creates a work order linking the customer, device, reviewed intake, photos and conversation, with a list and detail page. The path from counter intake to work order is one Playwright test. Also: who may change closures, with an audit trail |
+| M7, check-in → work order | In review (above) | Merging the five PRs in order, with the owner's approval |
 | Hosted deployment | Optional, not numbered | It has a recurring cost, so it waits for the owner |
 | M8+ | Not started | A real channel (its cost is the shop's), with provider authentication, idempotency and reconciliation. Then estimates and approval, assignment and notifications, inventory, invoicing, a dashboard, and export and erasure |
 
 ## Next action
 **Recommended:**
-1. The owner makes the decisions in checklist A, tax presentation and retention first: only they can add M6 work.
-2. Book the qualified hazard-wording review now, since it has the longest lead time.
-3. Alongside, rehearse the restore and upgrade drills in a disposable project.
+1. With the owner's approval, merge M7 in the [sequence above](#m7-check-in-and-work-orders-in-review-nothing-on-main-yet).
+2. The owner makes the decisions in checklist A, tax presentation and retention first: only they can add M6 work.
+3. Book the qualified hazard-wording review now, since it has the longest lead time.
+4. Alongside, rehearse the restore and upgrade drills in a disposable project.
 
-No code until a decision needs it. Then either the M6 follow-up it needs or the M7 plan, each proposed for approval first.
+M8 is not started and needs its own approved plan.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
