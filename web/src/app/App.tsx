@@ -8,6 +8,8 @@ import { AssistantPage } from "../features/assistant/AssistantPage";
 import { CounterRoute } from "../features/counter/CounterPage";
 import { AvailabilityPage } from "../features/availability/AvailabilityPage";
 import { BookingsPage } from "../features/bookings/BookingsPage";
+import { WorkOrderPage } from "../features/workOrders/WorkOrderPage";
+import { WorkOrdersPage } from "../features/workOrders/WorkOrdersPage";
 import { ClosuresPage } from "../features/closures/ClosuresPage";
 import { ConversationRoute } from "../features/inbox/ConversationPage";
 import { InboxPage } from "../features/inbox/InboxPage";
@@ -28,6 +30,8 @@ export function App() {
         <Route path="/inbox/:id" element={<ConversationRoute />} />
         <Route path="/simulator" element={<SimulatorRoute />} />
         <Route path="/bookings" element={<BookingsPage />} />
+        <Route path="/work-orders" element={<WorkOrdersPage />} />
+        <Route path="/work-orders/:id" element={<WorkOrderPage />} />
         <Route path="/availability" element={<AvailabilityPage />} />
         <Route path="/settings/profile" element={<ProfilePage />} />
         <Route path="/settings/hours" element={<HoursPage />} />

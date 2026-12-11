@@ -9,3 +9,7 @@ export const SERVICE_UNAVAILABLE = "urn:snapfix:problem:service-unavailable";
 export const SLOT_UNAVAILABLE = "urn:snapfix:problem:slot-unavailable";
 export const TERMS_CHANGED = "urn:snapfix:problem:terms-changed";
 export const CHANGES_NOT_ACCEPTED = "urn:snapfix:problem:changes-not-accepted";
+export const INTAKE_CHANGED = "urn:snapfix:problem:intake-changed";
+export const DEVICE_MISSING = "urn:snapfix:problem:device-missing";
+export const ALREADY_CHECKED_IN = "urn:snapfix:problem:already-checked-in";
+export const APPOINTMENT_CANCELLED = "urn:snapfix:problem:appointment-cancelled";

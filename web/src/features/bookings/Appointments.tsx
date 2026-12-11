@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ApiError, apiFetch, type Appointment, type CancelResult } from "../../api/client";
 import { PollNotice } from "../inbox/PollNotice";
 import { useShop } from "../shop/shop";
+import { CheckInButton } from "../workOrders/CheckInButton";
 import {
   describeConfirmation,
   describeInterval,
@@ -47,6 +48,7 @@ export function Appointments({ conversationId }: { conversationId?: string }) {
               {appointment.warnings.length > 0 && (
                 <p className="advisory">{appointment.warnings.map(describeWarning).join(" · ")}</p>
               )}
+              <CheckInButton appointment={appointment} />
               <CancelAppointment appointment={appointment} onCancelled={setResult} />
             </li>
           ))}
