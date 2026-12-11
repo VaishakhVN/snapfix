@@ -11,6 +11,7 @@ Requirements: docs/plan.md.
 - Frontend (in `web/`): `npm run lint`, `npm run typecheck`, `npm test`
 - E2E: set `COMPOSE_PROJECT_NAME=snapfix-e2e`, then `docker compose up -d --build --wait` and
   `cd web && npm run e2e` (README). Tests that write use `createDisposableShop`, never a seeded shop.
+  Stop it with `docker compose down`, never `-v`: the volumes listed in docs/session-handoff.md are preserved.
 - Frontend tooling needs Node >= 22.22. On older Node, run it in `node:24` via Docker.
 
 ## Working efficiently (owner's request)
