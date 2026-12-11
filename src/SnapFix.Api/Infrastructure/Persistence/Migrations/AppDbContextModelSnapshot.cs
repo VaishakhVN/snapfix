@@ -1661,6 +1661,90 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.ClosureChange", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<int?>("AfterEndMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("after_end_minute");
+
+                    b.Property<DateOnly?>("AfterFirstDate")
+                        .HasColumnType("date")
+                        .HasColumnName("after_first_date");
+
+                    b.Property<DateOnly?>("AfterLastDate")
+                        .HasColumnType("date")
+                        .HasColumnName("after_last_date");
+
+                    b.Property<string>("AfterReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("after_reason");
+
+                    b.Property<int?>("AfterStartMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("after_start_minute");
+
+                    b.Property<int?>("BeforeEndMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("before_end_minute");
+
+                    b.Property<DateOnly?>("BeforeFirstDate")
+                        .HasColumnType("date")
+                        .HasColumnName("before_first_date");
+
+                    b.Property<DateOnly?>("BeforeLastDate")
+                        .HasColumnType("date")
+                        .HasColumnName("before_last_date");
+
+                    b.Property<string>("BeforeReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("before_reason");
+
+                    b.Property<int?>("BeforeStartMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("before_start_minute");
+
+                    b.Property<Guid>("ClosureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closure_id");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_closure_changes");
+
+                    b.HasIndex("TenantId", "ClosureId", "OccurredAt")
+                        .HasDatabaseName("ix_closure_changes_tenant_id_closure_id_occurred_at");
+
+                    b.ToTable("closure_changes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_closure_changes_action", "action IN ('Created', 'Updated', 'Deleted')");
+
+                            t.HasCheckConstraint("ck_closure_changes_values", "(action = 'Created' AND before_first_date IS NULL AND after_first_date IS NOT NULL) OR (action = 'Updated' AND before_first_date IS NOT NULL AND after_first_date IS NOT NULL) OR (action = 'Deleted' AND before_first_date IS NOT NULL AND after_first_date IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.OpeningPeriodRow", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -2306,6 +2390,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_offered_slots_services_tenant_id_service_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.ClosureChange", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Shops.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_closure_changes_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Shops.Domain.OpeningPeriodRow", b =>
