@@ -1,110 +1,24 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   addStaffMember,
   createDisposableShop,
   openForBusiness,
-  password,
 } from "./disposableShop";
-import { open, signIn } from "./pages";
+import { open } from "./pages";
+import {
+  addNote,
+  checkInAndOpen,
+  customer,
+  device,
+  heading,
+  notes,
+  requestAtCounter,
+  signedInPage,
+  symptoms,
+  timeline,
+} from "./workOrderJourney";
 
 test.setTimeout(90_000);
-
-const device = "Pixel 7";
-const symptoms = "Cracked screen";
-const customer = { name: "Ada Lovelace", phone: "+1 555 0100" };
-
-const heading = (page: Page, name: string) =>
-  page.getByRole("heading", { name, level: 1 });
-const timeline = (page: Page) => page.getByRole("list", { name: "Timeline" });
-const notes = (page: Page) => page.getByRole("list", { name: "Notes" });
-
-/** The counter flow up to a request waiting for staff. Returns the request's reference. */
-async function requestAtCounter(page: Page, email: string): Promise<string> {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(heading(page, "Book a repair")).toBeVisible();
-
-  await page.getByRole("button", { name: "Start" }).click();
-  await expect(heading(page, "Your device")).toBeVisible();
-  await page.getByLabel("Device", { exact: true }).fill(device);
-  await page.getByLabel("What is wrong?", { exact: true }).fill(symptoms);
-  await page.getByRole("button", { name: "Next" }).click();
-
-  await expect(heading(page, "A few safety questions")).toBeVisible();
-  for (const group of await page.getByRole("group").all()) {
-    await group.getByRole("radio", { name: "No" }).check();
-  }
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  await expect(heading(page, "Choose a service")).toBeVisible();
-  await page.getByRole("button", { name: /Screen repair/ }).click();
-  await expect(heading(page, "Choose a time")).toBeVisible();
-  const times = page.getByRole("list", { name: "Times" }).getByRole("button");
-  await expect(times.first()).toBeVisible();
-  await times.first().click();
-
-  await expect(heading(page, "Your details")).toBeVisible();
-  await page.getByLabel("Name", { exact: true }).fill(customer.name);
-  await page.getByLabel("Phone", { exact: true }).fill(customer.phone);
-  await page.getByRole("button", { name: "Send request" }).click();
-  await expect(heading(page, "Request sent")).toBeVisible();
-  const reference =
-    (await page.locator(".reference").textContent())?.trim() ?? "";
-  expect(reference).toMatch(/^K-[0-9A-Z]{8}$/);
-  return reference;
-}
-
-/** A page signed in as this account, in a browser context of its own, so that each person has their own session. */
-async function signedInPage(browser: Browser, email: string): Promise<Page> {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await signIn(page, email);
-  return page;
-}
-
-/**
- * The owner confirms the request as it stands, checks the device in after reviewing the intake, and opens the work order.
- * Returns the work order's path.
- */
-async function checkInAndOpen(owner: Page, reference: string): Promise<string> {
-  await open(owner, "Requests");
-  const request = owner.getByRole("article", {
-    name: `Request of ${reference}`,
-  });
-  await request.getByRole("button", { name: "Confirm appointment" }).click();
-  await expect(owner.getByText(/^Booked for/)).toBeVisible();
-
-  // Check in from the appointments list, after reviewing the intake.
-  const appointment = owner
-    .getByRole("list", { name: "Appointments" })
-    .getByRole("listitem")
-    .filter({
-      hasText: reference,
-    });
-  await appointment.getByRole("button", { name: "Check in…" }).click();
-  const review = owner.getByRole("alertdialog", {
-    name: "Check in the appointment",
-  });
-  await expect(review.getByText(device, { exact: true })).toBeVisible();
-  await expect(review.getByText(symptoms, { exact: true })).toBeVisible();
-  await review.getByRole("button", { name: "Check in", exact: true }).click();
-  await expect(appointment.getByText("Checked in.")).toBeVisible();
-  await appointment.getByRole("link", { name: "Open the work order" }).click();
-
-  await expect(heading(owner, "Work order")).toBeVisible();
-  await expect(owner).toHaveURL(/\/work-orders\/[0-9a-f-]{36}$/);
-  return new URL(owner.url()).pathname;
-}
-
-/** Adds a note of this kind to the open work order, and waits until it is listed. */
-async function addNote(page: Page, kind: string, body: string): Promise<void> {
-  await page.getByLabel("Kind").selectOption(kind);
-  await page.getByLabel("Note", { exact: true }).fill(body);
-  await page.getByRole("button", { name: "Add note" }).click();
-  await expect(notes(page).getByText(body)).toBeVisible();
-}
 
 test("a counter request, confirmed and checked in by staff, becomes a work order with its intake", async ({
   page,
