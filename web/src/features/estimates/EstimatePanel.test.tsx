@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { renderApp } from "../../test/render";
+import { server } from "../../test/server";
 import {
   asStaff,
   COUNTER_DEVICES,
@@ -46,6 +47,66 @@ describe("estimates on a work order", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start approval on the counter" }));
 
     await waitFor(() => expect(sent).toEqual([{ expectedVersion: 3, counterDeviceUserId: COUNTER_ID }]));
+  });
+
+  it("adds a labour line from the service picker, copying the service's name and price, and saves it with the service", async () => {
+    const sent: unknown[] = [];
+    const service = {
+      id: "0198a1b2-0000-7000-8000-0000000000d1",
+      version: 1,
+      name: "Screen replacement",
+      durationMinutes: 60,
+      priceMin: "40.00",
+      priceMax: "55.00",
+      currency: "USD",
+    };
+    withOrder(workOrder(), [estimate()], recordWrite(`/api/estimates/${ESTIMATE_ID}`, sent, estimate({ version: 3 }), "put"));
+    // withOrder registers the shop's default services list (empty) first; this override is registered after it, so it wins.
+    server.use(http.get("*/api/shop/services", () => HttpResponse.json([service])));
+
+    renderApp(`/work-orders/${WORK_ORDER_ID}`);
+    await screen.findByRole("option", { name: "Screen replacement" });
+    await userEvent.selectOptions(screen.getByLabelText("Service for a labour line"), service.id);
+    await userEvent.click(screen.getByRole("button", { name: "Add a labour line" }));
+
+    expect(screen.getByLabelText("Line 2 description")).toHaveValue("Screen replacement");
+    expect(screen.getByLabelText("Line 2 description")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Line 2 lowest price")).toHaveValue("40.00");
+    expect(screen.getByLabelText("Line 2 highest price")).toHaveValue("55.00");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect((sent[0] as { lines: unknown[] }).lines[1]).toEqual({
+      kind: "Labour",
+      serviceId: service.id,
+      description: "Screen replacement",
+      quantity: 1,
+      unitMin: 40,
+      unitMax: 55,
+    });
+  });
+
+  it("offers to cancel an approval only while a session is open", async () => {
+    withOrder(
+      workOrder(),
+      [confirmed({ approvalSessionOpen: false })],
+      http.get("*/api/accounts", () => HttpResponse.json(COUNTER_DEVICES)),
+    );
+
+    renderApp(`/work-orders/${WORK_ORDER_ID}`);
+    expect(await screen.findByRole("button", { name: "Start approval on the counter" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel the approval" })).toBeNull();
+  });
+
+  it("offers to cancel an approval while a session is open", async () => {
+    withOrder(
+      workOrder(),
+      [confirmed({ approvalSessionOpen: true })],
+      http.get("*/api/accounts", () => HttpResponse.json(COUNTER_DEVICES)),
+    );
+
+    renderApp(`/work-orders/${WORK_ORDER_ID}`);
+    expect(await screen.findByRole("button", { name: "Cancel the approval" })).toBeVisible();
   });
 
   it("tells staff who are not the owner that the owner starts the approval, and asks for no device list", async () => {

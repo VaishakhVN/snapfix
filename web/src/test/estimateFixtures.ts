@@ -72,6 +72,7 @@ export function estimate(overrides: Record<string, unknown> = {}): Record<string
     endedAt: null,
     supersededByEstimateId: null,
     withdrawnReason: null,
+    approvalSessionOpen: false,
     lines: [
       {
         position: 1,

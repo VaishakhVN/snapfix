@@ -1,9 +1,10 @@
 import { useState } from "react";
-import type { EditEstimateRequest, Estimate, EstimateLine, WorkOrderDetail } from "../../api/client";
+import type { EditEstimateRequest, Estimate, EstimateLine, Service, WorkOrderDetail } from "../../api/client";
 import { formatInstant } from "../../format";
 import { formatMoney } from "../../money";
 import { useSession } from "../auth/session";
 import { useShop } from "../shop/shop";
+import { useServices } from "../services/services";
 import { Refusal } from "../workOrders/WorkOrderActions";
 import {
   ESTIMATE_OPEN_REASON,
@@ -79,14 +80,13 @@ export function EstimatePanel({ order }: { readonly order: WorkOrderDetail }) {
 
 function EstimateCard({ estimate, context }: { readonly estimate: Estimate; readonly context: Context }) {
   const changeable = CHANGEABLE.includes(context.order.status);
-  const editable = estimate.status === "Draft" && changeable && estimate.lines.every((line) => line.kind === "Other");
+  const editable = estimate.status === "Draft" && changeable;
   return (
     <>
       <h4>
         Estimate {estimate.number}: {estimateStatusLabel(estimate.status)}
       </h4>
       {editable ? <DraftEditor estimate={estimate} context={context} /> : <EstimateDetail estimate={estimate} context={context} />}
-      {estimate.status === "Draft" && !editable && changeable && <DiscardOnly estimate={estimate} context={context} />}
       {estimate.status === "Confirmed" && <ConfirmedActions estimate={estimate} context={context} />}
     </>
   );
@@ -158,10 +158,25 @@ function range(
 }
 
 interface DraftLine {
+  /** A labour line names a service, and copies its name and, when the service has one, its price (ADR 0026, section 6). */
+  readonly kind: "Labour" | "Other";
+  readonly serviceId: string | null;
   readonly description: string;
   readonly quantity: string;
   readonly unitMin: string;
   readonly unitMax: string;
+}
+
+/** A labour line for a service: its name, and its price when it has one. Staff enter the price of a service with none. */
+function labourLine(service: Service): DraftLine {
+  return {
+    kind: "Labour",
+    serviceId: service.id,
+    description: service.name,
+    quantity: "1",
+    unitMin: service.priceMin ?? "",
+    unitMax: service.priceMax ?? "",
+  };
 }
 
 interface DraftState {
@@ -177,6 +192,8 @@ function draftFrom(estimate: Estimate): DraftState {
     noChargeReason: estimate.noChargeReason ?? "",
     noChargeNote: estimate.noChargeNote ?? "",
     lines: estimate.lines.map((line: EstimateLine) => ({
+      kind: line.kind === "Labour" ? "Labour" : "Other",
+      serviceId: line.serviceId ?? null,
       description: line.description,
       quantity: String(line.quantity),
       unitMin: line.unitMin === null ? "" : String(line.unitMin),
@@ -207,8 +224,8 @@ function editRequest(order: WorkOrderDetail, estimate: Estimate, draft: DraftSta
     noChargeReason: noCharge && draft.noChargeReason !== "" ? draft.noChargeReason : null,
     noChargeNote: noCharge && draft.noChargeNote.trim() !== "" ? draft.noChargeNote.trim() : null,
     lines: draft.lines.map((line) => ({
-      kind: "Other",
-      serviceId: null,
+      kind: line.kind,
+      serviceId: line.kind === "Labour" ? line.serviceId : null,
       description: line.description.trim(),
       quantity: Number(line.quantity),
       unitMin: Number(line.unitMin),
@@ -227,7 +244,7 @@ function defaultValidUntil(now: Date): string {
 /** The end of a calendar day in the browser's zone, as an instant. */
 const endOfDay = (date: string): string => new Date(`${date}T23:59:59`).toISOString();
 
-/** A draft that holds typed lines only can be edited here. A draft with a service line can only be discarded. */
+/** A draft is edited here: its typed lines, and the labour lines a service picker adds (ADR 0026, section 6). */
 function DraftEditor({ estimate, context }: { readonly estimate: Estimate; readonly context: Context }) {
   const { order } = context;
   const [draft, setDraft] = useState<DraftState>(() => draftFrom(estimate));
@@ -239,7 +256,12 @@ function DraftEditor({ estimate, context }: { readonly estimate: Estimate; reado
   const save = useEditEstimate();
   const confirm = useConfirmEstimate();
   const discard = useDiscardEstimate();
+  const services = useServices();
+  const [serviceChoice, setServiceChoice] = useState("");
   const ids = { charge: `charge-${estimate.id}`, reason: `reason-${estimate.id}`, note: `note-${estimate.id}` };
+  // A labour line's name is copied from its service, and so is its price when the service has one; the server copies them again.
+  const copiedPrice = (line: DraftLine) =>
+    line.kind === "Labour" && (services.data?.some((service) => service.id === line.serviceId && service.priceMin !== null) ?? false);
 
   const setLine = (index: number, change: Partial<DraftLine>) =>
     setDraft({ ...draft, lines: draft.lines.map((line, at) => (at === index ? { ...line, ...change } : line)) });
@@ -293,7 +315,13 @@ function DraftEditor({ estimate, context }: { readonly estimate: Estimate; reado
         <div key={index} className="actions">
           <label>
             Line {index + 1} description
-            <input aria-label={`Line ${index + 1} description`} value={line.description} maxLength={300} onChange={(event) => setLine(index, { description: event.target.value })} />
+            <input
+              aria-label={`Line ${index + 1} description`}
+              value={line.description}
+              maxLength={300}
+              readOnly={line.kind === "Labour"}
+              onChange={(event) => setLine(index, { description: event.target.value })}
+            />
           </label>
           <label>
             Line {index + 1} quantity
@@ -301,11 +329,23 @@ function DraftEditor({ estimate, context }: { readonly estimate: Estimate; reado
           </label>
           <label>
             Line {index + 1} lowest price each
-            <input aria-label={`Line ${index + 1} lowest price`} inputMode="decimal" value={line.unitMin} onChange={(event) => setLine(index, { unitMin: event.target.value })} />
+            <input
+              aria-label={`Line ${index + 1} lowest price`}
+              inputMode="decimal"
+              value={line.unitMin}
+              readOnly={copiedPrice(line)}
+              onChange={(event) => setLine(index, { unitMin: event.target.value })}
+            />
           </label>
           <label>
             Line {index + 1} highest price each
-            <input aria-label={`Line ${index + 1} highest price`} inputMode="decimal" value={line.unitMax} onChange={(event) => setLine(index, { unitMax: event.target.value })} />
+            <input
+              aria-label={`Line ${index + 1} highest price`}
+              inputMode="decimal"
+              value={line.unitMax}
+              readOnly={copiedPrice(line)}
+              onChange={(event) => setLine(index, { unitMax: event.target.value })}
+            />
           </label>
           <button type="button" className="secondary" onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, at) => at !== index) })}>
             Remove line {index + 1}
@@ -316,10 +356,38 @@ function DraftEditor({ estimate, context }: { readonly estimate: Estimate; reado
       <button
         type="button"
         className="secondary"
-        onClick={() => setDraft({ ...draft, lines: [...draft.lines, { description: "", quantity: "1", unitMin: "", unitMax: "" }] })}
+        onClick={() =>
+          setDraft({
+            ...draft,
+            lines: [...draft.lines, { kind: "Other", serviceId: null, description: "", quantity: "1", unitMin: "", unitMax: "" }],
+          })
+        }
       >
         Add a line
       </button>
+      <div className="actions">
+        <label htmlFor={`service-${estimate.id}`}>Service for a labour line</label>
+        <select id={`service-${estimate.id}`} value={serviceChoice} onChange={(event) => setServiceChoice(event.target.value)}>
+          <option value="">Choose a service</option>
+          {services.data?.map((service) => (
+            <option key={service.id} value={service.id}>
+              {service.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="secondary"
+          disabled={serviceChoice === ""}
+          onClick={() => {
+            const service = services.data?.find((candidate) => candidate.id === serviceChoice);
+            if (service) setDraft({ ...draft, lines: [...draft.lines, labourLine(service)] });
+            setServiceChoice("");
+          }}
+        >
+          Add a labour line
+        </button>
+      </div>
       <div className="actions">
         <button type="submit" disabled={!dirty || invalid || save.isPending}>
           Save changes
@@ -353,30 +421,6 @@ function DraftEditor({ estimate, context }: { readonly estimate: Estimate; reado
       <Refusal error={save.error ?? confirm.error ?? discard.error} />
       {confirm.isSuccess && <p role="status">Estimate confirmed. The customer can now be asked to approve it.</p>}
     </form>
-  );
-}
-
-/** A draft that cannot be edited here: it can still be discarded. */
-function DiscardOnly({ estimate, context }: { readonly estimate: Estimate; readonly context: Context }) {
-  const discard = useDiscardEstimate();
-  return (
-    <>
-      <p className="hint">This draft has service lines, which this screen does not edit. Discard it to draft again.</p>
-      <button
-        type="button"
-        className="secondary"
-        disabled={discard.isPending}
-        onClick={() =>
-          discard.mutate({
-            estimateId: estimate.id,
-            request: { expectedVersion: context.order.version, estimateVersion: estimate.version },
-          })
-        }
-      >
-        Discard draft
-      </button>
-      <Refusal error={discard.error} />
-    </>
   );
 }
 
@@ -461,14 +505,17 @@ function ApprovalControls({ estimate, context }: { readonly estimate: Estimate; 
       ) : (
         <p className="hint">Only the owner starts an approval, because the counter devices are chosen from the owner's accounts.</p>
       )}
-      <button
-        type="button"
-        className="secondary"
-        disabled={cancel.isPending}
-        onClick={() => cancel.mutate({ estimateId: estimate.id, request: { expectedVersion: order.version } })}
-      >
-        Cancel the approval
-      </button>
+      {estimate.approvalSessionOpen && (
+        <button
+          type="button"
+          className="secondary"
+          disabled={cancel.isPending}
+          onClick={() => cancel.mutate({ estimateId: estimate.id, request: { expectedVersion: order.version } })}
+        >
+          Cancel the approval
+        </button>
+      )}
+      {/* Outside the condition: a cancel the server refuses, because the session closed first, stays visible. */}
       <Refusal error={cancel.error} />
     </div>
   );
