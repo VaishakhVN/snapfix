@@ -77,4 +77,43 @@ public static class ProblemTypes
 
     /// <summary>The kind of note does not belong to the work order's status.</summary>
     public const string NoteNotAllowed = "urn:snapfix:problem:note-not-allowed";
+
+    /// <summary>The estimate is not in a state that allows this change (ADR 0026, sections 6 and 8).</summary>
+    public const string EstimateNotOpen = "urn:snapfix:problem:estimate-not-open";
+
+    /// <summary>The estimate has passed its validity and can no longer be approved (ADR 0026, section 7).</summary>
+    public const string EstimateExpired = "urn:snapfix:problem:estimate-expired";
+
+    /// <summary>The shop's pricing terms changed after the estimate was confirmed, so it cannot be approved (ADR 0026, section 8).</summary>
+    public const string EstimateTermsChanged = "urn:snapfix:problem:estimate-terms-changed";
+
+    /// <summary>What the device showed no longer matches the stored estimate's digest (ADR 0026, section 11).</summary>
+    public const string EstimateChanged = "urn:snapfix:problem:estimate-changed";
+
+    /// <summary>The work order needs an approved estimate before this change (ADR 0026, section 12).</summary>
+    public const string EstimateApprovalRequired = "urn:snapfix:problem:estimate-approval-required";
+
+    /// <summary>The work order is not Diagnosing or InRepair, so the estimate cannot change (ADR 0026, section 6).</summary>
+    public const string EstimateWorkOrderClosed = "urn:snapfix:problem:estimate-work-order-closed";
+
+    /// <summary>The shop has not recorded its pricing terms, so no estimate can be confirmed (ADR 0026, section 3).</summary>
+    public const string PricingTermsRequired = "urn:snapfix:problem:pricing-terms-required";
+
+    /// <summary>The estimate has no lines, or a line lacks valid amounts, or its charge does not match its total (ADR 0026, AC2).</summary>
+    public const string EstimateIncomplete = "urn:snapfix:problem:estimate-incomplete";
+
+    /// <summary>The pilot flags that allow confirmation outside development and testing are not set (ADR 0026, section 14).</summary>
+    public const string EstimatesNotEnabled = "urn:snapfix:problem:estimates-not-enabled";
+
+    /// <summary>The counter device is unknown, or belongs to another shop (ADR 0026, section 10).</summary>
+    public const string CounterDeviceNotFound = "urn:snapfix:problem:counter-device-not-found";
+
+    /// <summary>The work order already has an open draft. Edit that draft instead of starting another (ADR 0026, section 6).</summary>
+    public const string EstimateDraftExists = "urn:snapfix:problem:estimate-draft-exists";
+
+    /// <summary>The work order has an open draft or confirmed estimate, so it cannot be ready for collection until staff discard or withdraw it (ADR 0026, section 6).</summary>
+    public const string EstimateOpen = "urn:snapfix:problem:estimate-open";
+
+    /// <summary>The estimate's version is not the one the request was based on, so nothing was written (ADR 0026, section 6).</summary>
+    public const string StaleEstimate = "urn:snapfix:problem:stale-estimate";
 }

@@ -1,3 +1,5 @@
+using SnapFix.Api.Modules.WorkOrders.Contracts;
+
 namespace SnapFix.Api.Modules.WorkOrders;
 
 public static class WorkOrdersModule
@@ -6,6 +8,7 @@ public static class WorkOrdersModule
     {
         services.AddScoped<CheckInAppointment>();
         services.AddScoped<WorkOrderCommands>();
+        services.AddScoped<IWorkOrderTimeline, WorkOrderTimeline>();
         return services;
     }
 }
