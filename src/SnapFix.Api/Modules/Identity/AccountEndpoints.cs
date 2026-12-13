@@ -23,7 +23,8 @@ public static class AccountEndpoints
     public static void MapAccountEndpoints(this RouteGroupBuilder api)
     {
         // Owners and staff choose the counter device for a session (ADR 0026). The default policy admits no counter device (ADR 0013).
-        api.MapGet("/counter-devices", ListCounterDevices)
+        // The path stays out of /api/counter, which holds only the counter devices' own routes (EndpointGuardTests).
+        api.MapGet("/shop/counter-devices", ListCounterDevices)
             .WithName("ListCounterDevices")
             .WithTags("Accounts")
             .RequireAuthorization()

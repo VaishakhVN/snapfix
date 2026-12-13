@@ -86,7 +86,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/counter-devices": {
+    "/api/shop/counter-devices": {
         parameters: {
             query?: never;
             header?: never;

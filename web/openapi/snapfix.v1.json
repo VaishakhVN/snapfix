@@ -193,7 +193,7 @@
         }
       }
     },
-    "/api/counter-devices": {
+    "/api/shop/counter-devices": {
       "get": {
         "tags": [
           "Accounts"

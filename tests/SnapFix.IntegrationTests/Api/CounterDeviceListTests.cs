@@ -56,7 +56,7 @@ public sealed class CounterDeviceListTests(IntegrationFixture fixture)
         await using var shop = await BookingTests.StartAsync(fixture);
         using var device = await shop.SignInAsync(await shop.Account.AddCounterDeviceAsync(fixture.Api.Services));
 
-        var response = await device.Http.GetAsync("/api/counter-devices", Ct);
+        var response = await device.Http.GetAsync("/api/shop/counter-devices", Ct);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
@@ -67,12 +67,12 @@ public sealed class CounterDeviceListTests(IntegrationFixture fixture)
         using var owner = await shop.SignInAsync();
         var device = await shop.Account.AddCounterDeviceAsync(fixture.Api.Services);
 
-        using var json = JsonDocument.Parse(await owner.Http.GetStringAsync("/api/counter-devices", Ct));
+        using var json = JsonDocument.Parse(await owner.Http.GetStringAsync("/api/shop/counter-devices", Ct));
         var entry = json.RootElement.GetProperty("items").EnumerateArray()
             .Single(e => e.GetProperty("email").GetString() == device);
         Assert.Equal(DeviceFields, entry.EnumerateObject().Select(p => p.Name).Order());
     }
 
     private static async Task<CounterDeviceList> ListAsync(ApiClient client) =>
-        (await client.Http.GetFromJsonAsync<CounterDeviceList>("/api/counter-devices", Ct))!;
+        (await client.Http.GetFromJsonAsync<CounterDeviceList>("/api/shop/counter-devices", Ct))!;
 }
