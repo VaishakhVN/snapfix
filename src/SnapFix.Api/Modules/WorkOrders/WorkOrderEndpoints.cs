@@ -495,6 +495,10 @@ public static class WorkOrderEndpoints
             StatusCodes.Status409Conflict,
             "An estimate is open. Discard the draft or withdraw the estimate before the work is ready for collection.",
             ProblemTypes.EstimateOpen),
+        ChangeOutcome.EstimateApprovalRequired => Problem(
+            StatusCodes.Status409Conflict,
+            "The customer has not approved an estimate for this work. Record the approval at the counter first.",
+            ProblemTypes.EstimateApprovalRequired),
         ChangeOutcome.Finished => Problem(
             StatusCodes.Status409Conflict,
             "A collected work order takes no more assignments.",
