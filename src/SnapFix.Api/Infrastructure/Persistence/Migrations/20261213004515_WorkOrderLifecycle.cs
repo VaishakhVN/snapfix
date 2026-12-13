@@ -262,14 +262,16 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql("DROP FUNCTION refuse_work_order_note_change();");
-            migrationBuilder.Sql("DROP FUNCTION refuse_work_order_event_change();");
-
+            // The tables go first: their append-only triggers use these functions, and PostgreSQL refuses to drop a
+            // function that a trigger still depends on.
             migrationBuilder.DropTable(
                 name: "work_order_notes");
 
             migrationBuilder.DropTable(
                 name: "work_order_events");
+
+            migrationBuilder.Sql("DROP FUNCTION refuse_work_order_note_change();");
+            migrationBuilder.Sql("DROP FUNCTION refuse_work_order_event_change();");
 
             migrationBuilder.DropForeignKey(
                 name: "fk_work_orders_asp_net_users_technician_user_id",
