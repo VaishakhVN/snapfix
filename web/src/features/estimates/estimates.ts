@@ -4,6 +4,7 @@ import {
   type Account,
   type CancelApprovalRequest,
   type ConfirmEstimateRequest,
+  type CounterDeviceList,
   type DraftEstimateRequest,
   type EditEstimateRequest,
   type Estimate,
@@ -153,15 +154,26 @@ export function useCancelApproval() {
   });
 }
 
+/** A counter device an approval can start on: its account ID and login email. */
+export type CounterDevice = { readonly id: string; readonly email: string };
+
 /**
- * The shop's counter devices, for an owner to choose from. The server lists accounts to the owner only, so this is not asked
- * for anyone else. Disabled devices are left out, because they cannot sign in to decide.
+ * The shop's counter devices, for an owner or staff member to choose from (ADR 0026). An owner reads the accounts and keeps the
+ * enabled counter ones; staff read the shop's device list, which the server gives them. Disabled devices are left out, because
+ * they cannot sign in to decide.
  */
-export function useCounterDevices(enabled: boolean) {
+export function useCounterDevices(isOwner: boolean) {
   return useQuery({
-    queryKey: [...workOrdersQueryKey, "counter-devices"],
-    queryFn: ({ signal }) => apiFetch<Account[]>("/api/accounts", { signal: withTimeout(signal) }),
-    enabled,
-    select: (accounts) => accounts.filter((account) => account.role === "Counter" && !account.disabled),
+    queryKey: [...workOrdersQueryKey, "counter-devices", isOwner],
+    queryFn: async ({ signal }): Promise<CounterDevice[]> => {
+      const options = { signal: withTimeout(signal) };
+      if (!isOwner) {
+        return (await apiFetch<CounterDeviceList>("/api/shop/counter-devices", options)).items;
+      }
+      const accounts = await apiFetch<Account[]>("/api/accounts", options);
+      return accounts
+        .filter((account) => account.role === "Counter" && !account.disabled)
+        .map(({ id, email }) => ({ id, email }));
+    },
   });
 }

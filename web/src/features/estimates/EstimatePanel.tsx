@@ -462,8 +462,8 @@ function ConfirmedActions({ estimate, context }: { readonly estimate: Estimate; 
 }
 
 /**
- * Starts and cancels an approval on a counter device. Starting needs the counter device's account ID, which the server lists
- * to the owner only, so staff who are not the owner are told that rather than shown a control that cannot work.
+ * Starts and cancels an approval on a counter device. An owner and staff each choose the device from the list the server gives them
+ * (ADR 0026); the server decides who may start it.
  */
 function ApprovalControls({ estimate, context }: { readonly estimate: Estimate; readonly context: Context }) {
   const { order, isOwner } = context;
@@ -475,36 +475,32 @@ function ApprovalControls({ estimate, context }: { readonly estimate: Estimate; 
 
   return (
     <div>
-      {isOwner ? (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (device !== "") {
-              start.mutate({
-                estimateId: estimate.id,
-                request: { expectedVersion: order.version, counterDeviceUserId: device },
-              });
-            }
-          }}
-        >
-          <label htmlFor={selectId}>Counter device</label>
-          <select id={selectId} value={device} onChange={(event) => setDevice(event.target.value)}>
-            <option value="">Choose a counter device</option>
-            {devices.data?.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.email}
-              </option>
-            ))}
-          </select>
-          <button type="submit" disabled={device === "" || start.isPending}>
-            Start approval on the counter
-          </button>
-          <Refusal error={start.error} />
-          {start.isSuccess && <p role="status">Approval started. The counter device shows this estimate to the customer.</p>}
-        </form>
-      ) : (
-        <p className="hint">Only the owner starts an approval, because the counter devices are chosen from the owner's accounts.</p>
-      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (device !== "") {
+            start.mutate({
+              estimateId: estimate.id,
+              request: { expectedVersion: order.version, counterDeviceUserId: device },
+            });
+          }
+        }}
+      >
+        <label htmlFor={selectId}>Counter device</label>
+        <select id={selectId} value={device} onChange={(event) => setDevice(event.target.value)}>
+          <option value="">Choose a counter device</option>
+          {devices.data?.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.email}
+            </option>
+          ))}
+        </select>
+        <button type="submit" disabled={device === "" || start.isPending}>
+          Start approval on the counter
+        </button>
+        <Refusal error={start.error} />
+        {start.isSuccess && <p role="status">Approval started. The counter device shows this estimate to the customer.</p>}
+      </form>
       {estimate.approvalSessionOpen && (
         <button
           type="button"

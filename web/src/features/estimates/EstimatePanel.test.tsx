@@ -109,22 +109,31 @@ describe("estimates on a work order", () => {
     expect(await screen.findByRole("button", { name: "Cancel the approval" })).toBeVisible();
   });
 
-  it("tells staff who are not the owner that the owner starts the approval, and asks for no device list", async () => {
-    const asked: string[] = [];
+  it("lets staff start an approval on a counter device from the shop's device list, and never reads the owner's accounts", async () => {
+    const sent: unknown[] = [];
+    const accountsAsked: string[] = [];
     withOrder(
       workOrder(),
       [confirmed()],
       http.get("*/api/accounts", ({ request }) => {
-        asked.push(request.url);
+        accountsAsked.push(request.url);
         return HttpResponse.json(COUNTER_DEVICES);
       }),
+      http.get("*/api/shop/counter-devices", () =>
+        HttpResponse.json({ items: [{ id: COUNTER_ID, email: "counter@northside.test" }] }),
+      ),
+      recordWrite(`/api/estimates/${ESTIMATE_ID}/approval-sessions`, sent, { sessionId: COUNTER_ID }),
     );
     asStaff();
 
     renderApp(`/work-orders/${WORK_ORDER_ID}`);
-    expect(await screen.findByText(/Only the owner starts an approval/)).toBeVisible();
-    expect(screen.queryByLabelText("Counter device")).toBeNull();
-    expect(asked).toEqual([]);
+    const choice = await screen.findByLabelText("Counter device");
+    expect(await screen.findByRole("option", { name: "counter@northside.test" })).toBeInTheDocument();
+    await userEvent.selectOptions(choice, COUNTER_ID);
+    await userEvent.click(screen.getByRole("button", { name: "Start approval on the counter" }));
+
+    await waitFor(() => expect(sent).toEqual([{ expectedVersion: 3, counterDeviceUserId: COUNTER_ID }]));
+    expect(accountsAsked).toEqual([]);
   });
 
   it("keeps a draft's changes in the form until they are saved, and confirms only the saved draft", async () => {

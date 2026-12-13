@@ -90,6 +90,7 @@ export type CounterRequestRequest = components["schemas"]["CounterRequestRequest
 export type LoginRequest = components["schemas"]["LoginRequest"];
 export type ChangePasswordRequest = components["schemas"]["ChangePasswordRequest"];
 export type Account = components["schemas"]["AccountResponse"];
+export type CounterDeviceList = components["schemas"]["CounterDeviceList"];
 export type CreateAccountRequest = components["schemas"]["CreateAccountRequest"];
 export type JobStatus = components["schemas"]["JobStatusResponse"];
 export type DeadJob = components["schemas"]["DeadJobResponse"];
