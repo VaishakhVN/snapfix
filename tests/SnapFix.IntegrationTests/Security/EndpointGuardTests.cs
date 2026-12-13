@@ -24,6 +24,11 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
 
         // Owners and staff only, through the default policy; each checks who may act (ADR 0026, section 9).
         "CreateEstimateDraft", "EditEstimateDraft", "DiscardEstimate", "ConfirmEstimate", "WithdrawEstimate",
+        "StartApprovalSession", "CancelApprovalSession",
+
+        // Counter devices only, through the CounterDevice policy; each reads and decides only its own session, bound by its digest
+        // (ADR 0026, sections 10 and 16).
+        "RecordApprovalDecision", "CloseApprovalSession",
     ];
 
     /// <summary>

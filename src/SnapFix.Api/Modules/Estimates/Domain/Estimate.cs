@@ -225,6 +225,23 @@ public sealed class Estimate : ITenantOwned
         EndedAt = at;
     }
 
+    /// <summary>The customer approved this confirmed estimate. It becomes the work order's authority; an approval has no end time.</summary>
+    public void Approve() => Transition(EstimateStatus.Approved);
+
+    /// <summary>The customer declined this confirmed estimate. The decision is final for this estimate.</summary>
+    public void Decline(DateTimeOffset at)
+    {
+        Transition(EstimateStatus.Declined);
+        EndedAt = at;
+    }
+
+    /// <summary>The work order closed, so its approved estimate is complete.</summary>
+    public void Complete(DateTimeOffset at)
+    {
+        Transition(EstimateStatus.Completed);
+        EndedAt = at;
+    }
+
     /// <summary>Whether the stored validity has passed. Derived from the stored instant; nothing writes it when it passes.</summary>
     public bool IsExpiredAt(DateTimeOffset now) => ValidUntil is { } until && now >= until;
 

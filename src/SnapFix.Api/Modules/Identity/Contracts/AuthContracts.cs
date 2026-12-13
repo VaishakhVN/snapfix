@@ -29,6 +29,10 @@ public sealed record AntiforgeryTokenResponse(string Token, string HeaderName);
 /// <param name="LockedOut">Whether failed sign-ins locked it for a while. Independent of <paramref name="Disabled"/>.</param>
 public sealed record AccountResponse(Guid Id, string Email, string Role, bool Disabled, bool MustChangePassword, bool LockedOut);
 
+/// <summary>The shop's counter devices, which an owner or staff member chooses from to start a counter session (ADR 0026).</summary>
+/// <param name="Items">The devices, ordered by login email. Each holds only the account ID and the login email.</param>
+public sealed record CounterDeviceList(IReadOnlyList<CounterDeviceAccount> Items);
+
 /// <param name="Email">What the account signs in with. Unique across SnapFix.</param>
 /// <param name="Role">"Staff" or "Counter". Never "Owner".</param>
 /// <param name="Password">

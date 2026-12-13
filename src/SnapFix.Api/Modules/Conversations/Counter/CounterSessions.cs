@@ -34,6 +34,7 @@ internal sealed partial class CounterSessions(
     ISlotDrafts drafts,
     ISlotFacts facts,
     IShopConfigurationReader shops,
+    IApprovalSessionCloser approvals,
     TimeProvider time)
 {
     public const int NameMaxLength = 100;
@@ -46,13 +47,15 @@ internal sealed partial class CounterSessions(
     {
         var tenantId = tenant.TenantId;
         var now = time.GetUtcNow();
-        var key = $"counter-device:{deviceUserId}";
+        var key = CounterDeviceLock.KeyFor(deviceUserId);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
         await db.Set<CounterSession>()
             .Where(s => s.DeviceUserId == deviceUserId && s.ClosedAt == null)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(x => x.ClosedAt, now).SetProperty(x => x.CloseReason, CounterCloseReason.Replaced),
                 cancellationToken);
+        // The device's open approval session, if it has one, is replaced too (ADR 0026, section 10). The start lock is already held.
+        await approvals.CloseDeviceSessionsAsync(deviceUserId, cancellationToken);
 
         for (var attempt = 0; attempt < 5; attempt++)
         {

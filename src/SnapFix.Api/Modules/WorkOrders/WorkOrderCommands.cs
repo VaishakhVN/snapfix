@@ -49,6 +49,11 @@ internal enum ChangeOutcome
     /// </summary>
     EstimateOpen,
 
+    /// <summary>
+    /// A repair cannot start, and a repaired return cannot be made, without the customer's approved estimate (ADR 0026, section 12).
+    /// </summary>
+    EstimateApprovalRequired,
+
     /// <summary>The outcome or the collector's name does not fit this transition.</summary>
     InvalidInput,
 }
@@ -206,7 +211,27 @@ internal sealed class WorkOrderCommands(
             return new ChangeResult(ChangeOutcome.PrerequisiteMissing, work, Detail: NoteDetail(needed));
         }
 
-        var change = work.MoveTo(to, outcome, collectorName, actorUserId, time.GetUtcNow());
+        // Repair starts, and a repaired return, need the customer's approved estimate (ADR 0026, section 12). The authority is read
+        // under the work order's lock, as the open-estimate check above is.
+        var needsAuthority = to == WorkOrderStatus.InRepair
+            || (to == WorkOrderStatus.ReadyForCollection && outcome == RepairOutcome.Repaired);
+        if (needsAuthority && !await estimates.HasAuthorityAsync(id, cancellationToken))
+        {
+            return new ChangeResult(ChangeOutcome.EstimateApprovalRequired, work);
+        }
+
+        // An unrepaired return withdraws the approved estimate, and closing completes it, in this same change. The event names it.
+        EndedEstimate? ended = null;
+        if (to == WorkOrderStatus.ReadyForCollection && outcome == RepairOutcome.NotRepaired)
+        {
+            ended = await estimates.EndAuthorityAsync(id, AuthorityEnd.ReturnedUnrepaired, cancellationToken);
+        }
+        else if (to == WorkOrderStatus.Closed)
+        {
+            ended = await estimates.EndAuthorityAsync(id, AuthorityEnd.Completed, cancellationToken);
+        }
+
+        var change = work.MoveTo(to, outcome, collectorName, actorUserId, time.GetUtcNow(), ended);
         db.Add(change.Event);
         await db.SaveChangesAsync(cancellationToken);
         return new ChangeResult(ChangeOutcome.Changed, work);
