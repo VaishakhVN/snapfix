@@ -196,6 +196,27 @@ test("a repair runs from intake to closure: the technician works, a colleague ca
     "urn:snapfix:problem:not-the-technician",
   );
 
+  // The colleague may not make themselves the technician either: only an owner assigns (ADR 0025, decision 5). The refusal
+  // writes nothing, so the version stays where it was, and the page offers no assignment control.
+  const technicians = (await (
+    await other.request.get("/api/technicians")
+  ).json()) as { items: { id: string; email: string }[] };
+  const self = technicians.items.find((person) => person.email === colleague)?.id;
+  expect(self).toBeDefined();
+  const assignment = await other.request.post(`/api/work-orders/${id}/assignment`, {
+    headers: { [token.headerName]: token.token },
+    data: { technicianUserId: self, expectedVersion: current.version },
+  });
+  expect(assignment.status()).toBe(403);
+  expect(((await assignment.json()) as { type: string }).type).toBe(
+    "urn:snapfix:problem:assignment-requires-owner",
+  );
+  const unchanged = (await (
+    await other.request.get(`/api/work-orders/${id}`)
+  ).json()) as { version: number };
+  expect(unchanged.version).toBe(current.version);
+  await expect(other.locator("#assigned-technician")).toHaveCount(0);
+
   // The technician starts the repair, records it, and marks the device ready as repaired.
   await technician.getByRole("button", { name: "Start repair" }).click();
   await expect(technician.getByText("Status is now In repair.")).toBeVisible();

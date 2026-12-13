@@ -434,4 +434,15 @@ describe("work orders", () => {
     expect(screen.queryByRole("button", { name: "Save technician" })).not.toBeInTheDocument();
     expect(screen.getByText("No notes can be added to this work order now.")).toBeInTheDocument();
   });
+
+  it("shows a staff member the technician, with no assignment control, because the server offers none", async () => {
+    withOrder(detail({ status: "Diagnosing", technician: TECHNICIAN, canAssign: false }));
+
+    renderApp(`/work-orders/${WORK_ORDER_ID}`);
+
+    const section = await screen.findByRole("region", { name: "Technician" });
+    expect(within(section).getByText(TECHNICIAN.email)).toBeInTheDocument();
+    expect(within(section).queryByLabelText("Assigned to")).not.toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: "Save technician" })).not.toBeInTheDocument();
+  });
 });
