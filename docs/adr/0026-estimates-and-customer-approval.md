@@ -32,7 +32,7 @@ staff confirm every consequential action, and nothing is approved on the custome
   converted to minor units: services store `numeric(12,3)`, and a copy must not round silently.
 - An estimate has 1 to 50 lines.
 - **Caps.** The line total (quantity times the unit amount), the subtotal, the tax and the amount payable, each as a minimum and
-  a maximum, must be at most 999,999,999,999.99. Confirmation refuses a larger value (`estimate-incomplete`) and writes nothing.
+  a maximum, must be at most 999,999,999,999.99. Every save and every confirmation refuses a larger value (`estimate-incomplete`) and writes nothing, so a draft never holds an amount above the cap.
   A unit amount within the column limit can still overflow once it is multiplied, so the totals are capped as well.
 - A labour line copies the service's description and price range when it is drafted, and keeps a reference to the service for
   history. Changing a service's price later changes no estimate (AC4). An archived service (`ArchivedAt` set) cannot be copied
@@ -230,7 +230,7 @@ the staff account, and the procedure must stop the rest (section 14, residual ri
     `ReturnedUnrepaired`) or as `Completed`, and returns its number, which the work order's event names.
 - The transitions:
   - Entering `ReadyForCollection`, with either outcome, is refused with `estimate-open` (409) while there is a `Draft` or a
-    `Confirmed` estimate. Staff discard or withdraw it first, as an explicit recorded action. The work order does not do it for them.
+    `Confirmed` estimate. Staff discard or withdraw it first, as an explicit recorded action. The work order does not do it for them. The staff screen gives the reason and offers no such change while the estimate is open (PR 3); the server is the only enforcement.
   - Entering `ReadyForCollection` with outcome `Repaired` needs an authority. Otherwise `estimate-approval-required` (409).
   - Entering `ReadyForCollection` with outcome `NotRepaired` (a device returned without repair) needs none. In the same change it
     ends the authority (`EndAuthorityAsync`, reason `ReturnedUnrepaired`), and the change's one event names the withdrawn estimate.
@@ -299,7 +299,7 @@ owner accepts this procedural control in writing before the pilot (decision 6).
     staff, with its reason);
   - the work order's `ReadyForCollection` and `Closed` events name the estimate they withdrew or completed, if any.
 - Each event carries the estimate number, the currency and `payable_max`, the actor and, for device events, the device account's ID.
-  It never carries line text, a name or a message.
+  It never carries line text, a name or a message. A draft has no currency or payable amount until it is confirmed, so its events carry the number and the version only.
 - Device actions carry no work-order `expectedVersion`. They are bound to the session and the digest instead (section 16).
 - WorkOrders writes the events through its own contract, so the table and its kind check stay with WorkOrders. The migration of PR 1
   adds all the kinds above.
@@ -319,7 +319,7 @@ owner accepts this procedural control in writing before the pilot (decision 6).
 
 ### 17. Problem types (new)
 `estimate-not-open` (409), `estimate-expired` (409), `estimate-terms-changed` (409), `estimate-changed` (409),
-`estimate-approval-required` (409), `estimate-open` (409), `estimate-work-order-closed` (409), `stale-estimate` (409),
+`estimate-approval-required` (409), `estimate-open` (409), `estimate-work-order-closed` (409), `stale-estimate` (409), `estimate-draft-exists` (409, a second draft while one is open),
 `pricing-terms-required` (409), `estimate-incomplete` (422: no line, a line without valid amounts, a total above the cap, or a
 copied price with more than two decimals), `estimates-not-enabled` (503) and `counter-device-not-found` (404). Existing types are
 unchanged: `not-the-technician`, `stale-work-order` and `assignment-requires-owner`.
@@ -431,3 +431,11 @@ These are the defaults in force now. Each changes only by the owner's decision.
   *(low)*
 - Discard by staff is allowed while the order is in repair, so the open-estimate gate can always be passed (sections 6 and 9).
   *(found in the revision)*
+
+## Implementation notes, PR 1 (2026-12-13)
+
+The build of PR 1 (`m9-pr1-estimates-backend`) confirmed these points. They are part of the record, and nothing else in the record changes for them:
+- A draft's events carry the number and the version only, because a draft has no currency or payable amount until it is confirmed (section 15).
+- A second open draft for one work order is refused with `estimate-draft-exists` (409), a problem type in section 17.
+- A line total above the cap is refused at every save, not only at confirmation (section 2).
+- The staff screen for a work order shows why a change to `ReadyForCollection` is refused while an estimate is open (section 12, PR 3).
