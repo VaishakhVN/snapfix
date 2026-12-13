@@ -377,6 +377,7 @@ internal sealed class EstimateCommands(
         if (current is not null)
         {
             current.Supersede(estimate.Id, now);
+            await ApprovalSessionEnds.EndForEstimateAsync(db, tenantId, current.Id, now, cancellationToken);
             supersededNumber = current.Number;
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -434,6 +435,7 @@ internal sealed class EstimateCommands(
 
         var now = time.GetUtcNow();
         estimate.Withdraw(trimmed, now);
+        await ApprovalSessionEnds.EndForEstimateAsync(db, tenant.TenantId, estimate.Id, now, cancellationToken);
         await timeline.RecordEstimateAsync(
             work.Id,
             new EstimateTimelineEntry(
@@ -470,6 +472,10 @@ internal sealed class EstimateCommands(
             return (null, null);
         }
 
+        // The work order's open approval session, if it has one, is locked before the estimate rows (ADR 0026, section 10).
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM counter_approval_sessions WHERE tenant_id = {tenantId} AND work_order_id = {work.Id} AND closed_at IS NULL FOR UPDATE",
+            cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM estimates WHERE tenant_id = {tenantId} AND id = {estimateId} FOR UPDATE", cancellationToken);
         var estimate = await db.Estimates.SingleOrDefaultAsync(e => e.TenantId == tenantId && e.Id == estimateId, cancellationToken);
