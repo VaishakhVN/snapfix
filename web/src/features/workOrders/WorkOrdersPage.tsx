@@ -30,7 +30,7 @@ export function WorkOrdersPage() {
   const filter = filterFromParams(params);
   const query = useWorkOrders(filter);
   const technicians = useTechnicians();
-  const isDefault = filter.statuses.length === 0 && filter.technician === "anyone";
+  const isDefault = filter.statuses.length === 0 && filter.technician === "anyone" && !filter.awaitingApproval;
 
   const choose = (next: WorkOrderFilter) => setParams(paramsFromFilter(next));
 
@@ -67,6 +67,14 @@ export function WorkOrdersPage() {
             </option>
           ))}
         </select>
+        <label className="inline">
+          <input
+            type="checkbox"
+            checked={filter.awaitingApproval}
+            onChange={() => choose({ ...filter, awaitingApproval: !filter.awaitingApproval })}
+          />{" "}
+          Waiting for the customer to approve
+        </label>
       </section>
 
       {query.isPending && <p role="status">Loading work orders…</p>}

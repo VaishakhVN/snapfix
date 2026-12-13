@@ -37,9 +37,11 @@ export interface WorkOrderFilter {
   /** The statuses to show. None means every status. */
   readonly statuses: readonly WorkOrderStatus[];
   readonly technician: TechnicianFilter;
+  /** Only the work orders waiting for the customer to approve an open estimate. The server applies it (ADR 0026). */
+  readonly awaitingApproval: boolean;
 }
 
-export const NO_FILTER: WorkOrderFilter = { statuses: [], technician: "anyone" };
+export const NO_FILTER: WorkOrderFilter = { statuses: [], technician: "anyone", awaitingApproval: false };
 
 const TECHNICIAN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -60,6 +62,7 @@ export function filterFromParams(params: URLSearchParams): WorkOrderFilter {
   return {
     statuses: WORK_ORDER_STATUSES.filter((status) => requested.includes(status)),
     technician: technicianFromParam(params.get("technician") ?? ""),
+    awaitingApproval: params.get("awaitingApproval") === "true",
   };
 }
 
@@ -70,20 +73,22 @@ function statusParams(statuses: readonly WorkOrderStatus[]): URLSearchParams {
 }
 
 /** The address that names a filter. The default filter has no parameters. */
-export function paramsFromFilter({ statuses, technician }: WorkOrderFilter): URLSearchParams {
+export function paramsFromFilter({ statuses, technician, awaitingApproval }: WorkOrderFilter): URLSearchParams {
   const params = statusParams(statuses);
   if (technician !== "anyone") params.set("technician", technicianParam(technician));
+  if (awaitingApproval) params.set("awaitingApproval", "true");
   return params;
 }
 
 /**
  * The list's query string. The server refuses a combination of technician selectors, so the filter sends at most one.
  */
-export function workOrderQuery({ statuses, technician }: WorkOrderFilter): string {
+export function workOrderQuery({ statuses, technician, awaitingApproval }: WorkOrderFilter): string {
   const params = statusParams(statuses);
   if (technician === "assignedToMe") params.set("assignedToMe", "true");
   else if (technician === "unassigned") params.set("unassigned", "true");
   else if (technician !== "anyone") params.set("technicianId", technicianParam(technician));
+  if (awaitingApproval) params.set("awaitingApproval", "true");
   const text = params.toString();
   return text === "" ? "" : `?${text}`;
 }

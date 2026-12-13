@@ -184,6 +184,28 @@ describe("work orders", () => {
     expect(screen.getByText("No work orders match these filters.")).toBeInTheDocument();
   });
 
+  it("asks the server for the work orders waiting for the customer to approve, and keeps the choice in the address", async () => {
+    const queries: string[] = [];
+    server.use(
+      ...signedIn,
+      http.get("*/api/work-orders", ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.json({ items: [SUMMARY], hasMore: false });
+      }),
+      http.get("*/api/technicians", () => HttpResponse.json(TECHNICIANS)),
+    );
+
+    renderApp("/work-orders?status=Diagnosing&awaitingApproval=true");
+    const toggle = await screen.findByRole("checkbox", { name: "Waiting for the customer to approve" });
+    expect(toggle).toBeChecked();
+    expect(await screen.findByRole("link", { name: SUMMARY.customerAddress })).toBeInTheDocument();
+    expect(queries).toContain("?status=Diagnosing&awaitingApproval=true");
+
+    await userEvent.setup().click(toggle);
+    await waitFor(() => expect(queries).toContain("?status=Diagnosing"));
+    expect(toggle).not.toBeChecked();
+  });
+
   it("shows the review made at check-in and the photos linked to it", async () => {
     withOrder(detail());
 
