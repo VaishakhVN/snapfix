@@ -44,6 +44,7 @@ public static class WorkOrderEndpoints
             .ClassifyWrite(WriteKind.Other)
             .Produces<WorkOrderState>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPost("/work-orders/{id:guid}/notes", AddNote)
@@ -290,12 +291,12 @@ public static class WorkOrderEndpoints
                 emails.GetValueOrDefault(e.ActorUserId),
                 e.OccurredAt))],
             transitions,
-            WorkOrderRules.AcceptsAssignment(work.Status),
+            user.IsInRole(Roles.Owner) && WorkOrderRules.AcceptsAssignment(work.Status),
             noteKinds,
             notesNeeded));
     }
 
-    /// <summary>Sets or clears the technician. Needs the version the caller saw.</summary>
+    /// <summary>Sets or clears the technician. Owners only (ADR 0025, decision 5). Needs the version the caller saw.</summary>
     internal static async Task<IResult> Assign(
         Guid id,
         AssignRequest request,
@@ -471,6 +472,10 @@ public static class WorkOrderEndpoints
             StatusCodes.Status403Forbidden,
             "Only the assigned technician or an owner can make this change.",
             ProblemTypes.NotTheTechnician),
+        ChangeOutcome.AssignmentRequiresOwner => Problem(
+            StatusCodes.Status403Forbidden,
+            "Only an owner can assign, reassign or unassign a technician.",
+            ProblemTypes.AssignmentRequiresOwner),
         ChangeOutcome.Stale => Problem(
             StatusCodes.Status409Conflict,
             "The work order changed since you last saw it. Refresh it and try again.",

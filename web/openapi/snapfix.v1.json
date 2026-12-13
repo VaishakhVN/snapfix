@@ -2295,7 +2295,7 @@
         "tags": [
           "WorkOrders"
         ],
-        "summary": "Sets or clears the technician. Needs the version the caller saw.",
+        "summary": "Sets or clears the technician. Owners only (ADR 0025, decision 5). Needs the version the caller saw.",
         "operationId": "AssignWorkOrder",
         "parameters": [
           {

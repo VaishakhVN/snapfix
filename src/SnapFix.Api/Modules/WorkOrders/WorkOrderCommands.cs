@@ -18,6 +18,9 @@ internal enum ChangeOutcome
     /// <summary>A technician-only action by someone who is neither the assignee nor an owner.</summary>
     NotTheTechnician,
 
+    /// <summary>A staff account tried to assign, reassign or unassign a technician, itself included. Nothing was written.</summary>
+    AssignmentRequiresOwner,
+
     /// <summary>The caller's version is not the current one. Nothing was written.</summary>
     Stale,
 
@@ -71,7 +74,13 @@ internal sealed class WorkOrderCommands(AppDbContext db, ITenantContext tenant, 
             return new ChangeResult(ChangeOutcome.NotFound);
         }
 
-        // Assignment is a desk action: every owner and staff account may make it.
+        // Assignment is owner-only (ADR 0025, decision 5). It is checked after the lock, as the technician's checks are, and
+        // before the version, so a staff account is refused whatever version it sends. Nothing is written.
+        if (!actorIsOwner)
+        {
+            return new ChangeResult(ChangeOutcome.AssignmentRequiresOwner, work);
+        }
+
         if (work.Version != expectedVersion)
         {
             return Stale(work);
