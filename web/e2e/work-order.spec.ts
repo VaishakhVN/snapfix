@@ -7,13 +7,18 @@ import {
 import { open } from "./pages";
 import {
   addNote,
+  answerAtCounter,
   checkInAndOpen,
+  confirmEstimate,
   customer,
   device,
+  draftEstimate,
   heading,
   notes,
+  recordPricingTerms,
   requestAtCounter,
   signedInPage,
+  startApprovalAtCounter,
   symptoms,
   timeline,
 } from "./workOrderJourney";
@@ -82,6 +87,18 @@ test("a repair runs from intake to closure: the technician works, a colleague ca
   await expect(technician.getByText("Status is now Diagnosing.")).toBeVisible();
   await addNote(technician, "Diagnosis", "Cracked panel, board undamaged.");
 
+  // The repair starts only with an approved estimate (ADR 0026, section 12): the technician drafts and staff confirm it, the
+  // owner starts the approval on the counter device, and the counter tablet approves it.
+  await recordPricingTerms(owner);
+  await draftEstimate(technician, orderPath, {
+    description: "Replacement panel",
+    lowest: "60",
+    highest: "80",
+  });
+  await confirmEstimate(technician, orderPath, 1);
+  await startApprovalAtCounter(owner, orderPath, shop.counterEmail);
+  await answerAtCounter(page, "Approve");
+
   // A colleague who is not the assignee sees the work order, but no technician step is offered, and the server refuses
   // a diagnosis from them (ADR 0025).
   const other = await signedInPage(browser, colleague);
@@ -132,6 +149,8 @@ test("a repair runs from intake to closure: the technician works, a colleague ca
   await expect(other.locator("#assigned-technician")).toHaveCount(0);
 
   // The technician starts the repair, records it, and marks the device ready as repaired.
+  // The technician's page is read again, so that the approval recorded at the counter allows the repair.
+  await technician.goto(orderPath);
   await technician.getByRole("button", { name: "Start repair" }).click();
   await expect(technician.getByText("Status is now In repair.")).toBeVisible();
   await addNote(technician, "Repair", "Panel replaced and tested.");
