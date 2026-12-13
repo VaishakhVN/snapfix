@@ -4,7 +4,7 @@ import { ApiError, type CounterApproval, type CounterApprovalLine } from "../../
 import { ESTIMATE_CHANGED } from "../../api/problemTypes";
 import { formatInstant } from "../../format";
 import { formatMoney } from "../../money";
-import { decideApproval, newSubmissionId, POLL_MS, readApproval } from "./counter";
+import { closeApproval, decideApproval, describeFailure, isEnded, newSubmissionId, POLL_MS, readApproval } from "./counter";
 import { Page, StartScreen, type Flow } from "./CounterScreens";
 
 /** The one approval this device may show. The counter reads nothing else about the shop's estimates. */
@@ -48,6 +48,14 @@ function ApprovalScreen({ approval }: { readonly approval: CounterApproval }) {
       decideApproval(approval.sessionId, { decision, digest: approval.digest, submissionId }),
   });
   const back = () => void queryClient.invalidateQueries({ queryKey: APPROVAL_KEY });
+  // Closing without a decision ends the session on the server, so the screen returns to Start. A session that already ended is the same.
+  const close = useMutation({
+    mutationFn: () => closeApproval(approval.sessionId),
+    onSuccess: () => back(),
+    onError: (error: unknown) => {
+      if (isEnded(error)) back();
+    },
+  });
 
   if (decide.isSuccess && decide.variables) {
     return (
@@ -77,6 +85,10 @@ function ApprovalScreen({ approval }: { readonly approval: CounterApproval }) {
           Decline
         </button>
       </div>
+      <button type="button" className="secondary" disabled={close.isPending || decide.isPending} onClick={() => close.mutate()}>
+        Close without a decision
+      </button>
+      {close.isError && !isEnded(close.error) && <p role="alert">{describeFailure(close.error)}</p>}
       {failure && (
         <div role="alert">
           <p>
@@ -147,10 +159,12 @@ function Totals({ approval }: { readonly approval: CounterApproval }) {
     <dl>
       <dt>Subtotal</dt>
       <dd>{range(approval.subtotalMin, approval.subtotalMax, currency)}</dd>
-      <dt>Price limit</dt>
-      <dd>Up to {money(approval.payableMax, currency)}</dd>
       <dt>Tax</dt>
-      <dd>{taxTreatment(approval)}</dd>
+      <dd>
+        {range(approval.taxMin, approval.taxMax, currency)}, {taxTreatment(approval)}
+      </dd>
+      <dt>Amount payable</dt>
+      <dd>{range(approval.payableMin, approval.payableMax, currency)}</dd>
       {approval.chargeMode === "NoCharge" && (
         <>
           <dt>Charge</dt>

@@ -12,8 +12,10 @@ const APPROVAL = {
   sessionId: SESSION_ID,
   idleExpiresAt: "2026-12-13T18:03:00Z",
   absoluteExpiresAt: "2026-12-13T18:30:00Z",
+  estimateId: "0198a1b2-0000-7000-8000-0000000000e1",
   number: 1,
   version: 2,
+  pricingVersion: 1,
   currency: "USD",
   chargeMode: "Charge",
   noChargeReason: null,
@@ -23,6 +25,8 @@ const APPROVAL = {
   taxLabel: "No tax",
   subtotalMin: 60,
   subtotalMax: 80,
+  taxMin: 0,
+  taxMax: 0,
   payableMin: 60,
   payableMax: 80,
   validUntil: "2026-12-27T23:59:59-06:00",
@@ -52,18 +56,39 @@ function asDevice(...handlers: HttpHandler[]) {
 }
 
 describe("the counter tablet's approval", () => {
-  it("shows the one estimate waiting for this device, with the lines, the limit, the tax and the validity", async () => {
+  it("shows the one estimate waiting for this device, with the lines, the subtotal, the tax, the amount payable and the validity", async () => {
     asDevice(http.get("*/api/counter/approval", () => HttpResponse.json(APPROVAL)));
 
     renderApp("/counter");
 
     expect(await screen.findByRole("heading", { name: "Approve this estimate?", level: 1 })).toBeVisible();
     expect(screen.getByRole("table", { name: "Lines" })).toHaveTextContent("Replacement screen");
-    expect(screen.getByText("Price limit").nextElementSibling).toHaveTextContent("80.00");
+    expect(screen.getByText("Subtotal").nextElementSibling).toHaveTextContent("60.00");
+    expect(screen.getByText("Subtotal").nextElementSibling).toHaveTextContent("80.00");
     expect(screen.getByText("Tax").nextElementSibling).toHaveTextContent("No tax");
+    expect(screen.getByText("Amount payable").nextElementSibling).toHaveTextContent("60.00");
+    expect(screen.getByText("Amount payable").nextElementSibling).toHaveTextContent("80.00");
     expect(screen.getByText("Valid until")).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Decline" })).toBeVisible();
+  });
+
+  it("closes the session without a decision, and the screen returns to Start", async () => {
+    let closed = false;
+    asDevice(
+      http.get("*/api/counter/approval", () => (closed ? problem(404, "Not found") : HttpResponse.json(APPROVAL))),
+      http.post(`*/api/counter/approval/${SESSION_ID}/close`, () => {
+        closed = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    renderApp("/counter");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Close without a decision" }));
+
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Approve this estimate?" })).not.toBeInTheDocument());
+    expect(closed).toBe(true);
   });
 
   it("sends the digest it showed when the customer approves, and says the answer is recorded", async () => {

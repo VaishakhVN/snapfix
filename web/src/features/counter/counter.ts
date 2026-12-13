@@ -79,6 +79,13 @@ export const decideApproval = (sessionId: string, request: ApprovalDecisionReque
     body: request,
   });
 
+/**
+ * Closes the device's open approval without a decision (ADR 0026, section 10). The estimate stays as it was: a later answer
+ * needs a new session.
+ */
+export const closeApproval = (sessionId: string) =>
+  apiFetch<undefined>(`/api/counter/approval/${encodeURIComponent(sessionId)}/close`, { method: "POST" });
+
 /** What the customer is told when a call fails for another reason. Never repeats what they typed. */
 export function describeFailure(error: unknown): string {
   if (error instanceof ApiError && error.status === 0) {
