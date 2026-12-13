@@ -118,7 +118,11 @@ export async function recordPricingTerms(owner: Page): Promise<void> {
   expect(saved.status()).toBe(200);
 }
 
-/** The technician drafts an estimate of the work with one typed line, and saves it. */
+/**
+ * The technician drafts an estimate of the work with one typed line, and saves it. The save is awaited on the wire: "Save
+ * changes" is disabled while a save is pending, so its state alone cannot show that the save was recorded, and leaving the
+ * page before it is recorded cancels it.
+ */
 export async function draftEstimate(
   technician: Page,
   orderPath: string,
@@ -130,8 +134,13 @@ export async function draftEstimate(
   await technician.getByLabel("Line 1 description").fill(line.description);
   await technician.getByLabel("Line 1 lowest price").fill(line.lowest);
   await technician.getByLabel("Line 1 highest price").fill(line.highest);
+  const saved = technician.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      new URL(response.url()).pathname.startsWith("/api/estimates/"),
+  );
   await technician.getByRole("button", { name: "Save changes" }).click();
-  await expect(technician.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect((await saved).status()).toBe(200);
 }
 
 /**
