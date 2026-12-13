@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ApiError, type TransitionWorkOrderRequest, type WorkOrderDetail } from "../../api/client";
 import { needsConfirmation, outcomeLabel, outcomesFor, statusLabel, transitionLabel } from "./workOrderText";
+import { gateFor, useEstimates } from "../estimates/estimates";
 import { useAddWorkOrderNote, useAssignWorkOrder, useTechnicians, useTransitionWorkOrder } from "./workOrders";
 
 type Version = WorkOrderDetail["version"];
@@ -31,7 +32,7 @@ function refusalText(error: Error): string {
   return fieldMessages.length > 0 ? fieldMessages.join(" ") : error.title;
 }
 
-function Refusal({ error }: { readonly error: Error | null }) {
+export function Refusal({ error }: { readonly error: Error | null }) {
   return error ? (
     <p role="alert" className="form-error">
       {refusalText(error)}
@@ -119,8 +120,16 @@ function confirmationText(to: string): string {
 
 function ProgressSection({ order }: { readonly order: WorkOrderDetail }) {
   const move = useTransitionWorkOrder(order.id);
+  const estimates = useEstimates(order.id).data?.items;
   const [step, setStep] = useState<Step | null>(null);
   const technicianMissing = (to: string) => to === "Diagnosing" && order.technician === null;
+  // The estimates say what the server would refuse. The server still decides, and a refusal it gives is shown in full.
+  const gateOfMove = (to: string) => gateFor(to, estimates, "");
+  const stepGate = step ? gateFor(step.to, estimates, step.outcome) : null;
+  const blocked = order.availableTransitions.flatMap((to) => {
+    const gate = gateOfMove(to);
+    return gate ? [gate] : [];
+  });
 
   return (
     <section className="card" aria-labelledby="progress-title">
@@ -131,7 +140,7 @@ function ProgressSection({ order }: { readonly order: WorkOrderDetail }) {
           <button
             key={to}
             type="button"
-            disabled={move.isPending || technicianMissing(to)}
+            disabled={move.isPending || technicianMissing(to) || gateOfMove(to) !== null}
             onClick={() =>
               needsConfirmation(to)
                 ? setStep({ to, version: order.version, outcome: "", collectorName: "" })
@@ -145,13 +154,20 @@ function ProgressSection({ order }: { readonly order: WorkOrderDetail }) {
       {order.availableTransitions.some(technicianMissing) && (
         <p className="hint">Assign a technician before starting the diagnosis.</p>
       )}
+      {blocked.map((gate) => (
+        <p key={gate.problemType} className="advisory">
+          {gate.reason}
+        </p>
+      ))}
       {step && (
         <form
           className="notice"
           aria-label={transitionLabel(order.status, step.to)}
           onSubmit={(event) => {
             event.preventDefault();
-            if (readyToConfirm(step)) move.mutate(moveRequest(step), { onSuccess: () => setStep(null) });
+            if (readyToConfirm(step) && stepGate === null) {
+              move.mutate(moveRequest(step), { onSuccess: () => setStep(null) });
+            }
           }}
         >
           {step.to === "ReadyForCollection" && (
@@ -183,9 +199,10 @@ function ProgressSection({ order }: { readonly order: WorkOrderDetail }) {
               />
             </>
           )}
+          {stepGate && <p className="advisory">{stepGate.reason}</p>}
           <p className="hint">{confirmationText(step.to)}</p>
           <div className="actions">
-            <button type="submit" disabled={!readyToConfirm(step) || move.isPending}>
+            <button type="submit" disabled={!readyToConfirm(step) || stepGate !== null || move.isPending}>
               Confirm
             </button>
             <button type="button" className="secondary" onClick={() => setStep(null)}>

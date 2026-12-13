@@ -78,6 +78,9 @@ function backend(options: Options = {}) {
     http.get("*/api/auth/me", () => HttpResponse.json({ ...session, roles: options.roles ?? ["Owner"] })),
     http.get("*/api/shop", () => HttpResponse.json(state.shop)),
     http.get("*/api/shop/hours", () => HttpResponse.json(options.hours ?? NINE_TO_FIVE)),
+    http.get("*/api/shop/pricing-terms", () =>
+      HttpResponse.json({ configured: false, pricingVersion: 0, taxMode: null, taxRateBasisPoints: null, taxLabel: null, currency: "USD" }),
+    ),
     http.get("*/api/shop/services", () => HttpResponse.json([...state.saved].sort(compareServices))),
     http.post("*/api/shop/services", async ({ request }) => {
       const body = (await request.json()) as CreateServiceRequest;

@@ -5,6 +5,7 @@ import { CURRENCY_CHANGED, STALE_EDIT } from "../../api/problemTypes";
 import { useIsOwner } from "../auth/session";
 import { useHours } from "../hours/hours";
 import { useFetchLatestShop, useShop } from "../shop/shop";
+import { PricingTermsForm } from "../estimates/PricingTermsForm";
 import { ServiceForm } from "./ServiceForm";
 import {
   changes,
@@ -65,6 +66,7 @@ export function ServicesPage() {
           )}
         </section>
       )}
+      {isOwner && <PricingTermsForm />}
     </PageLayout>
   );
 }
