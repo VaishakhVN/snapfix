@@ -1,7 +1,8 @@
-# SnapFix: roadmap for the remaining product (proposal, 2026-12-12)
+# SnapFix: roadmap for the remaining product (approved 2026-12-12)
 
-Status: **proposal for the owner's review.** M8 is designed in [ADR 0025](adr/0025-repair-lifecycle-and-technicians.md) and
-built in its PRs. M9 is outlined here and gets its detailed proposal when M8 is done. M10 to M15 are high level, as agreed.
+Status: **approved by the owner, 2026-12-12.** M8 is decided in [ADR 0025](adr/0025-repair-lifecycle-and-technicians.md) and
+built in its PRs. M9 is specified in its proposal and ADR 0026, which are in review (PR 115). M10 to M15 are high level, as
+agreed. The build order below is the approved local-first order.
 Requirements and the approved scope stay in [`plan.md`](plan.md); the repository's current state is in
 [`session-handoff.md`](session-handoff.md).
 
