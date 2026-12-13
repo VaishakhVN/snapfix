@@ -193,6 +193,47 @@
         }
       }
     },
+    "/api/counter-devices": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "The shop's counter devices, by login email. Owners and staff read them; a counter device is refused (ADR 0013).",
+        "operationId": "ListCounterDevices",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterDeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/accounts": {
       "get": {
         "tags": [
@@ -2138,7 +2179,7 @@
         "tags": [
           "WorkOrders"
         ],
-        "summary": "Work orders, newest check-in first, filtered by status and by technician. Customer addresses are in the response only.",
+        "summary": "Work orders, newest check-in first, filtered by status, by technician, and by whether they wait on an approval (an open Confirmed estimate). Customer addresses are in the response only.",
         "operationId": "GetWorkOrders",
         "parameters": [
           {
@@ -2168,6 +2209,13 @@
           },
           {
             "name": "assignedToMe",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "awaitingApproval",
             "in": "query",
             "schema": {
               "type": "boolean"
@@ -5978,6 +6026,41 @@
             "description": "The estimate, written for the customer."
           }
         }
+      },
+      "CounterDeviceAccount": {
+        "required": [
+          "id",
+          "email"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The account.",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "description": "Its login email, which is how staff tell devices apart."
+          }
+        },
+        "description": "A counter device an owner or staff member may start a counter session on."
+      },
+      "CounterDeviceList": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CounterDeviceAccount"
+            },
+            "description": "The devices, ordered by login email. Each holds only the account ID and the login email."
+          }
+        },
+        "description": "The shop's counter devices, which an owner or staff member chooses from to start a counter session (ADR 0026)."
       },
       "CounterIntakeRequest": {
         "required": [

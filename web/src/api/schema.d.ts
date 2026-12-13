@@ -86,6 +86,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/counter-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The shop's counter devices, by login email. Owners and staff read them; a counter device is refused (ADR 0013). */
+        get: operations["ListCounterDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/accounts": {
         parameters: {
             query?: never;
@@ -440,7 +457,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Work orders, newest check-in first, filtered by status and by technician. Customer addresses are in the response only. */
+        /** Work orders, newest check-in first, filtered by status, by technician, and by whether they wait on an approval (an open Confirmed estimate). Customer addresses are in the response only. */
         get: operations["GetWorkOrders"];
         put?: never;
         post?: never;
@@ -1475,6 +1492,21 @@ export interface components {
             timeText: string;
             /** @description The estimate, written for the customer. */
             estimateText: string;
+        };
+        /** @description A counter device an owner or staff member may start a counter session on. */
+        CounterDeviceAccount: {
+            /**
+             * Format: uuid
+             * @description The account.
+             */
+            id: string;
+            /** @description Its login email, which is how staff tell devices apart. */
+            email: string;
+        };
+        /** @description The shop's counter devices, which an owner or staff member chooses from to start a counter session (ADR 0026). */
+        CounterDeviceList: {
+            /** @description The devices, ordered by login email. Each holds only the account ID and the login email. */
+            items: components["schemas"]["CounterDeviceAccount"][];
         };
         /** @description What the customer typed and answered. Every answer is required: there is no default for a safety question. */
         CounterIntakeRequest: {
@@ -2574,6 +2606,44 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListCounterDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterDeviceList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4190,6 +4260,7 @@ export interface operations {
                 technicianId?: string;
                 unassigned?: boolean;
                 assignedToMe?: boolean;
+                awaitingApproval?: boolean;
             };
             header?: never;
             path?: never;
