@@ -4,6 +4,7 @@ import { ApiError } from "../../api/client";
 import { useLogout, useSession, useSignInAgain } from "../auth/session";
 import { closeSession, COUNTER_STAGE, IDLE_MS, IDLE_WARNING_MS, isEnded, isSignedOut, readSession } from "./counter";
 import type { CounterSession } from "./counter";
+import { StartOrApproval } from "./CounterApproval";
 import {
   ContactScreen,
   DetailsScreen,
@@ -12,7 +13,6 @@ import {
   SafetyScreen,
   SentScreen,
   ServiceScreen,
-  StartScreen,
   TimeScreen,
   type Flow,
   type Screen,
@@ -143,7 +143,7 @@ function CustomerFlow({ onDone }: { onDone: () => void }) {
 function CurrentScreen({ screen, flow }: { screen: Screen; flow: Flow }) {
   switch (screen.kind) {
     case "start":
-      return <StartScreen flow={flow} signOut={<SignOutTablet />} />;
+      return <StartOrApproval flow={flow} signOut={<SignOutTablet />} />;
     case "details":
       return <DetailsScreen flow={flow} ticket={screen.ticket} draft={screen.draft} errors={screen.errors} />;
     case "safety":

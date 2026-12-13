@@ -1,6 +1,9 @@
 import {
   ApiError,
   apiFetch,
+  type ApprovalDecisionRequest,
+  type ApprovalDecisionResult,
+  type CounterApproval,
   type CounterIntakeRequest,
   type CounterOffer,
   type CounterOfferList,
@@ -55,6 +58,26 @@ export function closeSession(id: string): void {
 export const isEnded = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 export const isSignedOut = (error: unknown) => error instanceof ApiError && error.status === 401;
+
+/**
+ * The one estimate this device may approve, or null when none is waiting. The server answers 404 when there is none; the
+ * device never receives a list. Reading keeps nothing open.
+ */
+export const readApproval = (signal?: AbortSignal): Promise<CounterApproval | null> =>
+  apiFetch<CounterApproval>("/api/counter/approval", signal ? { signal } : {}).catch((error: unknown) => {
+    if (isEnded(error)) return null;
+    throw error;
+  });
+
+/**
+ * Records the device's answer on the estimate it showed. The digest is the one on screen, so a change since then is refused;
+ * the submission ID makes a retry of the same answer return the recorded result rather than a second one.
+ */
+export const decideApproval = (sessionId: string, request: ApprovalDecisionRequest) =>
+  apiFetch<ApprovalDecisionResult>(`/api/counter/approval/${encodeURIComponent(sessionId)}/decision`, {
+    method: "POST",
+    body: request,
+  });
 
 /** What the customer is told when a call fails for another reason. Never repeats what they typed. */
 export function describeFailure(error: unknown): string {
