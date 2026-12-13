@@ -35,6 +35,28 @@ internal sealed class StaffDirectory(AppDbContext db, ITenantContext tenant) : I
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<CounterDeviceAccount>> ReadCounterDevicesAsync(CancellationToken cancellationToken)
+    {
+        // The definition is CounterDevices.IsCounterDeviceAsync's: the account's only role is Counter, and it is not disabled.
+        var tenantId = tenant.TenantId;
+        return await (
+                from user in db.Set<ApplicationUser>().AsNoTracking()
+                join link in db.Set<IdentityUserRole<Guid>>().AsNoTracking() on user.Id equals link.UserId
+                join role in db.Set<IdentityRole<Guid>>().AsNoTracking() on link.RoleId equals role.Id
+                where user.TenantId == tenantId
+                    && user.DisabledAt == null
+                    && user.Email != null
+                    && role.Name == Roles.Counter
+                    && !(
+                        from other in db.Set<IdentityUserRole<Guid>>().AsNoTracking()
+                        join otherRole in db.Set<IdentityRole<Guid>>().AsNoTracking() on other.RoleId equals otherRole.Id
+                        where other.UserId == user.Id && (otherRole.Name == Roles.Owner || otherRole.Name == Roles.Staff)
+                        select other.UserId).Any()
+                orderby user.Email
+                select new CounterDeviceAccount(user.Id, user.Email!))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<bool> TryLockAssignableAsync(Guid userId, CancellationToken cancellationToken)
     {
         // The lock comes first: the read below then sees the committed state, under Read Committed. It is taken only on this

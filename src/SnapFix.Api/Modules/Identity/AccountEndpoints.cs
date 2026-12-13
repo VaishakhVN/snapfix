@@ -22,6 +22,15 @@ public static class AccountEndpoints
 
     public static void MapAccountEndpoints(this RouteGroupBuilder api)
     {
+        // Owners and staff choose the counter device for a session (ADR 0026). The default policy admits no counter device (ADR 0013).
+        api.MapGet("/counter-devices", ListCounterDevices)
+            .WithName("ListCounterDevices")
+            .WithTags("Accounts")
+            .RequireAuthorization()
+            .RequireTenant()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         var accounts = api.MapGroup("/accounts")
             .WithTags("Accounts")
             .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
@@ -51,6 +60,14 @@ public static class AccountEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+    }
+
+    /// <summary>The shop's counter devices, by login email. Owners and staff read them; a counter device is refused (ADR 0013).</summary>
+    internal static async Task<Ok<CounterDeviceList>> ListCounterDevices(
+        IStaffDirectory staff, HttpResponse response, CancellationToken cancellationToken)
+    {
+        response.Headers.CacheControl = "no-store";
+        return TypedResults.Ok(new CounterDeviceList(await staff.ReadCounterDevicesAsync(cancellationToken)));
     }
 
     /// <summary>The shop's staff and counter device accounts, by email. Owner only.</summary>
