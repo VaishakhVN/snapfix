@@ -3,7 +3,7 @@ using SnapFix.Api.Modules.Estimates.Domain;
 namespace SnapFix.UnitTests.Estimates;
 
 /// <summary>
-/// The canonical rendering and digest of an estimate (ADR 0026, decision 11). The golden text and the golden hash pin the
+/// The canonical rendering and digest of an estimate (ADR 0026, section 11). The golden text and the golden hash pin the
 /// encoding: changing either breaks every stored digest, so such a change is a new format, not an edit.
 /// </summary>
 public sealed class EstimateDigestTests
@@ -25,6 +25,7 @@ public sealed class EstimateDigestTests
         "validUntil=\"2026-12-20T10:00:00Z\"",
         "chargeMode=\"Charge\"",
         "noChargeReason=-",
+        "noChargeNote=-",
         "lines=2",
         "line=1,\"Labour\",\"Screen \\\"A\\\"\",1,\"40.00\",\"60.00\",\"40.00\",\"60.00\"",
         "line=2,\"Other\",\"Cable\\nlong\",2,\"5.50\",\"5.50\",\"11.00\",\"11.00\"",
@@ -33,7 +34,7 @@ public sealed class EstimateDigestTests
         "payable=\"61.20\",\"85.20\"");
 
     /// <summary>The SHA-256 of <see cref="GoldenCanonical"/>, lower-case hex. Checked independently with sha256sum.</summary>
-    private const string GoldenDigest = "631d4fa6cb2592a6b609da459e4821895eeca5dc1f9b80a921e45efaf69ae622";
+    private const string GoldenDigest = "38b3e40ced3b80cc8377cb297288a4283ff8dfef140f1179cb97baadc6897ba2";
 
     private static EstimateBinding Golden() => new(
         GoldenId,
@@ -47,6 +48,7 @@ public sealed class EstimateDigestTests
         ValidUntil: new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero),
         ChargeMode: ChargeMode.Charge,
         NoChargeReason: null,
+        NoChargeNote: null,
         Lines:
         [
             new DigestLine(1, LineKind.Labour, "Screen \"A\"", 1, 40m, 60m, 40m, 60m),
@@ -64,6 +66,16 @@ public sealed class EstimateDigestTests
     [Fact]
     public void The_digest_is_the_pinned_sha256_of_the_golden_text() =>
         Assert.Equal(GoldenDigest, EstimateDigest.Compute(Golden()));
+
+    [Fact]
+    public void A_no_charge_note_is_bound_by_the_digest()
+    {
+        var withNote = Golden() with { ChargeMode = ChargeMode.NoCharge, NoChargeReason = NoChargeReason.Other, NoChargeNote = "Lent unit" };
+        var otherNote = withNote with { NoChargeNote = "Lent other unit" };
+
+        Assert.Contains("noChargeNote=\"Lent unit\"", EstimateDigest.Canonical(withNote));
+        Assert.NotEqual(EstimateDigest.Compute(withNote), EstimateDigest.Compute(otherNote));
+    }
 
     [Fact]
     public void The_digest_is_64_lower_case_hex_characters()
@@ -91,7 +103,7 @@ public sealed class EstimateDigestTests
 
         var canonical = EstimateDigest.Canonical(hostile);
 
-        Assert.Equal(17, canonical.Split('\n').Length);
+        Assert.Equal(18, canonical.Split('\n').Length);
         Assert.Contains("x\\nsubtotal=\\\"0.00\\\",\\\"0.00\\\"", canonical);
     }
 

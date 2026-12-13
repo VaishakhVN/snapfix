@@ -2,7 +2,7 @@ using SnapFix.Api.Modules.Estimates.Domain;
 
 namespace SnapFix.UnitTests.Estimates;
 
-/// <summary>The tax and total formulas (ADR 0026, decision 3, with the decimal rule), at their boundaries.</summary>
+/// <summary>The tax and total formulas (ADR 0026, section 3, with the decimal rule), at their boundaries.</summary>
 public sealed class EstimateMoneyTests
 {
     /// <summary>An amount written in the invariant culture, so that the test reads the same on any machine.</summary>

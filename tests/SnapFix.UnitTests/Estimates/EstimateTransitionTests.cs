@@ -2,7 +2,7 @@ using SnapFix.Api.Modules.Estimates.Domain;
 
 namespace SnapFix.UnitTests.Estimates;
 
-/// <summary>Every status change, legal or not (ADR 0026, decision 6), and the entity's guards.</summary>
+/// <summary>Every status change, legal or not (ADR 0026, section 6), and the entity's guards.</summary>
 public sealed class EstimateTransitionTests
 {
     private static readonly (EstimateStatus From, EstimateStatus To)[] Legal =
@@ -14,6 +14,8 @@ public sealed class EstimateTransitionTests
         (EstimateStatus.Confirmed, EstimateStatus.Withdrawn),
         (EstimateStatus.Confirmed, EstimateStatus.Superseded),
         (EstimateStatus.Approved, EstimateStatus.Superseded),
+        (EstimateStatus.Approved, EstimateStatus.Withdrawn),
+        (EstimateStatus.Approved, EstimateStatus.Completed),
     ];
 
     public static TheoryData<EstimateStatus, EstimateStatus, bool> AllPairs()
@@ -36,8 +38,8 @@ public sealed class EstimateTransitionTests
         Assert.Equal(permitted, EstimateTransitions.IsPermitted(from, to));
 
     [Fact]
-    public void Every_status_is_listed_in_the_table_so_the_pairs_cover_all_49_changes() =>
-        Assert.Equal(49, AllPairs().Count);
+    public void Every_status_is_listed_in_the_table_so_the_pairs_cover_all_64_changes() =>
+        Assert.Equal(64, AllPairs().Count);
 
     [Fact]
     public void A_refused_transition_throws_and_changes_nothing()

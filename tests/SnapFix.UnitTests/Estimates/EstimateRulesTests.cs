@@ -42,7 +42,6 @@ public sealed class EstimateRulesTests
     [InlineData("x", 1, "10.001", "10.001", "lines[0].unitMin")]
     [InlineData("x", 1, "11.00", "10.00", "lines[0].unitMin")]
     [InlineData("x", 1, "-1.00", "10.00", "lines[0].unitMin")]
-    [InlineData("x", 2, "500000000000.00", "500000000000.00", "lines[0].unitMax")]
     public void A_line_needs_a_description_quantity_and_amounts_within_limits(
         string description, int quantity, string min, string? max, string field)
     {
@@ -61,7 +60,25 @@ public sealed class EstimateRulesTests
     [Fact]
     public void The_largest_line_total_that_fits_the_column_is_allowed()
     {
-        Assert.Empty(EstimateRules.LineErrors(Other(quantity: 2, min: "499999999999.99", max: "499999999999.99"), 0));
+        var line = Other(quantity: 2, min: "499999999999.99", max: "499999999999.99");
+        Assert.Empty(EstimateRules.LineErrors(line, 0));
+        Assert.True(EstimateRules.LineTotalFits(line));
+    }
+
+    [Fact]
+    public void A_line_total_above_the_cap_is_refused_as_incomplete_not_as_a_field_error()
+    {
+        // A unit amount inside the column can still overflow once it is multiplied (ADR 0026, section 3). That is an estimate
+        // that cannot be completed (422), so the field check stays silent and LineTotalFits refuses it.
+        var line = Other(quantity: 2, min: "500000000000.00", max: "500000000000.00");
+        Assert.Empty(EstimateRules.LineErrors(line, 0));
+        Assert.False(EstimateRules.LineTotalFits(line));
+    }
+
+    [Fact]
+    public void A_line_without_amounts_has_no_total_to_refuse()
+    {
+        Assert.True(EstimateRules.LineTotalFits(Other(min: null, max: null)));
     }
 
     [Fact]
