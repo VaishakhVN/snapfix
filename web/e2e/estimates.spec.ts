@@ -92,8 +92,9 @@ test("a decline, then a revised estimate, which is approved", async ({
   await startApprovalAtCounter(owner, orderPath, shop.counterEmail);
   await answerAtCounter(page, "Approve");
 
-  // A decline is final, so the first estimate stays declined. AC13 (b) also says the approval supersedes the earlier one, but
-  // a declined estimate cannot be superseded (EstimateTransitions, Estimate.cs), so that clause is not asserted here.
+  // DEVIATION from AC13 (b): the story says the approval supersedes the first estimate. A declined estimate is final and cannot
+  // be superseded (ADR 0026 transitions table; Estimate.cs has no transition out of Declined), so the first estimate stays
+  // Declined and that clause is not asserted. The rest of the story is asserted as written.
   await owner.goto(orderPath);
   await expect(
     owner.getByRole("heading", {
