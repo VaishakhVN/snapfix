@@ -170,12 +170,12 @@ retention, export or erasure is built later must decide what happens to a photo 
 **Status, 2026-12-12: built and verified; four stacked PRs are open, none merged.** Design: ADR
 [0025](adr/0025-repair-lifecycle-and-technicians.md). Roadmap: [roadmap.md](roadmap.md).
 
-| Branch | Content | Base |
-|---|---|---|
-| `m8-design-and-roadmap` (`1a29f71`) | ADR 0025 and the roadmap | `main` |
-| `m8-pr1-lifecycle-backend` (`ed8649b`, `48e9d58`, `ab9d099`) | Lifecycle, assignment, notes, collection and closure; migration `WorkOrderLifecycle`; OpenAPI snapshot | `m8-design-and-roadmap` |
-| `m8-pr2-web-lifecycle` | Work-order screens, the lifecycle Playwright story, this handoff | `m8-pr1-lifecycle-backend` |
-| `m9-proposal` (`733fa63`) | The M9 proposal; not implemented | `m8-design-and-roadmap` |
+| Branch | PR | Content | Base |
+|---|---|---|---|
+| `m8-design-and-roadmap` (`1a29f71`) | [#112](https://github.com/VaishakhVN/snapfix/pull/112) | ADR 0025 and the roadmap | `main` |
+| `m8-pr1-lifecycle-backend` (`ed8649b`, `48e9d58`, `ab9d099`) | [#113](https://github.com/VaishakhVN/snapfix/pull/113) | Lifecycle, assignment, notes, collection and closure; migration `WorkOrderLifecycle`; OpenAPI snapshot | `m8-design-and-roadmap` |
+| `m8-pr2-web-lifecycle` (`83354c6`) | [#114](https://github.com/VaishakhVN/snapfix/pull/114) | Work-order screens, the lifecycle Playwright story, this handoff | `m8-pr1-lifecycle-backend` |
+| `m9-proposal` (`733fa63`) | [#115](https://github.com/VaishakhVN/snapfix/pull/115) | The M9 proposal; not implemented | `m8-design-and-roadmap` |
 
 **Verification, 2026-12-12.**
 - Backend: `dotnet build SnapFix.slnx` with warnings as errors, 0 warnings. Unit tests 571 of 571. Integration 900 passed,
@@ -197,9 +197,11 @@ merged until this is decided.
 - `WorkOrderLifecycle` (`20261213004515`) follows `ClosureChanges` in timestamp order, as `DatabaseVersionGate` requires.
   Its Down drops the tables before the trigger functions they use (fixed in `48e9d58`).
 - Existing work orders get their check-in event on upgrade. `ProfileUpgradeTests` covers this with a legacy row.
+- Docs conflict, not resolved here: `README.md` (line 560) tears the E2E stack down with `down -v`, but CLAUDE.md forbids
+  `-v` there. This work follows CLAUDE.md. The owner should align the README.
 
-**M9.** Proposed in [m9-estimates-and-approval.md](m9-estimates-and-approval.md). Nothing is implemented. Section 11 lists
-eight decisions the owner makes first.
+**M9.** Proposed on branch `m9-proposal` ([#115](https://github.com/VaishakhVN/snapfix/pull/115)), not on this branch:
+`docs/m9-estimates-and-approval.md`. Nothing is implemented. Section 11 lists eight decisions the owner makes first.
 
 ## Remaining roadmap (plan section 7)
 | Milestone | State | What remains |
@@ -210,7 +212,7 @@ eight decisions the owner makes first.
 | M7, check-in → work order | Closed | |
 | Hosted deployment | Optional, not numbered | It has a recurring cost, so it waits for the owner |
 | M8, repair lifecycle and technicians | In review: four stacked PRs, unmerged | The owner's self-assignment decision, then the merges in stack order |
-| M9 to M15 | Not started | M9 is proposed ([m9-estimates-and-approval.md](m9-estimates-and-approval.md)). M10 to M15 are high level in [roadmap.md](roadmap.md); each needs its own approval. A real messaging channel costs the shop money, so M10 waits for the owner |
+| M9 to M15 | Not started | M9 is proposed on branch `m9-proposal` ([#115](https://github.com/VaishakhVN/snapfix/pull/115)). M10 to M15 are high level in [roadmap.md](roadmap.md); each needs its own approval. M10 needs the owner's approval first: a real messaging channel costs the shop money |
 
 ## Next action
 **Recommended:**
