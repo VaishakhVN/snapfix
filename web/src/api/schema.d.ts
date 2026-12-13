@@ -636,6 +636,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/estimates/{id}/approval-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["StartApprovalSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/estimates/{id}/approval-sessions/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CancelApprovalSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetApprovalSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/approval/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RecordApprovalDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counter/approval/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CloseApprovalSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -1039,6 +1119,37 @@ export interface components {
             /** @description What changed since: OutsideHours, Closed, OverCapacity, TimeZoneChanged, OffsetChanged, ServiceArchived, ServiceChanged. The appointment stays until staff cancel it. */
             warnings: string[];
         };
+        /** @description The customer's decision, with the digest of the estimate the device showed and the device's own submission ID. A decision is `approve` or `decline`. */
+        ApprovalDecisionRequest: {
+            /** @description approve or decline. */
+            decision: string;
+            /** @description The digest of the estimate the device showed, as the session returned it. */
+            digest: string;
+            /**
+             * Format: uuid
+             * @description The device's ID for this decision. Sending it again returns the same result.
+             */
+            submissionId: string;
+        };
+        /** @description The decision that was recorded. */
+        ApprovalDecisionResponse: {
+            decision: string;
+            /** Format: int32 */
+            estimateNumber: number | string;
+        };
+        /** @description The approval session a staff start opened. */
+        ApprovalStartedResponse: {
+            /** Format: uuid */
+            sessionId: string;
+            /** Format: uuid */
+            counterDeviceUserId: string;
+            /** Format: date-time */
+            idleExpiresAt: string;
+            /** Format: date-time */
+            absoluteExpiresAt: string;
+            /** Format: int64 */
+            workOrderVersion: number | string;
+        };
         /** @description Assigns a technician, or clears the assignment when TechnicianUserId is null. */
         AssignRequest: {
             /**
@@ -1145,6 +1256,14 @@ export interface components {
             confirmation: string;
             /** @description Staff need to contact the customer directly, because no message tells them about the cancellation. */
             customerMayHaveConfirmation: boolean;
+        };
+        /** @description Cancels the estimate's open approval session (ADR 0026, section 9). */
+        CancelApprovalRequest: {
+            /**
+             * Format: int64
+             * @description The work order's version as the caller last saw it.
+             */
+            expectedVersion: number | string;
         };
         ChangePasswordRequest: {
             /** @description The account's password now: checked like a sign-in, so wrong entries count toward lockout. */
@@ -1285,6 +1404,54 @@ export interface components {
         CorrectIntakeRequest: {
             /** @description 1-1000 characters; surrounding spaces are removed. Null clears the field. */
             value: null | string;
+        };
+        /** @description One line of the estimate a counter device shows. */
+        CounterApprovalLine: {
+            kind: string;
+            description: string;
+            /** Format: double */
+            quantity: number | string;
+            /** Format: double */
+            unitMin: null | number | string;
+            /** Format: double */
+            unitMax: null | number | string;
+            /** Format: double */
+            lineMin: null | number | string;
+            /** Format: double */
+            lineMax: null | number | string;
+        };
+        /** @description The one estimate a counter device shows, with the digest its decision sends back (ADR 0026, sections 10 and 11). It carries the estimate's terms and lines, and no customer data. */
+        CounterApprovalResponse: {
+            /** Format: uuid */
+            sessionId: string;
+            /** Format: date-time */
+            idleExpiresAt: string;
+            /** Format: date-time */
+            absoluteExpiresAt: string;
+            /** Format: int32 */
+            number: number | string;
+            /** Format: int64 */
+            version: number | string;
+            currency: string;
+            chargeMode: string;
+            noChargeReason: null | string;
+            noChargeNote: null | string;
+            taxMode: string;
+            /** Format: int32 */
+            taxRateBasisPoints: number | string;
+            taxLabel: string;
+            /** Format: double */
+            subtotalMin: number | string;
+            /** Format: double */
+            subtotalMax: number | string;
+            /** Format: double */
+            payableMin: number | string;
+            /** Format: double */
+            payableMax: number | string;
+            /** Format: date-time */
+            validUntil: string;
+            digest: string;
+            lines: components["schemas"]["CounterApprovalLine"][];
         };
         CounterBooking: {
             /**
@@ -1914,6 +2081,19 @@ export interface components {
             messageId: null | string;
             /** @description Whether the provider ID was used before, so that nothing was stored. */
             isDuplicate: boolean;
+        };
+        /** @description Starts an approval session on a counter device (ADR 0026, section 9). The work order's version must be the one staff saw. */
+        StartApprovalRequest: {
+            /**
+             * Format: int64
+             * @description The work order's version as the caller last saw it.
+             */
+            expectedVersion: number | string;
+            /**
+             * Format: uuid
+             * @description The account of the counter device that shows the estimate.
+             */
+            counterDeviceUserId: string;
         };
         /** @description An owner or staff account that may be given work. */
         Technician: {
@@ -4829,6 +5009,293 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    StartApprovalSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalStartedResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelApprovalSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetApprovalSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterApprovalResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RecordApprovalDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalDecisionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CloseApprovalSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
