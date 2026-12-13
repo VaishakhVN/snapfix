@@ -32,18 +32,6 @@ export function createDisposableShop(): DisposableShop {
     staffEmail: `staff-${id}@e2e.test`,
     counterEmail: `counter-${id}@e2e.test`,
   };
-  // Every value is generated here, so there is nothing to escape.
-  const account = (email: string, role: string) => `
-    WITH account AS (
-      INSERT INTO users (id, tenant_id, user_name, normalized_user_name, email, normalized_email, email_confirmed,
-        password_hash, security_stamp, concurrency_stamp, phone_number_confirmed, two_factor_enabled,
-        lockout_enabled, access_failed_count)
-      SELECT gen_random_uuid(), '${id}', '${email}', upper('${email}'), '${email}', upper('${email}'), true,
-        password_hash, gen_random_uuid(), gen_random_uuid(), false, false, true, 0
-      FROM users WHERE normalized_email = 'OWNER@NORTHSIDE.TEST'
-      RETURNING id)
-    INSERT INTO user_roles (user_id, role_id)
-    SELECT account.id, roles.id FROM account, roles WHERE roles.name = '${role}';`;
   const output = psql(`
     BEGIN;
     INSERT INTO tenants (id, created_at, is_active) VALUES ('${id}', now(), true);
@@ -52,15 +40,46 @@ export function createDisposableShop(): DisposableShop {
     INSERT INTO shop_schedules (tenant_id, version) VALUES ('${id}', 1);
     INSERT INTO channel_endpoints (id, tenant_id, channel, address)
     VALUES (gen_random_uuid(), '${id}', 'Simulated', 'sim-${id}');
-    ${account(shop.ownerEmail, "Owner")}
-    ${account(shop.staffEmail, "Staff")}
-    ${account(shop.counterEmail, "Counter")}
+    ${accountSql(id, shop.ownerEmail, "Owner")}
+    ${accountSql(id, shop.staffEmail, "Staff")}
+    ${accountSql(id, shop.counterEmail, "Counter")}
     COMMIT;
     SELECT count(*) FROM users JOIN user_roles ON user_id = users.id WHERE tenant_id = '${id}';`);
   if (output !== "3") {
     throw new Error(`Expected 3 accounts in the disposable shop but found "${output}". Is the stack seeded?`);
   }
   return shop;
+}
+
+/**
+ * The SQL that makes an account of the shop with the given role. Its password is the seeded owner's, whose hash it copies.
+ * Every value is generated or given by the caller, so there is nothing to escape.
+ */
+function accountSql(tenant: string, email: string, role: string): string {
+  return `
+    WITH account AS (
+      INSERT INTO users (id, tenant_id, user_name, normalized_user_name, email, normalized_email, email_confirmed,
+        password_hash, security_stamp, concurrency_stamp, phone_number_confirmed, two_factor_enabled,
+        lockout_enabled, access_failed_count)
+      SELECT gen_random_uuid(), '${tenant}', '${email}', upper('${email}'), '${email}', upper('${email}'), true,
+        password_hash, gen_random_uuid(), gen_random_uuid(), false, false, true, 0
+      FROM users WHERE normalized_email = 'OWNER@NORTHSIDE.TEST'
+      RETURNING id)
+    INSERT INTO user_roles (user_id, role_id)
+    SELECT account.id, roles.id FROM account, roles WHERE roles.name = '${role}';`;
+}
+
+/**
+ * A second staff member of the disposable shop: not the assignee of its work orders unless someone assigns them (ADR 0025).
+ * Returns the email. The password is the shop's.
+ */
+export function addStaffMember(shop: DisposableShop): string {
+  const email = `colleague-${shop.id}@e2e.test`;
+  psql(`
+    BEGIN;
+    ${accountSql(shop.id, email, "Staff")}
+    COMMIT;`);
+  return email;
 }
 
 /**

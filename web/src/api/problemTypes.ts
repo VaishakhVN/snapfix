@@ -13,3 +13,5 @@ export const INTAKE_CHANGED = "urn:snapfix:problem:intake-changed";
 export const DEVICE_MISSING = "urn:snapfix:problem:device-missing";
 export const ALREADY_CHECKED_IN = "urn:snapfix:problem:already-checked-in";
 export const APPOINTMENT_CANCELLED = "urn:snapfix:problem:appointment-cancelled";
+export const STALE_WORK_ORDER = "urn:snapfix:problem:stale-work-order";
+export const NOT_THE_TECHNICIAN = "urn:snapfix:problem:not-the-technician";
