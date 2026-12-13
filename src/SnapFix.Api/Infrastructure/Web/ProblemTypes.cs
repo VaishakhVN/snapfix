@@ -63,6 +63,9 @@ public static class ProblemTypes
     /// <summary>A technician's action by someone who is neither the assignee nor an owner.</summary>
     public const string NotTheTechnician = "urn:snapfix:problem:not-the-technician";
 
+    /// <summary>The account may not be given work: it is not an active owner or staff account of this shop (ADR 0025).</summary>
+    public const string TechnicianNotAssignable = "urn:snapfix:problem:technician-not-assignable";
+
     /// <summary>The device has been collected, so the work order takes no more assignments.</summary>
     public const string WorkOrderFinished = "urn:snapfix:problem:work-order-finished";
 

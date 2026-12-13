@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Modules.Identity.Contracts;
 using SnapFix.Api.Operations;
 using SnapFix.IntegrationTests.Fixtures;
 

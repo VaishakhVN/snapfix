@@ -35,6 +35,30 @@ public sealed class RepairDatabaseTests(IntegrationFixture fixture)
     }
 
     [Theory]
+    [InlineData("work_order_events")]
+    [InlineData("work_order_notes")]
+    public async Task Each_append_only_table_has_a_statement_trigger_for_update_delete_and_truncate(string table)
+    {
+        // pg_trigger.tgtype bits: BEFORE 2, DELETE 8, UPDATE 16, TRUNCATE 32; a statement-level trigger has no ROW bit (1).
+        // The application role holds no TRUNCATE grant, so the refusals above cannot show that the trigger covers TRUNCATE.
+        const int required = 2 | 8 | 16 | 32;
+        await using var connection = new NpgsqlConnection(fixture.AppConnectionString());
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT tgtype FROM pg_trigger WHERE tgrelid = to_regclass(@table) AND NOT tgisinternal", connection);
+        command.Parameters.AddWithValue("table", table);
+
+        var kinds = new List<short>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            kinds.Add(reader.GetInt16(0));
+        }
+
+        Assert.Contains(kinds, kind => (kind & required) == required && (kind & 1) == 0);
+    }
+
+    [Theory]
     [InlineData("UPDATE work_orders SET status = 'Lost' WHERE id = '{0}'")]
     [InlineData("UPDATE work_orders SET version = 0 WHERE id = '{0}'")]
     [InlineData("UPDATE work_orders SET status_version = 99 WHERE id = '{0}'")]

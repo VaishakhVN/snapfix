@@ -6,7 +6,6 @@ using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Assistant.Contracts;
 using SnapFix.Api.Modules.Conversations.Contracts;
-using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Identity.Contracts;
 using SnapFix.Api.Modules.Scheduling.Contracts;
 using SnapFix.Api.Modules.WorkOrders.Contracts;
@@ -500,10 +499,12 @@ public static class WorkOrderEndpoints
             "The work order needs a record in its current status before this change.",
             ProblemTypes.PrerequisiteMissing,
             new Dictionary<string, object?> { ["missing"] = result.Detail }),
-        ChangeOutcome.TechnicianNotAssignable => TypedResults.ValidationProblem(new Dictionary<string, string[]>
-        {
-            ["technicianUserId"] = ["Only an active owner or staff account of this shop can be assigned."],
-        }),
+        ChangeOutcome.TechnicianNotAssignable => TypedResults.ValidationProblem(
+            new Dictionary<string, string[]>
+            {
+                ["technicianUserId"] = ["Only an active owner or staff account of this shop can be assigned."],
+            },
+            type: ProblemTypes.TechnicianNotAssignable),
         ChangeOutcome.InvalidInput => TypedResults.ValidationProblem(result.Errors!.ToDictionary(e => e.Key, e => e.Value)),
         _ => Problem(StatusCodes.Status500InternalServerError, "The change could not be made."),
     };

@@ -78,4 +78,29 @@ public sealed class RepairConcurrencyTests(IntegrationFixture fixture)
         await ExpectRefusalAsync(both.Single(r => !r.IsSuccessStatusCode), HttpStatusCode.Conflict, Problems.StaleWorkOrder);
         Assert.Equal(2L, (await ReadStateAsync(owner, work.Id)).Version);
     }
+
+    [Fact]
+    public async Task An_assignment_and_a_transition_at_one_version_cannot_both_land()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var work = await CheckedInAsync(shop, owner);
+        var ownerId = await AccountIdAsync(owner, shop.Account.OwnerEmail);
+
+        // Without an assignee the transition is refused for its prerequisite; with one, it is stale. Either way the assignment is
+        // the only change that can land, and the work order stays at intake.
+        var assignment = AssignAsync(owner, work.Id, ownerId, work.Version);
+        var transition = TransitionAsync(owner, work.Id, "Diagnosing", work.Version);
+        var both = await Task.WhenAll(assignment, transition);
+
+        Assert.Equal(1, both.Count(r => r.IsSuccessStatusCode));
+        var refused = both.Single(r => !r.IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var type = await ProblemTypeAsync(refused);
+        Assert.True(type is Problems.StaleWorkOrder or Problems.PrerequisiteMissing, $"Unexpected refusal {type}.");
+        var state = await ReadStateAsync(owner, work.Id);
+        Assert.Equal("Intake", state.Status);
+        Assert.Equal(work.Version + 1, state.Version);
+    }
 }

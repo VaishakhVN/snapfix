@@ -37,11 +37,12 @@ internal sealed class StaffDirectory(AppDbContext db, ITenantContext tenant) : I
 
     public async Task<bool> TryLockAssignableAsync(Guid userId, CancellationToken cancellationToken)
     {
-        // The lock comes first: the read below then sees the committed state, under Read Committed.
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM users WHERE id = {userId} FOR SHARE", cancellationToken);
-
+        // The lock comes first: the read below then sees the committed state, under Read Committed. It is taken only on this
+        // shop's account, so an account ID from another shop locks nothing (users has no row-level security).
         var tenantId = tenant.TenantId;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM users WHERE id = {userId} AND tenant_id = {tenantId} FOR SHARE", cancellationToken);
+
         return await (
                 from user in db.Set<ApplicationUser>().AsNoTracking()
                 join link in db.Set<IdentityUserRole<Guid>>().AsNoTracking() on user.Id equals link.UserId

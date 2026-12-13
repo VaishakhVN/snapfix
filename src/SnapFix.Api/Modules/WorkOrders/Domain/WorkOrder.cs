@@ -121,8 +121,9 @@ public sealed class WorkOrder : ITenantOwned
     }
 
     /// <summary>
-    /// Moves the work order along a permitted transition. The caller has checked the rules; this refuses anything the table
-    /// does not list, so an invariant cannot be broken by a missing check.
+    /// Moves the work order along a permitted transition. The caller checks the actor, the assignee, the notes and the
+    /// allowed outcomes first (WorkOrderCommands). This refuses what the work order can judge alone: a transition the table
+    /// does not list, a missing outcome for ready-for-collection, and a collector's name that is missing or too long.
     /// </summary>
     public WorkOrderChange MoveTo(
         WorkOrderStatus to, RepairOutcome? outcome, string? collectorName, Guid actorUserId, DateTimeOffset at)
