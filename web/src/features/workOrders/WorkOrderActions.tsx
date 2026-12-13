@@ -31,7 +31,7 @@ function refusalText(error: Error): string {
   return fieldMessages.length > 0 ? fieldMessages.join(" ") : error.title;
 }
 
-function Refusal({ error }: { readonly error: Error | null }) {
+export function Refusal({ error }: { readonly error: Error | null }) {
   return error ? (
     <p role="alert" className="form-error">
       {refusalText(error)}
