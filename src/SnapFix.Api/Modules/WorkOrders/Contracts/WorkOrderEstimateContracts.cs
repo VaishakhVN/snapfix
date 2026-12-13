@@ -101,6 +101,16 @@ public enum AuthorityEnd
 public sealed record EndedEstimate(int Number, long Version, string Currency, decimal PayableMax);
 
 /// <summary>
+/// Which work orders have an open estimate: a Confirmed one, which the customer has been given and has not decided (ADR 0026,
+/// section 6). The work order list filters on it, so the list stays one query; Estimates implements it.
+/// </summary>
+public interface IOpenEstimates
+{
+    /// <summary>The shop's work orders that have a Confirmed estimate.</summary>
+    Task<IReadOnlyList<Guid>> ReadWorkOrderIdsAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// The gates WorkOrders declares for its own status changes (ADR 0026, section 12). Estimates implements them; WorkOrders never
 /// refers to Estimates' internals and never writes an estimate table.
 /// </summary>

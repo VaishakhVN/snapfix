@@ -42,22 +42,22 @@ internal static class ApprovalScenario
 
     /// <summary>A work order checked in, assigned to the technician, and diagnosing.</summary>
     internal static async Task<WorkOrderState> DiagnosingAsync(
-        BookingTests.BookingShop shop, ApiClient owner, ApiClient technician, string technicianEmail)
+        BookingTests.BookingShop shop, ApiClient owner, ApiClient technician, string technicianEmail, int hour = 10)
     {
-        var work = await CheckedInAsync(shop, owner);
+        var work = await CheckedInAsync(shop, owner, hour);
         var assigned = await ExpectChangedAsync(await AssignAsync(owner, work.Id, await AccountIdAsync(owner, technicianEmail), work.Version));
         return await ExpectChangedAsync(await TransitionAsync(technician, work.Id, "Diagnosing", assigned.Version));
     }
 
-    /// <summary>A work order diagnosing, with its pricing terms set and one priced estimate confirmed.</summary>
+    /// <summary>A work order diagnosing, with its pricing terms set and one priced estimate confirmed. The hour is the appointment's.</summary>
     internal static async Task<(Guid Work, EstimateResponse Estimate)> ConfirmedAsync(
-        IntegrationFixture fixture, BookingTests.BookingShop shop, ApiClient owner, TimeSpan? validFor = null)
+        IntegrationFixture fixture, BookingTests.BookingShop shop, ApiClient owner, TimeSpan? validFor = null, int hour = 10)
     {
         await SetTermsAsync(owner);
         var technicianEmail = await shop.Account.AddStaffAsync(fixture.Api.Services);
         using var technician = await shop.SignInAsync(technicianEmail);
         await technician.RefreshAntiforgeryTokenAsync(Ct);
-        var diagnosing = await DiagnosingAsync(shop, owner, technician, technicianEmail);
+        var diagnosing = await DiagnosingAsync(shop, owner, technician, technicianEmail, hour);
         return (diagnosing.Id, await QuoteAsync(owner, diagnosing.Id, validFor));
     }
 

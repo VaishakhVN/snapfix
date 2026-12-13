@@ -104,17 +104,20 @@ public static class WorkOrderEndpoints
     }
 
     /// <summary>
-    /// Work orders, newest check-in first, filtered by status and by technician. Customer addresses are in the response only.
+    /// Work orders, newest check-in first, filtered by status, by technician, and by whether they wait on an approval (an open
+    /// Confirmed estimate). Customer addresses are in the response only.
     /// </summary>
     internal static async Task<Results<Ok<WorkOrderList>, ValidationProblem>> List(
         string[]? status,
         Guid? technicianId,
         bool? unassigned,
         bool? assignedToMe,
+        bool? awaitingApproval,
         AppDbContext db,
         IAppointmentCheckIn appointments,
         IBookingConversations conversations,
         IStaffDirectory staff,
+        IOpenEstimates openEstimates,
         ClaimsPrincipal user,
         HttpResponse response,
         CancellationToken cancellationToken)
@@ -154,6 +157,13 @@ public static class WorkOrderEndpoints
         else if (assignedToMe == true)
         {
             query = query.Where(w => w.TechnicianUserId == caller);
+        }
+
+        if (awaitingApproval == true)
+        {
+            // In the database and before the page is cut, so the page and hasMore count only the work orders that wait.
+            var waiting = (await openEstimates.ReadWorkOrderIdsAsync(cancellationToken)).ToArray();
+            query = query.Where(w => waiting.Contains(w.Id));
         }
 
         var rows = await query

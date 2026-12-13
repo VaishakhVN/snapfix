@@ -35,8 +35,19 @@ internal static class RepairScenario
     public static async Task<WorkOrderState> CheckedInAsync(
         BookingTests.BookingShop shop, ApiClient desk, int hour = 10, Guid? conversation = null)
     {
-        var conversationId = conversation ?? shop.Conversation;
         var service = await shop.AddServiceAsync(60);
+        var workOrder = await CheckedInForServiceAsync(shop, desk, service, hour, conversation);
+        return await ReadStateAsync(desk, workOrder);
+    }
+
+    /// <summary>
+    /// The same check-in for a service the caller already added, returning the work order's ID. A list of many work orders reuses one
+    /// service this way instead of adding one for each.
+    /// </summary>
+    public static async Task<Guid> CheckedInForServiceAsync(
+        BookingTests.BookingShop shop, ApiClient desk, Guid service, int hour = 10, Guid? conversation = null)
+    {
+        var conversationId = conversation ?? shop.Conversation;
         var proposal = await shop.ProposeAsync(service, hour, 0, conversationId);
         var confirmed = await shop.ConfirmAsync(proposal, await shop.SelectionAsync(proposal));
         var appointment = confirmed.AppointmentId!.Value;
@@ -46,8 +57,7 @@ internal static class RepairScenario
         var checkIn = await desk.Http.PostAsJsonAsync(
             $"/api/appointments/{appointment}/check-in", new CheckInRequest(reviewed), Ct);
         Assert.Equal(HttpStatusCode.Created, checkIn.StatusCode);
-        var created = (await checkIn.Content.ReadFromJsonAsync<CheckInResponse>(Ct))!;
-        return await ReadStateAsync(desk, created.Id);
+        return (await checkIn.Content.ReadFromJsonAsync<CheckInResponse>(Ct))!.Id;
     }
 
     /// <summary>The account ID of an owner or staff member, read from the list of people who may be given work.</summary>
