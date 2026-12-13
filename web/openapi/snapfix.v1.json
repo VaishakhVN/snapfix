@@ -5787,8 +5787,10 @@
           "sessionId",
           "idleExpiresAt",
           "absoluteExpiresAt",
+          "estimateId",
           "number",
           "version",
+          "pricingVersion",
           "currency",
           "chargeMode",
           "noChargeReason",
@@ -5798,6 +5800,8 @@
           "taxLabel",
           "subtotalMin",
           "subtotalMax",
+          "taxMin",
+          "taxMax",
           "payableMin",
           "payableMax",
           "validUntil",
@@ -5818,6 +5822,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "estimateId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "number": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -5833,6 +5841,14 @@
               "string"
             ],
             "format": "int64"
+          },
+          "pricingVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "currency": {
             "type": "string"
@@ -5875,6 +5891,22 @@
             "format": "double"
           },
           "subtotalMax": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "taxMin": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "taxMax": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "number",
@@ -6607,6 +6639,7 @@
           "endedAt",
           "supersededByEstimateId",
           "withdrawnReason",
+          "approvalSessionOpen",
           "lines"
         ],
         "type": "object",
@@ -6797,6 +6830,9 @@
               "null",
               "string"
             ]
+          },
+          "approvalSessionOpen": {
+            "type": "boolean"
           },
           "lines": {
             "type": "array",
@@ -8441,7 +8477,8 @@
           "estimateVersion",
           "estimateCurrency",
           "estimatePayableMax",
-          "estimateSupersededNumber"
+          "estimateSupersededNumber",
+          "closedReason"
         ],
         "type": "object",
         "properties": {
@@ -8544,6 +8581,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "closedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "One change in a work order's timeline. It holds no note text: Guid? WorkOrderEventItem.NoteId refers to the note."

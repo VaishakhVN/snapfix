@@ -34,13 +34,24 @@ public enum EstimateTimelineKind
     /// <summary>An approval session was started for a counter device.</summary>
     ApprovalSent,
 
-    /// <summary>An approval session was closed without a decision, by the device or by staff.</summary>
+    /// <summary>An approval session was closed without a decision, by the device or by staff. It names why (<see cref="ApprovalClosedReason"/>).</summary>
     ApprovalClosed,
+}
+
+/// <summary>Why an approval session was closed without a decision. The same vocabulary as the session's closed reason (ADR 0026, section 15).</summary>
+public enum ApprovalClosedReason
+{
+    /// <summary>The counter device closed its session.</summary>
+    Closed,
+
+    /// <summary>Staff cancelled the session.</summary>
+    Cancelled,
 }
 
 /// <summary>
 /// One estimate change for the timeline. It carries the estimate's number and version, and for a confirmed estimate its currency
-/// and price limit. A device's change carries the device account. It never carries line text, a name or a note (ADR 0026, section 15).
+/// and price limit. A device's change carries the device account. An approval closed without a decision carries its reason.
+/// It never carries line text, a name or a note (ADR 0026, section 15).
 /// </summary>
 public sealed record EstimateTimelineEntry(
     EstimateTimelineKind Kind,
@@ -49,7 +60,8 @@ public sealed record EstimateTimelineEntry(
     string? Currency,
     decimal? PayableMax,
     int? SupersededNumber,
-    Guid? CounterDeviceUserId = null);
+    Guid? CounterDeviceUserId = null,
+    ApprovalClosedReason? ClosedReason = null);
 
 /// <summary>
 /// What the Estimates module asks of a work order: its lock, and the timeline. The work order's rules stay with WorkOrders, so

@@ -1428,10 +1428,14 @@ export interface components {
             idleExpiresAt: string;
             /** Format: date-time */
             absoluteExpiresAt: string;
+            /** Format: uuid */
+            estimateId: string;
             /** Format: int32 */
             number: number | string;
             /** Format: int64 */
             version: number | string;
+            /** Format: int32 */
+            pricingVersion: number | string;
             currency: string;
             chargeMode: string;
             noChargeReason: null | string;
@@ -1444,6 +1448,10 @@ export interface components {
             subtotalMin: number | string;
             /** Format: double */
             subtotalMax: number | string;
+            /** Format: double */
+            taxMin: number | string;
+            /** Format: double */
+            taxMax: number | string;
             /** Format: double */
             payableMin: number | string;
             /** Format: double */
@@ -1739,6 +1747,7 @@ export interface components {
             /** Format: uuid */
             supersededByEstimateId: null | string;
             withdrawnReason: null | string;
+            approvalSessionOpen: boolean;
             lines: components["schemas"]["EstimateLineResponse"][];
         };
         HttpValidationProblemDetails: {
@@ -2323,6 +2332,7 @@ export interface components {
             estimatePayableMax: null | number | string;
             /** Format: int32 */
             estimateSupersededNumber: null | number | string;
+            closedReason: null | string;
         };
         /** @description Work orders, newest check-in first. HasMore says whether more exist. */
         WorkOrderList: {

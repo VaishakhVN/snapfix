@@ -282,6 +282,9 @@ public sealed class ApprovalTests(IntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.NotFound, (await device.Http.GetAsync("/api/counter/approval", Ct)).StatusCode);
         Assert.Equal("Cancelled", await ScalarAsync(shop, $"SELECT closed_reason FROM counter_approval_sessions WHERE id = '{session}'"));
         Assert.Equal("ApprovalClosed", (await EventKindsAsync(shop, work))[^1]);
+        Assert.Equal("Cancelled", await ScalarAsync(shop,
+            $"SELECT closed_reason FROM work_order_events WHERE work_order_id = '{work}' AND kind = 'ApprovalClosed'"));
+        Assert.Equal("Cancelled", (await ClosedReasonsAsync(owner, work)).Single());
     }
 
     [Fact]
@@ -301,6 +304,9 @@ public sealed class ApprovalTests(IntegrationFixture fixture)
         Assert.Equal(HttpStatusCode.NotFound, (await DecideAsync(device, session, "approve", view.Digest, Guid.NewGuid())).StatusCode);
         Assert.Equal("Closed", await ScalarAsync(shop, $"SELECT closed_reason FROM counter_approval_sessions WHERE id = '{session}'"));
         Assert.Equal("ApprovalClosed", (await EventKindsAsync(shop, work))[^1]);
+        Assert.Equal("Closed", await ScalarAsync(shop,
+            $"SELECT closed_reason FROM work_order_events WHERE work_order_id = '{work}' AND kind = 'ApprovalClosed'"));
+        Assert.Equal("Closed", (await ClosedReasonsAsync(owner, work)).Single());
     }
 
     [Fact]
@@ -406,6 +412,64 @@ public sealed class ApprovalTests(IntegrationFixture fixture)
         Assert.NotEqual(0, bits & 32);
     }
 
+    [Fact]
+    public async Task The_counter_response_carries_the_digest_inputs()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var (work, estimate) = await ConfirmedAsync(shop, owner);
+        var (_, device) = await StartSessionAsync(shop, owner, work, estimate, await shop.Account.AddCounterDeviceAsync(fixture.Api.Services));
+
+        var view = await ExpectOkAsync<CounterApprovalResponse>(await device.Http.GetAsync("/api/counter/approval", Ct));
+
+        Assert.Equal(estimate.Id, view.EstimateId);
+        Assert.Equal(estimate.PricingVersion, view.PricingVersion);
+        Assert.Equal(estimate.TaxMin, view.TaxMin);
+        Assert.Equal(estimate.TaxMax, view.TaxMax);
+        Assert.Equal(estimate.Digest, view.Digest);
+    }
+
+    [Fact]
+    public async Task The_open_session_flag_follows_the_session()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var (work, estimate) = await ConfirmedAsync(shop, owner);
+        var deviceEmail = await shop.Account.AddCounterDeviceAsync(fixture.Api.Services);
+        Assert.False(await OpenFlagAsync(owner, work, estimate));
+
+        var (session, device) = await StartSessionAsync(shop, owner, work, estimate, deviceEmail);
+        Assert.True(await OpenFlagAsync(owner, work, estimate));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await device.Http.PostAsync($"/api/counter/approval/{session}/close", null, Ct)).StatusCode);
+        Assert.False(await OpenFlagAsync(owner, work, estimate));
+
+        await StartSessionAsync(shop, owner, work, estimate, deviceEmail);
+        Assert.True(await OpenFlagAsync(owner, work, estimate));
+
+        var cancelled = await owner.Http.PostAsJsonAsync(
+            $"/api/estimates/{estimate.Id}/approval-sessions/cancel", new CancelApprovalRequest(await VersionAsync(owner, work)), Ct);
+        Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
+        Assert.False(await OpenFlagAsync(owner, work, estimate));
+    }
+
+    [Fact]
+    public async Task The_database_names_a_close_reason_only_for_an_approval_closed_event()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var (work, estimate) = await ConfirmedAsync(shop, owner);
+        var (session, device) = await StartSessionAsync(shop, owner, work, estimate, await shop.Account.AddCounterDeviceAsync(fixture.Api.Services));
+        Assert.Equal(HttpStatusCode.NoContent, (await device.Http.PostAsync($"/api/counter/approval/{session}/close", null, Ct)).StatusCode);
+
+        // Each copy breaks only the reason check: an approval closure with no reason, and another kind that names one.
+        Assert.Equal("ck_work_order_events_closed_reason", await RefusedConstraintAsync(shop, CopyOfClosureSql(work, "kind", "NULL")));
+        Assert.Equal("ck_work_order_events_closed_reason", await RefusedConstraintAsync(shop, CopyOfClosureSql(work, "'ApprovalSent'", "'Closed'")));
+    }
+
     /// <summary>Starts an approval session for the estimate on the device account, and signs the device in.</summary>
     private Task<(Guid Session, ApiClient Device)> StartSessionAsync(
         BookingTests.BookingShop shop, ApiClient owner, Guid work, EstimateResponse estimate, string deviceEmail) =>
@@ -445,6 +509,35 @@ public sealed class ApprovalTests(IntegrationFixture fixture)
 
     private async Task<string> ScalarAsync(BookingTests.BookingShop shop, string sql) =>
         await fixture.ReadAsTenantAsync(shop.TenantId, sql, Ct);
+
+    /// <summary>The close reasons of the work order's approval closures, in version order, as the timeline returns them.</summary>
+    private static async Task<string?[]> ClosedReasonsAsync(ApiClient owner, Guid work) =>
+        (await DetailAsync(owner, work)).Events.Where(e => e.Kind == "ApprovalClosed").Select(e => e.ClosedReason).ToArray();
+
+    /// <summary>Whether the estimate's list reports an open approval session.</summary>
+    private static async Task<bool> OpenFlagAsync(ApiClient owner, Guid work, EstimateResponse estimate) =>
+        (await ExpectOkAsync<EstimateList>(await owner.Http.GetAsync($"/api/work-orders/{work}/estimates", Ct)))
+            .Items.Single(e => e.Id == estimate.Id).ApprovalSessionOpen;
+
+    /// <summary>An insert that copies the work order's approval closure as a new event, with the given kind and close reason.</summary>
+    private static string CopyOfClosureSql(Guid work, string kind, string reason) => $"""
+        INSERT INTO work_order_events (tenant_id, work_order_id, version, kind, actor_user_id, occurred_at, from_status, to_status,
+          technician_before, technician_after, outcome, note_id, estimate_number, estimate_version, estimate_currency,
+          estimate_payable_max, estimate_superseded_number, counter_device_user_id, closed_reason)
+        SELECT tenant_id, work_order_id, (SELECT max(version) + 1 FROM work_order_events WHERE work_order_id = '{work}'),
+          {kind}, actor_user_id, occurred_at, from_status, to_status, technician_before, technician_after, outcome, note_id,
+          estimate_number, estimate_version, estimate_currency, estimate_payable_max, estimate_superseded_number,
+          counter_device_user_id, {reason}
+        FROM work_order_events WHERE work_order_id = '{work}' AND kind = 'ApprovalClosed'
+        """;
+
+    /// <summary>The name of the constraint the database refused, run in its own tenant transaction.</summary>
+    private async Task<string?> RefusedConstraintAsync(BookingTests.BookingShop shop, string sql)
+    {
+        await using var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => connection.ExecuteAsync(sql, Ct));
+        return error.ConstraintName;
+    }
 
     /// <summary>The SQLSTATE of the statement the database refused, run in its own tenant transaction.</summary>
     private async Task<string> RefusedAsync(BookingTests.BookingShop shop, string sql)

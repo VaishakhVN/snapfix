@@ -407,6 +407,13 @@ public static class EstimateEndpoints
             .Distinct()
             .ToList();
         var emails = await staff.ReadEmailsAsync(people, cancellationToken);
+        // A session is open when it is unclosed and unexpired: the test the cancel path applies (ADR 0026, section 9).
+        var openSessions = ids.Count == 0
+            ? []
+            : await db.CounterApprovalSessions.AsNoTracking()
+                .Where(s => s.TenantId == tenantId && ids.Contains(s.EstimateId) && s.ClosedAt == null)
+                .ToListAsync(cancellationToken);
+        var approvalOpen = openSessions.Where(s => s.IsOpenAt(now)).Select(s => s.EstimateId).ToHashSet();
 
         return [.. estimates.Select(e => new EstimateResponse(
             e.Id,
@@ -437,6 +444,7 @@ public static class EstimateEndpoints
             e.EndedAt,
             e.SupersededByEstimateId,
             e.WithdrawnReason,
+            approvalOpen.Contains(e.Id),
             [.. lines.Where(l => l.EstimateId == e.Id).Select(l => new EstimateLineResponse(
                 l.Position, l.Kind.ToString(), l.Description, l.ServiceId, l.Quantity, l.UnitMin, l.UnitMax, l.LineMin, l.LineMax))]))];
     }

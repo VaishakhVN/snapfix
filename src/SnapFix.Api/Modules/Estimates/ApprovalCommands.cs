@@ -193,7 +193,7 @@ internal sealed class ApprovalCommands(
             work.Id,
             new EstimateTimelineEntry(
                 EstimateTimelineKind.ApprovalClosed, estimate.Number, estimate.Version, estimate.Currency, estimate.PayableMax, null,
-                session.CounterDeviceUserId),
+                session.CounterDeviceUserId, ApprovalClosedReason.Cancelled),
             staffUserId,
             cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -379,7 +379,7 @@ internal sealed class ApprovalCommands(
             work.Id,
             new EstimateTimelineEntry(
                 EstimateTimelineKind.ApprovalClosed, estimate.Number, estimate.Version, estimate.Currency, estimate.PayableMax, null,
-                counterDeviceUserId),
+                counterDeviceUserId, ApprovalClosedReason.Closed),
             counterDeviceUserId,
             cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -470,8 +470,10 @@ internal sealed class ApprovalCommands(
             session.Id,
             session.IdleExpiresAt,
             session.AbsoluteExpiresAt,
+            estimate.Id,
             estimate.Number,
             estimate.Version,
+            estimate.PricingVersion!.Value,
             estimate.Currency!,
             estimate.ChargeMode.ToString(),
             estimate.NoChargeReason?.ToString(),
@@ -481,6 +483,8 @@ internal sealed class ApprovalCommands(
             estimate.TaxLabel!,
             estimate.SubtotalMin!.Value,
             estimate.SubtotalMax!.Value,
+            estimate.TaxMin!.Value,
+            estimate.TaxMax!.Value,
             estimate.PayableMin!.Value,
             estimate.PayableMax!.Value,
             estimate.ValidUntil!.Value,

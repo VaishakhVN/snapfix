@@ -52,7 +52,7 @@ internal sealed class WorkOrderTimeline(AppDbContext db, ITenantContext tenant, 
         };
         var change = work.RecordEstimateChange(
             kind, entry.EstimateNumber, entry.EstimateVersion, entry.Currency, entry.PayableMax, entry.SupersededNumber,
-            actorUserId, time.GetUtcNow(), entry.CounterDeviceUserId);
+            actorUserId, time.GetUtcNow(), entry.CounterDeviceUserId, entry.ClosedReason);
         db.Add(change.Event);
     }
 

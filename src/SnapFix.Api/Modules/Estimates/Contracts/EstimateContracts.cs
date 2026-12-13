@@ -82,6 +82,7 @@ public sealed record EstimateResponse(
     DateTimeOffset? EndedAt,
     Guid? SupersededByEstimateId,
     string? WithdrawnReason,
+    bool ApprovalSessionOpen,
     IReadOnlyList<EstimateLineResponse> Lines);
 
 /// <summary>A work order's estimates, newest first.</summary>

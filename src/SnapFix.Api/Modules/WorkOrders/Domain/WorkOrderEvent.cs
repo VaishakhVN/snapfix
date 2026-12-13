@@ -42,7 +42,7 @@ public sealed class WorkOrderEvent : ITenantOwned
         Guid tenantId, Guid workOrderId, long version, WorkOrderEventKind kind, Guid actorUserId, DateTimeOffset occurredAt,
         WorkOrderStatus? fromStatus, WorkOrderStatus? toStatus, Guid? technicianBefore, Guid? technicianAfter,
         RepairOutcome? outcome, Guid? noteId, int? estimateNumber, long? estimateVersion, string? estimateCurrency,
-        decimal? estimatePayableMax, int? estimateSupersededNumber, Guid? counterDeviceUserId)
+        decimal? estimatePayableMax, int? estimateSupersededNumber, Guid? counterDeviceUserId, ApprovalClosedReason? closedReason = null)
     {
         TenantId = tenantId;
         WorkOrderId = workOrderId;
@@ -62,6 +62,7 @@ public sealed class WorkOrderEvent : ITenantOwned
         EstimatePayableMax = estimatePayableMax;
         EstimateSupersededNumber = estimateSupersededNumber;
         CounterDeviceUserId = counterDeviceUserId;
+        ClosedReason = closedReason;
     }
 
     public Guid TenantId { get; private set; }
@@ -106,6 +107,9 @@ public sealed class WorkOrderEvent : ITenantOwned
     /// <summary>The counter device's account, for an approval event (PR 2 writes these).</summary>
     public Guid? CounterDeviceUserId { get; private set; }
 
+    /// <summary>Why the approval was closed without a decision, for an ApprovalClosed event.</summary>
+    public ApprovalClosedReason? ClosedReason { get; private set; }
+
     /// <summary>The check-in, which is version 1.</summary>
     public static WorkOrderEvent CheckedIn(Guid tenantId, Guid workOrderId, Guid actorUserId, DateTimeOffset occurredAt) =>
         new(
@@ -144,9 +148,17 @@ public sealed class WorkOrderEvent : ITenantOwned
     /// </summary>
     public static WorkOrderEvent Estimate(
         Guid tenantId, Guid workOrderId, long version, WorkOrderEventKind kind, Guid actorUserId, DateTimeOffset occurredAt,
-        int number, long estimateVersion, string? currency, decimal? payableMax, int? supersededNumber, Guid? counterDeviceUserId) =>
-        new(
+        int number, long estimateVersion, string? currency, decimal? payableMax, int? supersededNumber, Guid? counterDeviceUserId,
+        ApprovalClosedReason? closedReason = null)
+    {
+        if ((kind == WorkOrderEventKind.ApprovalClosed) != (closedReason is not null))
+        {
+            throw new ArgumentException("Only an approval closed without a decision names why it closed.", nameof(closedReason));
+        }
+
+        return new(
             tenantId, workOrderId, version, kind, actorUserId, occurredAt,
             null, null, null, null, null, null, number, estimateVersion, currency, payableMax, supersededNumber,
-            counterDeviceUserId);
+            counterDeviceUserId, closedReason);
+    }
 }

@@ -127,7 +127,7 @@ public sealed class WorkOrder : ITenantOwned
     /// </summary>
     public WorkOrderChange RecordEstimateChange(
         WorkOrderEventKind kind, int number, long estimateVersion, string? currency, decimal? payableMax, int? supersededNumber,
-        Guid actorUserId, DateTimeOffset at, Guid? counterDeviceUserId = null)
+        Guid actorUserId, DateTimeOffset at, Guid? counterDeviceUserId = null, ApprovalClosedReason? closedReason = null)
     {
         if (kind is WorkOrderEventKind.CheckedIn or WorkOrderEventKind.TechnicianAssigned
             or WorkOrderEventKind.NoteAdded or WorkOrderEventKind.StatusChanged)
@@ -138,7 +138,7 @@ public sealed class WorkOrder : ITenantOwned
         var version = Advance(at);
         return new WorkOrderChange(WorkOrderEvent.Estimate(
             TenantId, Id, version, kind, actorUserId, at, number, estimateVersion, currency, payableMax, supersededNumber,
-            counterDeviceUserId));
+            counterDeviceUserId, closedReason));
     }
 
     /// <summary>

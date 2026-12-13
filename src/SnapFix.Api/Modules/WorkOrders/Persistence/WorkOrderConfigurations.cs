@@ -136,6 +136,9 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
                 "estimate_payable_max IS NULL OR (estimate_payable_max >= 0 AND estimate_payable_max <= 999999999999.99)");
             table.HasCheckConstraint(
                 "ck_work_order_events_superseded", "estimate_superseded_number IS NULL OR estimate_superseded_number >= 1");
+            table.HasCheckConstraint(
+                "ck_work_order_events_closed_reason",
+                "(kind = 'ApprovalClosed' AND closed_reason IS NOT NULL AND closed_reason IN ('Closed', 'Cancelled')) OR (kind <> 'ApprovalClosed' AND closed_reason IS NULL)");
 
             // Each kind has exactly the fields it needs, so a row cannot describe a change it did not make.
             table.HasCheckConstraint(
@@ -162,6 +165,7 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
         builder.Property(e => e.Outcome).HasConversion<string>().HasMaxLength(20);
         builder.Property(e => e.EstimateCurrency).HasColumnType("character(3)");
         builder.Property(e => e.EstimatePayableMax).HasColumnType("numeric(14,2)");
+        builder.Property(e => e.ClosedReason).HasConversion<string>().HasMaxLength(20);
         builder.HasOne<WorkOrder>().WithMany()
             .HasForeignKey(e => new { e.TenantId, e.WorkOrderId }).OnDelete(DeleteBehavior.Restrict);
     }

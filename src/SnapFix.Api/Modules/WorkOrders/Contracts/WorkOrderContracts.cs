@@ -61,7 +61,8 @@ public sealed record WorkOrderEventItem(
     long? EstimateVersion,
     string? EstimateCurrency,
     decimal? EstimatePayableMax,
-    int? EstimateSupersededNumber);
+    int? EstimateSupersededNumber,
+    string? ClosedReason);
 
 /// <summary>
 /// A work order with what staff reviewed, its repair so far and what this caller may do now. The <c>Available*</c>,
