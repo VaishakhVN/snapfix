@@ -440,7 +440,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Work orders, newest check-in first. Customer addresses are in the response only. */
+        /** Work orders, newest check-in first, filtered by status and by technician. Customer addresses are in the response only. */
         get: operations["GetWorkOrders"];
         put?: never;
         post?: never;
@@ -457,8 +457,76 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One work order, with the intake as staff reviewed it and the photos linked when it was made. */
+        /** One work order: what staff reviewed, its repair so far, its timeline, and what this caller may do now. The `Available*`, `CanAssign`, `CanAddNote` and `NotesNeeded` fields help the screen; the server checks every request again. */
         get: operations["GetWorkOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders/{id}/assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sets or clears the technician. Owners only (ADR 0025, decision 5). Needs the version the caller saw. */
+        post: operations["AssignWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds a note. Diagnosis and repair notes need the technician; the note's version is the new one. */
+        post: operations["AddWorkOrderNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Moves the work order along a permitted transition, with the outcome or the collector's name it needs. */
+        post: operations["TransitionWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/technicians": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The owner and staff accounts that may be given work. */
+        get: operations["GetTechnicians"];
         put?: never;
         post?: never;
         delete?: never;
@@ -869,6 +937,19 @@ export interface components {
             confirmation: string;
             /** @description What changed since: OutsideHours, Closed, OverCapacity, TimeZoneChanged, OffsetChanged, ServiceArchived, ServiceChanged. The appointment stays until staff cancel it. */
             warnings: string[];
+        };
+        /** @description Assigns a technician, or clears the assignment when TechnicianUserId is null. */
+        AssignRequest: {
+            /**
+             * Format: uuid
+             * @description The owner or staff account, or null to clear the assignment.
+             */
+            technicianUserId: null | string;
+            /**
+             * Format: int64
+             * @description The version the person saw (ADR 0025, decision 7).
+             */
+            expectedVersion: number | string;
         };
         AssistantSettingsResponse: {
             /** @description The shop's switch. Off unless an owner turned it on. */
@@ -1432,6 +1513,13 @@ export interface components {
             /** @description In the order sent. */
             photos: components["schemas"]["PhotoResponse"][];
         };
+        /** @description Adds a note of Kind: Diagnosis, Repair or General. */
+        NoteRequest: {
+            kind: string;
+            body: string;
+            /** Format: int64 */
+            expectedVersion: number | string;
+        };
         /** @description Its link comes from a separate route. */
         PhotoResponse: {
             /** Format: uuid */
@@ -1588,6 +1676,23 @@ export interface components {
             /** @description Whether the provider ID was used before, so that nothing was stored. */
             isDuplicate: boolean;
         };
+        /** @description An owner or staff account that may be given work. */
+        Technician: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            role: string;
+        };
+        /** @description The accounts that may be given work, ordered by email. */
+        TechnicianList: {
+            items: components["schemas"]["Technician"][];
+        };
+        /** @description The technician of a work order, or none. */
+        TechnicianRef: {
+            /** Format: uuid */
+            id: string;
+            email: null | string;
+        };
         TokenAllowanceResponse: {
             /**
              * Format: int64
@@ -1609,6 +1714,14 @@ export interface components {
              * @description What a new call may still reserve. Never below zero.
              */
             remaining: number | string;
+        };
+        /** @description Requests a transition to To, with the outcome or the collector's name it needs. */
+        TransitionRequest: {
+            to: string;
+            /** Format: int64 */
+            expectedVersion: number | string;
+            outcome: null | string;
+            collectorName: null | string;
         };
         UpdateAssistantSettingsRequest: {
             enabled: boolean;
@@ -1715,7 +1828,7 @@ export interface components {
              */
             closesMinute: number;
         };
-        /** @description A work order with what staff reviewed. */
+        /** @description A work order with what staff reviewed, its repair so far and what this caller may do now. The `Available*`, `CanAssign`, `CanAddNote` and `NotesNeeded` fields only help the screen: the server checks every request. */
         WorkOrderDetail: {
             /** Format: uuid */
             id: string;
@@ -1724,6 +1837,8 @@ export interface components {
             /** Format: uuid */
             conversationId: string;
             status: string;
+            /** Format: int64 */
+            version: number | string;
             customerAddress: string;
             isOptedOut: boolean;
             /** Format: date-time */
@@ -1736,11 +1851,76 @@ export interface components {
             device: null | string;
             symptoms: null | string;
             photos: components["schemas"]["LinkedPhoto"][];
+            technician: null | components["schemas"]["TechnicianRef"];
+            outcome: null | string;
+            collectedBy: null | string;
+            /** Format: date-time */
+            collectedAt: null | string;
+            /** Format: date-time */
+            lastChangedAt: string;
+            notes: components["schemas"]["WorkOrderNoteItem"][];
+            events: components["schemas"]["WorkOrderEventItem"][];
+            availableTransitions: string[];
+            canAssign: boolean;
+            canAddNote: string[];
+            notesNeeded: string[];
+        };
+        /** @description One change in a work order's timeline. It holds no note text: Guid? WorkOrderEventItem.NoteId refers to the note. */
+        WorkOrderEventItem: {
+            /** Format: int64 */
+            version: number | string;
+            kind: string;
+            fromStatus: null | string;
+            toStatus: null | string;
+            outcome: null | string;
+            technicianBefore: null | string;
+            technicianAfter: null | string;
+            /** Format: uuid */
+            noteId: null | string;
+            actorEmail: null | string;
+            /** Format: date-time */
+            occurredAt: string;
         };
         /** @description Work orders, newest check-in first. HasMore says whether more exist. */
         WorkOrderList: {
             items: components["schemas"]["WorkOrderSummary"][];
             hasMore: boolean;
+        };
+        /** @description A note on a work order. */
+        WorkOrderNoteItem: {
+            /**
+             * Format: uuid
+             * @description The note.
+             */
+            id: string;
+            /** @description Diagnosis, Repair or General. */
+            kind: string;
+            /** @description The note's text. It is shown to staff only, never logged. */
+            body: string;
+            /** @description Who wrote it. */
+            authorEmail: null | string;
+            /**
+             * Format: date-time
+             * @description When it was written.
+             */
+            createdAt: string;
+            /**
+             * Format: int64
+             * @description The work order's version after the note was added.
+             */
+            version: number | string;
+        };
+        /** @description A work order after a change: its new version and state. */
+        WorkOrderState: {
+            /** Format: uuid */
+            id: string;
+            status: string;
+            /** Format: int64 */
+            version: number | string;
+            outcome: null | string;
+            technician: null | components["schemas"]["TechnicianRef"];
+            /** Format: date-time */
+            lastChangedAt: string;
         };
         /** @description A work order in the list. */
         WorkOrderSummary: {
@@ -1751,6 +1931,9 @@ export interface components {
             /** Format: uuid */
             conversationId: string;
             status: string;
+            /** Format: int64 */
+            version: number | string;
+            outcome: null | string;
             customerAddress: string;
             /** Format: date-time */
             startsAt: string;
@@ -1758,6 +1941,9 @@ export interface components {
             endsAt: string;
             /** Format: date-time */
             checkedInAt: string;
+            /** Format: date-time */
+            lastChangedAt: string;
+            technician: null | components["schemas"]["TechnicianRef"];
         };
     };
     responses: never;
@@ -3546,7 +3732,12 @@ export interface operations {
     };
     GetWorkOrders: {
         parameters: {
-            query?: never;
+            query?: {
+                status?: string[];
+                technicianId?: string;
+                unassigned?: boolean;
+                assignedToMe?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3560,6 +3751,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkOrderList"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -3631,6 +3831,257 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AssignWorkOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderState"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AddWorkOrderNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderNoteItem"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TransitionWorkOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderState"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetTechnicians: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TechnicianList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

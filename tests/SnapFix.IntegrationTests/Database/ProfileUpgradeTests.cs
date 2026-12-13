@@ -324,6 +324,59 @@ public sealed class ProfileUpgradeTests(IntegrationFixture fixture)
         await db.GetService<IMigrator>().MigrateAsync(target, Ct);
     }
 
+    [Fact]
+    public async Task Migrating_gives_each_existing_work_order_its_check_in_event()
+    {
+        // The chain a check-in needs at the previous release: a confirmed appointment from its proposal and offered slot.
+        var (migrator, app) = await fixture.CreateEmptyDatabaseAsync(Ct);
+        await MigrateAsync(migrator, "20261210213038_ClosureChanges");
+        var tenant = await InsertShopAsync(app, "Europe/Berlin", "EUR");
+        var owner = Guid.CreateVersion7();
+        var customer = Guid.CreateVersion7();
+        var contact = Guid.CreateVersion7();
+        var conversation = Guid.CreateVersion7();
+        var service = Guid.CreateVersion7();
+        var slot = Guid.CreateVersion7();
+        var proposal = Guid.CreateVersion7();
+        var appointment = Guid.CreateVersion7();
+        var workOrder = Guid.CreateVersion7();
+        await using (var connection = await OpenAsync(app, tenant))
+        {
+            await using var insert = new NpgsqlCommand(
+                $"""
+                INSERT INTO users (id, tenant_id, user_name, normalized_user_name, email_confirmed, phone_number_confirmed, two_factor_enabled, lockout_enabled, access_failed_count, must_change_password)
+                VALUES ('{owner}', '{tenant}', 'owner-{owner:N}', 'OWNER-{owner:N}', false, false, false, false, 0, false);
+                INSERT INTO customers (id, tenant_id, created_at) VALUES ('{customer}', '{tenant}', now());
+                INSERT INTO customer_contacts (id, tenant_id, customer_id, channel, address)
+                VALUES ('{contact}', '{tenant}', '{customer}', 'Simulated', '+15550100');
+                INSERT INTO conversations (id, tenant_id, contact_id, last_activity_at) VALUES ('{conversation}', '{tenant}', '{contact}', now());
+                INSERT INTO services (id, tenant_id, name, duration_minutes, price_min, price_max, price_currency, version)
+                VALUES ('{service}', '{tenant}', 'Repair', 60, NULL, NULL, NULL, 1);
+                INSERT INTO offered_slots (id, tenant_id, conversation_id, service_id, offered_at, duration_minutes, service_name, estimate_kind, end_offset_seconds, ends_at, start_offset_seconds, starts_at, time_zone)
+                VALUES ('{slot}', '{tenant}', '{conversation}', '{service}', '2026-12-12T08:00:00Z', 60, 'Repair', 'Unpriced', 3600, '2026-12-14T10:00:00Z', 3600, '2026-12-14T09:00:00Z', 'Europe/Berlin');
+                INSERT INTO appointment_proposals (id, tenant_id, conversation_id, offered_slot_id, service_id, status, created_at, decided_by_user_id, decided_at, duration_minutes, service_name, estimate_kind, end_offset_seconds, ends_at, start_offset_seconds, starts_at, time_zone)
+                VALUES ('{proposal}', '{tenant}', '{conversation}', '{slot}', '{service}', 'Confirmed', '2026-12-12T08:00:00Z', '{owner}', '2026-12-12T08:05:00Z', 60, 'Repair', 'Unpriced', 3600, '2026-12-14T10:00:00Z', 3600, '2026-12-14T09:00:00Z', 'Europe/Berlin');
+                INSERT INTO appointments (id, tenant_id, conversation_id, proposal_id, service_id, status, confirmed_by_user_id, confirmed_at, duration_minutes, service_name, estimate_kind, end_offset_seconds, ends_at, start_offset_seconds, starts_at, time_zone)
+                VALUES ('{appointment}', '{tenant}', '{conversation}', '{proposal}', '{service}', 'Confirmed', '{owner}', '2026-12-12T08:05:00Z', 60, 'Repair', 'Unpriced', 3600, '2026-12-14T10:00:00Z', 3600, '2026-12-14T09:00:00Z', 'Europe/Berlin');
+                INSERT INTO work_orders (id, tenant_id, appointment_id, conversation_id, customer_id, reviewed_through_sequence, status, checked_in_by_user_id, checked_in_at)
+                VALUES ('{workOrder}', '{tenant}', '{appointment}', '{conversation}', '{customer}', 0, 'Intake', '{owner}', '2026-12-14T08:45:00Z');
+                COMMIT;
+                """, connection);
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        await MigrateAsync(migrator, target: null);
+
+        Assert.Equal("1/1/1/Intake/true", await ScalarAsync(app, tenant, """
+            SELECT (SELECT count(*) FROM work_orders) || '/' || version || '/' || status_version || '/' || status || '/' || (last_changed_at = checked_in_at)
+            FROM work_orders
+            """));
+        Assert.Equal($"1/1/CheckedIn/Intake/{owner}/true", await ScalarAsync(app, tenant, """
+            SELECT (SELECT count(*) FROM work_order_events) || '/' || version || '/' || kind || '/' || to_status || '/' || actor_user_id || '/' || (occurred_at = (SELECT checked_in_at FROM work_orders))
+            FROM work_order_events
+            """));
+    }
+
     /// <summary>Inserts a tenant and, when a zone is given, its profile, using only Milestone 1 columns.</summary>
     private static async Task<Guid> InsertShopAsync(string app, string? zone, string? currency, bool isActive = true)
     {

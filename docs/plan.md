@@ -338,7 +338,7 @@ scripted assistant remains, for tests only.
 | M7 — Azure deployment | Optional, not numbered: **hosted deployment** | It has a recurring cost. Every obligation it held is mapped below; none is dropped |
 | M8+ — Real channel, then the operations features | **M8+** (unchanged) | A real channel's cost is the shop's, not the owner's |
 
-**Proposed 2026-12-12, awaiting the owner's approval:** [`roadmap.md`](roadmap.md) sets out M8 to M15 with their dependencies.
+**Roadmap approved by the owner, 2026-12-12:** [`roadmap.md`](roadmap.md) sets out M8 to M15 with their dependencies.
 Its M8 is the repair lifecycle ([ADR 0025](adr/0025-repair-lifecycle-and-technicians.md)). The real channel that this table
 calls "M8+" moves to M10, and the live AI to M11.
 

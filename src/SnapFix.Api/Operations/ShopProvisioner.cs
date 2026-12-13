@@ -3,6 +3,7 @@ using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Conversations.Domain;
 using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Modules.Identity.Contracts;
 using SnapFix.Api.Modules.Shops.Domain;
 
 namespace SnapFix.Api.Operations;

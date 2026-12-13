@@ -2009,6 +2009,15 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("checked_in_by_user_id");
 
+                    b.Property<DateTimeOffset?>("CollectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("collected_at");
+
+                    b.Property<string>("CollectedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("collected_by_name");
+
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid")
                         .HasColumnName("conversation_id");
@@ -2016,6 +2025,15 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
+
+                    b.Property<DateTimeOffset>("LastChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_changed_at");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("outcome");
 
                     b.Property<long>("ReviewedThroughSequence")
                         .HasColumnType("bigint")
@@ -2027,8 +2045,23 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.Property<long>("StatusVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("status_version");
+
+                    b.Property<Guid?>("TechnicianUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("technician_user_id");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
                     b.HasKey("TenantId", "Id")
                         .HasName("pk_work_orders");
+
+                    b.HasIndex("TechnicianUserId")
+                        .HasDatabaseName("ix_work_orders_technician_user_id");
 
                     b.HasIndex("TenantId", "AppointmentId")
                         .IsUnique()
@@ -2043,11 +2076,158 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "CheckedInAt", "Id")
                         .HasDatabaseName("ix_work_orders_tenant_id_checked_in_at_id");
 
+                    b.HasIndex("TenantId", "Status", "CheckedInAt", "Id")
+                        .HasDatabaseName("ix_work_orders_tenant_id_status_checked_in_at_id");
+
+                    b.HasIndex("TenantId", "TechnicianUserId", "CheckedInAt", "Id")
+                        .HasDatabaseName("ix_work_orders_tenant_id_technician_user_id_checked_in_at_id");
+
                     b.ToTable("work_orders", null, t =>
                         {
+                            t.HasCheckConstraint("ck_work_orders_collected", "(status IN ('Collected', 'Closed')) = (collected_by_name IS NOT NULL AND collected_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_work_orders_collector_name", "collected_by_name IS NULL OR char_length(collected_by_name) BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_work_orders_outcome", "outcome IS NULL OR outcome IN ('Repaired', 'NotRepaired')");
+
+                            t.HasCheckConstraint("ck_work_orders_outcome_finished", "(status IN ('ReadyForCollection', 'Collected', 'Closed')) = (outcome IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_work_orders_reviewed", "reviewed_through_sequence >= 0");
 
-                            t.HasCheckConstraint("ck_work_orders_status", "status IN ('Intake')");
+                            t.HasCheckConstraint("ck_work_orders_status", "status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed')");
+
+                            t.HasCheckConstraint("ck_work_orders_versions", "version >= 1 AND status_version >= 1 AND status_version <= version");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrderEvent", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("from_status");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("NoteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("note_id");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("outcome");
+
+                    b.Property<Guid?>("TechnicianAfter")
+                        .HasColumnType("uuid")
+                        .HasColumnName("technician_after");
+
+                    b.Property<Guid?>("TechnicianBefore")
+                        .HasColumnType("uuid")
+                        .HasColumnName("technician_before");
+
+                    b.Property<string>("ToStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("to_status");
+
+                    b.HasKey("TenantId", "WorkOrderId", "Version")
+                        .HasName("pk_work_order_events");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_work_order_events_actor_user_id");
+
+                    b.ToTable("work_order_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_work_order_events_kind", "kind IN ('CheckedIn', 'TechnicianAssigned', 'NoteAdded', 'StatusChanged')");
+
+                            t.HasCheckConstraint("ck_work_order_events_outcome", "outcome IS NULL OR outcome IN ('Repaired', 'NotRepaired')");
+
+                            t.HasCheckConstraint("ck_work_order_events_shape", "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake') OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after) OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL) OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL AND from_status <> to_status)");
+
+                            t.HasCheckConstraint("ck_work_order_events_statuses", "(from_status IS NULL OR from_status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed')) AND (to_status IS NULL OR to_status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed'))");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrderNote", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AuthorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_user_id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("body");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_work_order_notes");
+
+                    b.HasIndex("AuthorUserId")
+                        .HasDatabaseName("ix_work_order_notes_author_user_id");
+
+                    b.HasIndex("TenantId", "WorkOrderId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ix_work_order_notes_tenant_id_work_order_id_version");
+
+                    b.ToTable("work_order_notes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_work_order_notes_body", "char_length(body) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("ck_work_order_notes_kind", "kind IN ('Diagnosis', 'Repair', 'General')");
+
+                            t.HasCheckConstraint("ck_work_order_notes_version", "version >= 2");
                         });
                 });
 
@@ -2454,6 +2634,12 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", b =>
                 {
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("TechnicianUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_work_orders_asp_net_users_technician_user_id");
+
                     b.HasOne("SnapFix.Api.Modules.Scheduling.Domain.Appointment", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "AppointmentId")
@@ -2474,6 +2660,40 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_work_orders_customers_tenant_id_customer_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrderEvent", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_order_events_asp_net_users_actor_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_order_events_work_orders_tenant_id_work_order_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrderNote", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_order_notes_asp_net_users_author_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_order_notes_work_orders_tenant_id_work_order_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrderPhoto", b =>

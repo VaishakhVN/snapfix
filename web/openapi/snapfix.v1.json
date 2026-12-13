@@ -2138,8 +2138,42 @@
         "tags": [
           "WorkOrders"
         ],
-        "summary": "Work orders, newest check-in first. Customer addresses are in the response only.",
+        "summary": "Work orders, newest check-in first, filtered by status and by technician. Customer addresses are in the response only.",
         "operationId": "GetWorkOrders",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "technicianId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unassigned",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "assignedToMe",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "401": {
             "description": "Unauthorized",
@@ -2171,6 +2205,16 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -2189,7 +2233,7 @@
         "tags": [
           "WorkOrders"
         ],
-        "summary": "One work order, with the intake as staff reviewed it and the photos linked when it was made.",
+        "summary": "One work order: what staff reviewed, its repair so far, its timeline, and what this caller may do now. The `Available*`, `CanAssign`, `CanAddNote` and `NotesNeeded` fields help the screen; the server checks every request again.",
         "operationId": "GetWorkOrder",
         "parameters": [
           {
@@ -2239,6 +2283,323 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work-orders/{id}/assignment": {
+      "post": {
+        "tags": [
+          "WorkOrders"
+        ],
+        "summary": "Sets or clears the technician. Owners only (ADR 0025, decision 5). Needs the version the caller saw.",
+        "operationId": "AssignWorkOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work-orders/{id}/notes": {
+      "post": {
+        "tags": [
+          "WorkOrders"
+        ],
+        "summary": "Adds a note. Diagnosis and repair notes need the technician; the note's version is the new one.",
+        "operationId": "AddWorkOrderNote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderNoteItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work-orders/{id}/transitions": {
+      "post": {
+        "tags": [
+          "WorkOrders"
+        ],
+        "summary": "Moves the work order along a permitted transition, with the outcome or the collector's name it needs.",
+        "operationId": "TransitionWorkOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/technicians": {
+      "get": {
+        "tags": [
+          "WorkOrders"
+        ],
+        "summary": "The owner and staff accounts that may be given work.",
+        "operationId": "GetTechnicians",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TechnicianList"
                 }
               }
             }
@@ -3735,6 +4096,33 @@
           }
         }
       },
+      "AssignRequest": {
+        "required": [
+          "technicianUserId",
+          "expectedVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "technicianUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The owner or staff account, or null to clear the assignment.",
+            "format": "uuid"
+          },
+          "expectedVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The version the person saw (ADR 0025, decision 7).",
+            "format": "int64"
+          }
+        },
+        "description": "Assigns a technician, or clears the assignment when TechnicianUserId is null."
+      },
       "AssistantSettingsResponse": {
         "required": [
           "enabled",
@@ -5117,6 +5505,31 @@
           }
         }
       },
+      "NoteRequest": {
+        "required": [
+          "kind",
+          "body",
+          "expectedVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "expectedVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        },
+        "description": "Adds a note of Kind: Diagnosis, Repair or General."
+      },
       "PhotoResponse": {
         "required": [
           "id",
@@ -5554,6 +5967,62 @@
           }
         }
       },
+      "Technician": {
+        "required": [
+          "id",
+          "email",
+          "role"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "description": "An owner or staff account that may be given work."
+      },
+      "TechnicianList": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Technician"
+            }
+          }
+        },
+        "description": "The accounts that may be given work, ordered by email."
+      },
+      "TechnicianRef": {
+        "required": [
+          "id",
+          "email"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "The technician of a work order, or none."
+      },
       "TokenAllowanceResponse": {
         "required": [
           "limit",
@@ -5600,6 +6069,41 @@
             "format": "int64"
           }
         }
+      },
+      "TransitionRequest": {
+        "required": [
+          "to",
+          "expectedVersion",
+          "outcome",
+          "collectorName"
+        ],
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string"
+          },
+          "expectedVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "collectorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Requests a transition to To, with the outcome or the collector's name it needs."
       },
       "UpdateAssistantSettingsRequest": {
         "required": [
@@ -5852,6 +6356,7 @@
           "appointmentId",
           "conversationId",
           "status",
+          "version",
           "customerAddress",
           "isOptedOut",
           "startsAt",
@@ -5860,7 +6365,18 @@
           "checkedInBy",
           "device",
           "symptoms",
-          "photos"
+          "photos",
+          "technician",
+          "outcome",
+          "collectedBy",
+          "collectedAt",
+          "lastChangedAt",
+          "notes",
+          "events",
+          "availableTransitions",
+          "canAssign",
+          "canAddNote",
+          "notesNeeded"
         ],
         "type": "object",
         "properties": {
@@ -5878,6 +6394,14 @@
           },
           "status": {
             "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           },
           "customerAddress": {
             "type": "string"
@@ -5920,9 +6444,151 @@
             "items": {
               "$ref": "#/components/schemas/LinkedPhoto"
             }
+          },
+          "technician": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TechnicianRef"
+              }
+            ]
+          },
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "collectedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "collectedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastChangedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkOrderNoteItem"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkOrderEventItem"
+            }
+          },
+          "availableTransitions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "canAssign": {
+            "type": "boolean"
+          },
+          "canAddNote": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notesNeeded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
-        "description": "A work order with what staff reviewed."
+        "description": "A work order with what staff reviewed, its repair so far and what this caller may do now. The `Available*`, `CanAssign`, `CanAddNote` and `NotesNeeded` fields only help the screen: the server checks every request."
+      },
+      "WorkOrderEventItem": {
+        "required": [
+          "version",
+          "kind",
+          "fromStatus",
+          "toStatus",
+          "outcome",
+          "technicianBefore",
+          "technicianAfter",
+          "noteId",
+          "actorEmail",
+          "occurredAt"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fromStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "technicianBefore": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "technicianAfter": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noteId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "actorEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "One change in a work order's timeline. It holds no note text: Guid? WorkOrderEventItem.NoteId refers to the note."
       },
       "WorkOrderList": {
         "required": [
@@ -5943,16 +6609,117 @@
         },
         "description": "Work orders, newest check-in first. HasMore says whether more exist."
       },
+      "WorkOrderNoteItem": {
+        "required": [
+          "id",
+          "kind",
+          "body",
+          "authorEmail",
+          "createdAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note.",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Diagnosis, Repair or General."
+          },
+          "body": {
+            "type": "string",
+            "description": "The note's text. It is shown to staff only, never logged."
+          },
+          "authorEmail": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Who wrote it."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was written.",
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The work order's version after the note was added.",
+            "format": "int64"
+          }
+        },
+        "description": "A note on a work order."
+      },
+      "WorkOrderState": {
+        "required": [
+          "id",
+          "status",
+          "version",
+          "outcome",
+          "technician",
+          "lastChangedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "technician": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TechnicianRef"
+              }
+            ]
+          },
+          "lastChangedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "A work order after a change: its new version and state."
+      },
       "WorkOrderSummary": {
         "required": [
           "id",
           "appointmentId",
           "conversationId",
           "status",
+          "version",
+          "outcome",
           "customerAddress",
           "startsAt",
           "endsAt",
-          "checkedInAt"
+          "checkedInAt",
+          "lastChangedAt",
+          "technician"
         ],
         "type": "object",
         "properties": {
@@ -5971,6 +6738,20 @@
           "status": {
             "type": "string"
           },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "customerAddress": {
             "type": "string"
           },
@@ -5985,6 +6766,20 @@
           "checkedInAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "lastChangedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "technician": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TechnicianRef"
+              }
+            ]
           }
         },
         "description": "A work order in the list."
