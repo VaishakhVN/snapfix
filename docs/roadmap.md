@@ -1,7 +1,8 @@
 # SnapFix: roadmap for the remaining product (proposal, 2026-12-12)
 
 Status: **proposal for the owner's review.** M8 is designed in [ADR 0025](adr/0025-repair-lifecycle-and-technicians.md) and
-built in its PRs. M9 is outlined here and gets its detailed proposal when M8 is done. M10 to M15 are high level, as agreed.
+built in its PRs. M9 is outlined here and proposed in full in [`m9-estimates-and-approval.md`](m9-estimates-and-approval.md),
+which is not implemented. M10 to M15 are high level, as agreed.
 Requirements and the approved scope stay in [`plan.md`](plan.md); the repository's current state is in
 [`session-handoff.md`](session-handoff.md).
 
@@ -48,7 +49,7 @@ M15 commercial readiness ◄── everything above; hosting is optional and pai
 ## Build order
 
 1. **M8** (designed; PRs in review).
-2. **M9.**
+2. **M9**, proposed in [`m9-estimates-and-approval.md`](m9-estimates-and-approval.md) with eight decisions for the owner.
 3. **M12**, before M13, because invoices need the parts used.
 4. **M13**, with payments recorded by staff and no provider.
 5. **M14**, from local data.
