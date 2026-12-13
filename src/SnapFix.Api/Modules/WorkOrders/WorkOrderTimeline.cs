@@ -44,11 +44,15 @@ internal sealed class WorkOrderTimeline(AppDbContext db, ITenantContext tenant, 
             EstimateTimelineKind.Discarded => WorkOrderEventKind.EstimateDiscarded,
             EstimateTimelineKind.Confirmed => WorkOrderEventKind.EstimateConfirmed,
             EstimateTimelineKind.Withdrawn => WorkOrderEventKind.EstimateWithdrawn,
+            EstimateTimelineKind.Approved => WorkOrderEventKind.EstimateApproved,
+            EstimateTimelineKind.Declined => WorkOrderEventKind.EstimateDeclined,
+            EstimateTimelineKind.ApprovalSent => WorkOrderEventKind.ApprovalSent,
+            EstimateTimelineKind.ApprovalClosed => WorkOrderEventKind.ApprovalClosed,
             _ => throw new ArgumentOutOfRangeException(nameof(entry), entry.Kind, "An unknown estimate timeline kind."),
         };
         var change = work.RecordEstimateChange(
             kind, entry.EstimateNumber, entry.EstimateVersion, entry.Currency, entry.PayableMax, entry.SupersededNumber,
-            actorUserId, time.GetUtcNow());
+            actorUserId, time.GetUtcNow(), entry.CounterDeviceUserId);
         db.Add(change.Event);
     }
 

@@ -1,4 +1,5 @@
 using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.WorkOrders.Contracts;
 
 namespace SnapFix.Api.Modules.WorkOrders.Domain;
 
@@ -126,7 +127,7 @@ public sealed class WorkOrder : ITenantOwned
     /// </summary>
     public WorkOrderChange RecordEstimateChange(
         WorkOrderEventKind kind, int number, long estimateVersion, string? currency, decimal? payableMax, int? supersededNumber,
-        Guid actorUserId, DateTimeOffset at)
+        Guid actorUserId, DateTimeOffset at, Guid? counterDeviceUserId = null)
     {
         if (kind is WorkOrderEventKind.CheckedIn or WorkOrderEventKind.TechnicianAssigned
             or WorkOrderEventKind.NoteAdded or WorkOrderEventKind.StatusChanged)
@@ -137,7 +138,7 @@ public sealed class WorkOrder : ITenantOwned
         var version = Advance(at);
         return new WorkOrderChange(WorkOrderEvent.Estimate(
             TenantId, Id, version, kind, actorUserId, at, number, estimateVersion, currency, payableMax, supersededNumber,
-            counterDeviceUserId: null));
+            counterDeviceUserId));
     }
 
     /// <summary>
@@ -146,7 +147,8 @@ public sealed class WorkOrder : ITenantOwned
     /// does not list, a missing outcome for ready-for-collection, and a collector's name that is missing or too long.
     /// </summary>
     public WorkOrderChange MoveTo(
-        WorkOrderStatus to, RepairOutcome? outcome, string? collectorName, Guid actorUserId, DateTimeOffset at)
+        WorkOrderStatus to, RepairOutcome? outcome, string? collectorName, Guid actorUserId, DateTimeOffset at,
+        EndedEstimate? endedEstimate = null)
     {
         var rule = WorkOrderRules.Find(Status, to)
             ?? throw new InvalidOperationException($"The transition {Status} to {to} is not permitted.");
@@ -183,7 +185,8 @@ public sealed class WorkOrder : ITenantOwned
             CollectedAt = at;
         }
 
-        return new WorkOrderChange(WorkOrderEvent.StatusChanged(TenantId, Id, version, actorUserId, at, from, to, Outcome));
+        return new WorkOrderChange(
+            WorkOrderEvent.StatusChanged(TenantId, Id, version, actorUserId, at, from, to, Outcome, endedEstimate));
     }
 
     private long Advance(DateTimeOffset at)

@@ -1,4 +1,5 @@
 using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.WorkOrders.Contracts;
 
 namespace SnapFix.Api.Modules.WorkOrders.Domain;
 
@@ -124,12 +125,17 @@ public sealed class WorkOrderEvent : ITenantOwned
             tenantId, workOrderId, version, WorkOrderEventKind.NoteAdded, actorUserId, occurredAt,
             null, null, null, null, null, noteId, null, null, null, null, null, null);
 
+    /// <summary>
+    /// A status change. A return without repair or a closing names the estimate it ended, with its number, version, currency and
+    /// price limit (ADR 0026, section 15); it never names a device.
+    /// </summary>
     public static WorkOrderEvent StatusChanged(
         Guid tenantId, Guid workOrderId, long version, Guid actorUserId, DateTimeOffset occurredAt,
-        WorkOrderStatus from, WorkOrderStatus to, RepairOutcome? outcome) =>
+        WorkOrderStatus from, WorkOrderStatus to, RepairOutcome? outcome, EndedEstimate? endedEstimate = null) =>
         new(
             tenantId, workOrderId, version, WorkOrderEventKind.StatusChanged, actorUserId, occurredAt,
-            from, to, null, null, outcome, null, null, null, null, null, null, null);
+            from, to, null, null, outcome, null,
+            endedEstimate?.Number, endedEstimate?.Version, endedEstimate?.Currency, endedEstimate?.PayableMax, null, null);
 
     /// <summary>
     /// An estimate event. A draft event carries no currency or price limit, because a draft has no terms. A confirmed estimate's

@@ -24,11 +24,23 @@ public enum EstimateTimelineKind
 
     /// <summary>A confirmed estimate was withdrawn.</summary>
     Withdrawn,
+
+    /// <summary>The customer approved the estimate at the counter. It names the number it superseded, if any.</summary>
+    Approved,
+
+    /// <summary>The customer declined the estimate at the counter.</summary>
+    Declined,
+
+    /// <summary>An approval session was started for a counter device.</summary>
+    ApprovalSent,
+
+    /// <summary>An approval session was closed without a decision, by the device or by staff.</summary>
+    ApprovalClosed,
 }
 
 /// <summary>
 /// One estimate change for the timeline. It carries the estimate's number and version, and for a confirmed estimate its currency
-/// and price limit. It never carries line text, a name or a note (ADR 0026, section 15).
+/// and price limit. A device's change carries the device account. It never carries line text, a name or a note (ADR 0026, section 15).
 /// </summary>
 public sealed record EstimateTimelineEntry(
     EstimateTimelineKind Kind,
@@ -36,7 +48,8 @@ public sealed record EstimateTimelineEntry(
     long EstimateVersion,
     string? Currency,
     decimal? PayableMax,
-    int? SupersededNumber);
+    int? SupersededNumber,
+    Guid? CounterDeviceUserId = null);
 
 /// <summary>
 /// What the Estimates module asks of a work order: its lock, and the timeline. The work order's rules stay with WorkOrders, so
@@ -59,10 +72,25 @@ public interface IWorkOrderTimeline
     Task RecordEstimateAsync(Guid workOrderId, EstimateTimelineEntry entry, Guid actorUserId, CancellationToken cancellationToken);
 }
 
+/// <summary>Why a work order's approved estimate ends (ADR 0026, section 12).</summary>
+public enum AuthorityEnd
+{
+    /// <summary>The work order was returned not repaired, so the approved estimate is withdrawn.</summary>
+    ReturnedUnrepaired,
+
+    /// <summary>The work order closed, so the approved estimate is completed.</summary>
+    Completed,
+}
+
+/// <summary>
+/// The approved estimate that a status change ended. The work order's event names it with these fields; it carries no line text
+/// and no customer data (ADR 0026, section 15).
+/// </summary>
+public sealed record EndedEstimate(int Number, long Version, string Currency, decimal PayableMax);
+
 /// <summary>
 /// The gates WorkOrders declares for its own status changes (ADR 0026, section 12). Estimates implements them; WorkOrders never
-/// refers to Estimates' internals and never writes an estimate table. PR 1 has only <see cref="HasOpenEstimateAsync"/>; PR 2 adds
-/// HasAuthorityAsync and EndAuthorityAsync.
+/// refers to Estimates' internals and never writes an estimate table.
 /// </summary>
 public interface IRepairAuthority
 {
@@ -71,4 +99,16 @@ public interface IRepairAuthority
     /// with estimate-open while this is true. Staff discard or withdraw the estimate first.
     /// </summary>
     Task<bool> HasOpenEstimateAsync(Guid workOrderId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether the work order has an approved estimate. Repair may start, and a repaired return may be made, only while this is true.
+    /// </summary>
+    Task<bool> HasAuthorityAsync(Guid workOrderId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Ends the work order's approved estimate, if it has one, in the caller's transaction: it becomes Withdrawn for an unrepaired
+    /// return, or Completed when the work order closes. Returns the estimate it ended, or null when there was none. The caller
+    /// holds the work order's lock and records the event that names the estimate.
+    /// </summary>
+    Task<EndedEstimate?> EndAuthorityAsync(Guid workOrderId, AuthorityEnd reason, CancellationToken cancellationToken);
 }
