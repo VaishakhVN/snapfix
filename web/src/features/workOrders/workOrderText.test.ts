@@ -14,6 +14,7 @@ function event(kind: string, overrides: Partial<WorkOrderEvent> = {}): WorkOrder
     outcome: null,
     technicianBefore: null,
     technicianAfter: null,
+    closedReason: null,
     noteId: null,
     actorEmail: "owner@northside.test",
     occurredAt: OCCURRED,
@@ -38,6 +39,15 @@ describe("the timeline's estimate events", () => {
     expect(describeEvent(event("EstimateWithdrawn"))).toBe("Estimate 1 was withdrawn.");
     expect(describeEvent(event("ApprovalSent"))).toBe("An approval was started for Estimate 1 on a counter device.");
     expect(describeEvent(event("ApprovalClosed"))).toBe("The approval for Estimate 1 was closed without a decision.");
+  });
+
+  it("names who closed an approval without a decision: the counter device, or staff who cancelled it", () => {
+    expect(describeEvent(event("ApprovalClosed", { closedReason: "Closed" }))).toBe(
+      "The approval for Estimate 1 was closed by the counter device.",
+    );
+    expect(describeEvent(event("ApprovalClosed", { closedReason: "Cancelled" }))).toBe(
+      "The approval for Estimate 1 was cancelled by staff.",
+    );
   });
 
   it("names the estimate an approval replaces, and the price the customer approved up to", () => {

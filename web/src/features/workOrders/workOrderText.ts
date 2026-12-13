@@ -11,6 +11,12 @@ const STATUS_LABELS: Record<WorkOrderStatus, string> = {
   Closed: "Closed",
 };
 
+/** How an approval closed without a decision was closed, as the timeline names it (ADR 0026, section 15). */
+const APPROVAL_CLOSED_BY: Readonly<Record<string, string>> = {
+  Closed: "closed by the counter device",
+  Cancelled: "cancelled by staff",
+};
+
 const OUTCOMES = ["Repaired", "NotRepaired"] as const;
 
 export type Outcome = (typeof OUTCOMES)[number];
@@ -118,7 +124,7 @@ export function describeEvent(event: WorkOrderEvent, locale = "en-US"): string {
     case "ApprovalSent":
       return `An approval was started for ${estimateName(event)} on a counter device.`;
     case "ApprovalClosed":
-      return `The approval for ${estimateName(event)} was closed without a decision.`;
+      return `The approval for ${estimateName(event)} was ${APPROVAL_CLOSED_BY[event.closedReason ?? ""] ?? "closed without a decision"}.`;
     default:
       return event.kind;
   }
