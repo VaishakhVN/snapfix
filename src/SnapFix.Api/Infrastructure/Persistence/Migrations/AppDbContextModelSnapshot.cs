@@ -2688,11 +2688,6 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("actor_user_id");
 
-                    b.Property<string>("ClosedReason")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("closed_reason");
-
                     b.Property<Guid?>("CounterDeviceUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("counter_device_user_id");
@@ -2765,8 +2760,6 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.ToTable("work_order_events", null, t =>
                         {
-                            t.HasCheckConstraint("ck_work_order_events_closed_reason", "(kind = 'ApprovalClosed' AND closed_reason IS NOT NULL AND closed_reason IN ('Closed', 'Cancelled')) OR (kind <> 'ApprovalClosed' AND closed_reason IS NULL)");
-
                             t.HasCheckConstraint("ck_work_order_events_estimate_currency", "estimate_currency IS NULL OR estimate_currency ~ '^[A-Z]{3}$'");
 
                             t.HasCheckConstraint("ck_work_order_events_estimate_number", "estimate_number IS NULL OR estimate_number >= 1");
