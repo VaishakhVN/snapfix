@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Modules.Identity.Contracts;
 using SnapFix.Api.Operations;
 
 namespace SnapFix.IntegrationTests.Fixtures;

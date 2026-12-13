@@ -18,6 +18,9 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
         "Login", "Logout", "ChangePassword", "ApiNotFound", "CreateReply", "SendSimulatorMessage",
         "ResumeAssistant", "CorrectIntake", "ConfirmProposal", "RejectProposal", "CancelAppointment", "CheckInAppointment",
         "StartCounterSession", "RecordCounterIntake", "FindCounterTimes", "RequestCounterAppointment", "CloseCounterSession",
+
+        // Owners and staff only, through the default policy; each is checked for who may act (ADR 0025).
+        "AssignWorkOrder", "AddWorkOrderNote", "TransitionWorkOrder",
     ];
 
     /// <summary>

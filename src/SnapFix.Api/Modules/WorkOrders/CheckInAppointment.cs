@@ -104,10 +104,12 @@ internal sealed class CheckInAppointment(
             return new CheckInResult(CheckInOutcome.UnknownAppointment);
         }
 
+        var checkedInAt = time.GetUtcNow();
         var workOrder = new WorkOrder(
             Guid.CreateVersion7(), tenant.TenantId, appointmentId, appointment.ConversationId, customerId.Value,
-            reviewedThrough, staffUserId, time.GetUtcNow());
+            reviewedThrough, staffUserId, checkedInAt);
         db.Add(workOrder);
+        db.Add(WorkOrderEvent.CheckedIn(tenant.TenantId, workOrder.Id, staffUserId, checkedInAt));
 
         var photos = await conversationFacts.ReadPhotosAsync(appointment.ConversationId, cancellationToken);
         for (var position = 0; position < photos.Count; position++)

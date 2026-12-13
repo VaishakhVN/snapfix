@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Modules.Identity.Contracts;
 using SnapFix.Api.Modules.Shops.Domain;
 
 namespace SnapFix.Api.Operations;
