@@ -50,4 +50,25 @@ public static class ProblemTypes
 
     /// <summary>The appointment already has a work order from another review (ADR 0024).</summary>
     public const string AlreadyCheckedIn = "urn:snapfix:problem:already-checked-in";
+
+    /// <summary>The change was made from an older version of the work order. Nothing was written (ADR 0025).</summary>
+    public const string StaleWorkOrder = "urn:snapfix:problem:stale-work-order";
+
+    /// <summary>The status has no such transition.</summary>
+    public const string TransitionNotAllowed = "urn:snapfix:problem:transition-not-allowed";
+
+    /// <summary>The work order needs a note of this phase, or an assignee, before this change.</summary>
+    public const string PrerequisiteMissing = "urn:snapfix:problem:prerequisite-missing";
+
+    /// <summary>A technician's action by someone who is neither the assignee nor an owner.</summary>
+    public const string NotTheTechnician = "urn:snapfix:problem:not-the-technician";
+
+    /// <summary>The device has been collected, so the work order takes no more assignments.</summary>
+    public const string WorkOrderFinished = "urn:snapfix:problem:work-order-finished";
+
+    /// <summary>The work order is closed and takes no more changes.</summary>
+    public const string WorkOrderClosed = "urn:snapfix:problem:work-order-closed";
+
+    /// <summary>The kind of note does not belong to the work order's status.</summary>
+    public const string NoteNotAllowed = "urn:snapfix:problem:note-not-allowed";
 }
