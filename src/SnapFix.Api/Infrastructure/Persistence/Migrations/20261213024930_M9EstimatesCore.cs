@@ -302,6 +302,14 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                 unique: true,
                 filter: "status = 'Approved'");
 
+            // EF Core keeps one index per column list, so the Draft and Confirmed indexes (ADR 0026, section 6) are created in SQL,
+            // on the same columns and with their filters.
+            migrationBuilder.Sql(
+                """
+                CREATE UNIQUE INDEX ux_estimates_one_draft ON estimates (tenant_id, work_order_id) WHERE status = 'Draft';
+                CREATE UNIQUE INDEX ux_estimates_one_confirmed ON estimates (tenant_id, work_order_id) WHERE status = 'Confirmed';
+                """);
+
             migrationBuilder.CreateIndex(
                 name: "ux_estimates_work_order_number",
                 table: "estimates",
@@ -474,6 +482,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "shop_pricing_terms_changes");
+
+            migrationBuilder.Sql("DROP INDEX ux_estimates_one_draft; DROP INDEX ux_estimates_one_confirmed;");
 
             migrationBuilder.DropTable(
                 name: "estimates");

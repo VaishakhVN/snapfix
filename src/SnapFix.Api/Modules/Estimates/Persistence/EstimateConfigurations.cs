@@ -110,13 +110,10 @@ internal sealed class EstimateConfiguration : IEntityTypeConfiguration<Estimate>
         builder.HasIndex(e => new { e.TenantId, e.WorkOrderId, e.Number }).IsUnique()
             .HasDatabaseName("ux_estimates_work_order_number");
 
-        // At most one draft, one confirmed and one approved estimate per work order (ADR 0026, section 6).
-        builder.HasIndex(e => new { e.TenantId, e.WorkOrderId }).IsUnique()
-            .HasFilter("status = 'Draft'")
-            .HasDatabaseName("ux_estimates_one_draft");
-        builder.HasIndex(e => new { e.TenantId, e.WorkOrderId }).IsUnique()
-            .HasFilter("status = 'Confirmed'")
-            .HasDatabaseName("ux_estimates_one_confirmed");
+        // At most one draft, one confirmed and one approved estimate per work order (ADR 0026, section 6). EF Core keeps one index
+        // per column list, so three declarations on the same columns would overwrite one another and leave only the last filter.
+        // This index is the approved one; the migration creates ux_estimates_one_draft and ux_estimates_one_confirmed in SQL with the
+        // same columns and filters, and EstimateTests reads pg_indexes to confirm all three.
         builder.HasIndex(e => new { e.TenantId, e.WorkOrderId }).IsUnique()
             .HasFilter("status = 'Approved'")
             .HasDatabaseName("ux_estimates_one_approved");

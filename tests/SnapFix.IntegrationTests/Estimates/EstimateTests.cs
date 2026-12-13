@@ -409,6 +409,164 @@ public sealed class EstimateTests(IntegrationFixture fixture)
         Assert.Empty(mismatches);
     }
 
+    /// <summary>The estimate statuses that may each be held once per work order, by a partial unique index (ADR 0026, section 6).</summary>
+    private static readonly string[] OneOpenPerWorkOrder = ["Draft", "Confirmed", "Approved"];
+
+    [Fact]
+    public async Task The_database_holds_the_three_partial_unique_indexes_on_the_same_columns_with_their_filters()
+    {
+        var indexes = new Dictionary<string, string>();
+        await using var connection = new NpgsqlConnection(fixture.AppConnectionString());
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'estimates' AND indexname LIKE 'ux_estimates_one_%'",
+            connection);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            indexes[reader.GetString(0)] = reader.GetString(1);
+        }
+
+        Assert.Equal(OneOpenPerWorkOrder.Length, indexes.Count);
+        foreach (var status in OneOpenPerWorkOrder)
+        {
+            var name = $"ux_estimates_one_{status.ToLowerInvariant()}";
+            Assert.True(indexes.TryGetValue(name, out var definition), $"{name} is missing.");
+            Assert.Contains($"UNIQUE INDEX {name} ON ", definition, StringComparison.Ordinal);
+            Assert.Contains("USING btree (tenant_id, work_order_id)", definition, StringComparison.Ordinal);
+            Assert.Contains($"'{status}'", definition, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Raw_sql_cannot_add_a_second_draft_for_one_work_order()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var technicianEmail = await shop.Account.AddStaffAsync(fixture.Api.Services);
+        using var technician = await shop.SignInAsync(technicianEmail);
+        await technician.RefreshAntiforgeryTokenAsync(Ct);
+        var work = await DiagnosingAsync(shop, owner, technician, technicianEmail);
+        var draft = await DraftAsync(technician, work.Id, work.Version);
+
+        await using var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct);
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => connection.ExecuteAsync(
+            $"""
+            INSERT INTO estimates (id, tenant_id, work_order_id, number, status, version, charge_mode, created_by_user_id, created_at)
+            SELECT gen_random_uuid(), tenant_id, work_order_id, 99, 'Draft', 1, 'Charge', created_by_user_id, now()
+            FROM estimates WHERE id = '{draft.Id}'
+            """,
+            Ct));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, refused.SqlState);
+        Assert.Equal("ux_estimates_one_draft", refused.ConstraintName);
+    }
+
+    [Fact]
+    public async Task Raw_sql_cannot_confirm_a_second_estimate_while_one_is_confirmed()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var technicianEmail = await shop.Account.AddStaffAsync(fixture.Api.Services);
+        using var technician = await shop.SignInAsync(technicianEmail);
+        await technician.RefreshAntiforgeryTokenAsync(Ct);
+        var work = await DiagnosingAsync(shop, owner, technician, technicianEmail);
+        await SetTermsAsync(owner);
+        var confirmed = await QuoteAsync(owner, work.Id);
+        var draft = await DraftAsync(owner, work.Id, await VersionAsync(owner, work.Id));
+
+        // The draft takes the confirmed estimate's terms, so only the index can refuse it.
+        await using var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct);
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => connection.ExecuteAsync(ConfirmFrom(draft.Id, confirmed.Id), Ct));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, refused.SqlState);
+        Assert.Equal("ux_estimates_one_confirmed", refused.ConstraintName);
+    }
+
+    [Fact]
+    public async Task Raw_sql_cannot_approve_a_second_estimate_while_one_is_approved()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var technicianEmail = await shop.Account.AddStaffAsync(fixture.Api.Services);
+        using var technician = await shop.SignInAsync(technicianEmail);
+        await technician.RefreshAntiforgeryTokenAsync(Ct);
+        var work = await DiagnosingAsync(shop, owner, technician, technicianEmail);
+        await SetTermsAsync(owner);
+        var confirmed = await QuoteAsync(owner, work.Id);
+        var draft = await DraftAsync(owner, work.Id, await VersionAsync(owner, work.Id));
+
+        // The first estimate is approved, which frees the confirmed index for the draft; the draft's approval then collides.
+        await using var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct);
+        await connection.ExecuteAsync($"UPDATE estimates SET status = 'Approved' WHERE id = '{confirmed.Id}'", Ct);
+        await connection.ExecuteAsync(ConfirmFrom(draft.Id, confirmed.Id), Ct);
+        var refused = await Assert.ThrowsAsync<PostgresException>(
+            () => connection.ExecuteAsync($"UPDATE estimates SET status = 'Approved' WHERE id = '{draft.Id}'", Ct));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, refused.SqlState);
+        Assert.Equal("ux_estimates_one_approved", refused.ConstraintName);
+    }
+
+    [Fact]
+    public async Task A_raw_insert_of_a_confirmed_estimate_is_refused_by_the_trigger_before_the_index()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var technicianEmail = await shop.Account.AddStaffAsync(fixture.Api.Services);
+        using var technician = await shop.SignInAsync(technicianEmail);
+        await technician.RefreshAntiforgeryTokenAsync(Ct);
+        var work = await DiagnosingAsync(shop, owner, technician, technicianEmail);
+        var draft = await DraftAsync(technician, work.Id, work.Version);
+
+        // An estimate begins as a draft at version 1, so the trigger refuses any other insert before the index is reached.
+        await using var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct);
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => connection.ExecuteAsync(
+            $"""
+            INSERT INTO estimates (id, tenant_id, work_order_id, number, status, version, charge_mode, created_by_user_id, created_at)
+            SELECT gen_random_uuid(), tenant_id, work_order_id, 99, 'Confirmed', 1, 'Charge', created_by_user_id, now()
+            FROM estimates WHERE id = '{draft.Id}'
+            """,
+            Ct));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, refused.SqlState);
+    }
+
+    [Fact]
+    public async Task Each_re_quote_leaves_exactly_one_confirmed_estimate_with_the_index_in_place()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var technicianEmail = await shop.Account.AddStaffAsync(fixture.Api.Services);
+        using var technician = await shop.SignInAsync(technicianEmail);
+        await technician.RefreshAntiforgeryTokenAsync(Ct);
+        var work = await DiagnosingAsync(shop, owner, technician, technicianEmail);
+        await SetTermsAsync(owner);
+
+        // Each re-quote supersedes the confirmed estimate before confirming its replacement, so the index never sees two.
+        for (var quote = 1; quote <= 3; quote++)
+        {
+            var confirmed = await QuoteAsync(owner, work.Id);
+            var list = await owner.Http.GetFromJsonAsync<EstimateList>($"/api/work-orders/{work.Id}/estimates", Ct);
+            Assert.Equal(quote, list!.Items.Count);
+            Assert.Equal(confirmed.Id, list.Items.Single(e => e.Status == "Confirmed").Id);
+            Assert.Equal(quote - 1, list.Items.Count(e => e.Status == "Superseded"));
+        }
+    }
+
+    /// <summary>Gives a draft the confirmed terms of another estimate of the same work order, as confirmation does.</summary>
+    private static string ConfirmFrom(Guid draft, Guid source) =>
+        $"""
+        UPDATE estimates AS d
+        SET status = 'Confirmed', currency = c.currency, pricing_version = c.pricing_version, tax_mode = c.tax_mode,
+            tax_rate_basis_points = c.tax_rate_basis_points, tax_label = c.tax_label, subtotal_min = c.subtotal_min,
+            subtotal_max = c.subtotal_max, tax_min = c.tax_min, tax_max = c.tax_max, payable_min = c.payable_min,
+            payable_max = c.payable_max, valid_until = c.valid_until, digest = c.digest,
+            confirmed_by_user_id = c.confirmed_by_user_id, confirmed_at = c.confirmed_at
+        FROM estimates AS c
+        WHERE d.id = '{draft}' AND c.id = '{source}'
+        """;
+
     private static string[] SetupFor(string status, string c, string d) => status switch
     {
         "Draft" or "Confirmed" => [],
