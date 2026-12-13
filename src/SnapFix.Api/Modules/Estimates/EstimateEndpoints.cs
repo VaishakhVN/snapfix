@@ -237,9 +237,7 @@ public static class EstimateEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        var pilotEnabled = environment.IsDevelopment()
-            || environment.IsEnvironment("Testing")
-            || (options.Value.TaxDecisionRecorded && options.Value.RetentionDecisionRecorded);
+        var pilotEnabled = options.Value.AllowsConfirmationIn(environment);
         var result = await commands.ConfirmAsync(
             id, request.ExpectedVersion, request.EstimateVersion, request.ValidUntil, pilotEnabled, UserId(user), cancellationToken);
         return await RespondAsync(result, id, tenant, db, staff, time, cancellationToken);

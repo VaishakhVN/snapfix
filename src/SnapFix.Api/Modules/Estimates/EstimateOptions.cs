@@ -18,4 +18,11 @@ public sealed class EstimateOptions
 
     /// <summary>Pilot flag: the owner has recorded the retention decision (ADR 0026, section 14).</summary>
     public bool RetentionDecisionRecorded { get; set; }
+
+    /// <summary>
+    /// Whether a confirmation may be made in this environment (ADR 0026, section 14): always in development and testing; elsewhere
+    /// only once both pilot decisions are recorded.
+    /// </summary>
+    internal bool AllowsConfirmationIn(IHostEnvironment environment) =>
+        environment.IsDevelopment() || environment.IsEnvironment("Testing") || (TaxDecisionRecorded && RetentionDecisionRecorded);
 }
