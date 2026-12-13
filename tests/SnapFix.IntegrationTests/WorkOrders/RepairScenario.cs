@@ -23,6 +23,7 @@ internal static class RepairScenario
         public const string TransitionNotAllowed = "urn:snapfix:problem:transition-not-allowed";
         public const string PrerequisiteMissing = "urn:snapfix:problem:prerequisite-missing";
         public const string NotTheTechnician = "urn:snapfix:problem:not-the-technician";
+        public const string AssignmentRequiresOwner = "urn:snapfix:problem:assignment-requires-owner";
         public const string NoteNotAllowed = "urn:snapfix:problem:note-not-allowed";
         public const string WorkOrderFinished = "urn:snapfix:problem:work-order-finished";
         public const string WorkOrderClosed = "urn:snapfix:problem:work-order-closed";

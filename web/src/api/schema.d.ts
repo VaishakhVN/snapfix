@@ -476,7 +476,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sets or clears the technician. Needs the version the caller saw. */
+        /** Sets or clears the technician. Owners only (ADR 0025, decision 5). Needs the version the caller saw. */
         post: operations["AssignWorkOrder"];
         delete?: never;
         options?: never;
