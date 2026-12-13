@@ -38,7 +38,7 @@ export function WorkOrderHistory({ order }: { readonly order: WorkOrderDetail })
       <ol aria-label="Timeline">
         {events.map((event) => (
           <li key={String(event.version)}>
-            {describeEvent(event)} {event.actorEmail ? `By ${event.actorEmail}, ` : ""}
+            {describeEvent(event, locale)} {event.actorEmail ? `By ${event.actorEmail}, ` : ""}
             {when(event.occurredAt)}
           </li>
         ))}
