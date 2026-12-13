@@ -40,7 +40,8 @@ Open http://localhost:8080 and sign in with a seeded owner. The password for bot
 Each shop also has a counter device, `counter@northside.test` and `counter@harbour.test`, with the same password. It reaches
 the counter tablet only (ADR 0013).
 
-Reset everything (including the database) with `docker compose down -v`.
+Stop the stack with `docker compose down`. That keeps its database and photo volumes. Never run `down -v` on the everyday
+stack: it deletes both volumes.
 
 ### Try the assistant
 
@@ -557,13 +558,14 @@ dotnet test SnapFix.slnx                    # unit + integration (needs Docker f
 export COMPOSE_PROJECT_NAME=snapfix-e2e     # PowerShell: $env:COMPOSE_PROJECT_NAME = "snapfix-e2e"
 docker compose up -d --build --wait
 (cd web && npm run e2e)
-docker compose -p snapfix-e2e down -v       # deletes only the snapfix-e2e database and photos
+docker compose -p snapfix-e2e down         # keeps the snapfix-e2e volumes; never add -v
 unset COMPOSE_PROJECT_NAME                  # PowerShell: Remove-Item Env:COMPOSE_PROJECT_NAME
 ```
 
 Tests that write create their own shop in the project named by `COMPOSE_PROJECT_NAME`. They refuse to run
-without it, and on `snapfix`, so they never change the everyday database. Name the
-project in `down -v`, as above: a bare one can delete the everyday database.
+without it, and on `snapfix`, so they never change the everyday database. Stop it with
+`docker compose down` and no `-v`, as above: `-v` deletes the volumes. Nothing needs a reset, because each test run makes its
+own shop.
 
 | Suite | What it proves |
 |---|---|

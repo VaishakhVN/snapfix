@@ -1,7 +1,7 @@
 # ADR 0025: Repair lifecycle and technician management (Milestone 8)
 
-- Status: **Accepted for review** with M8 PR 1. The owner authorised M8's design and implementation on 2026-12-12, with each
-  PR left open for review and not merged.
+- Status: **Accepted.** The owner authorised M8 on 2026-12-12. The same day the owner decided that assignment and
+  reassignment are owner-only (decisions 5 and 6, and consequence (a)).
 - Date: 2026-12-12
 
 ## Context
@@ -48,11 +48,13 @@ Staff are the shop's existing accounts (ADR 0019). M8 adds no people records: a 
    disabled (ADR 0019), does not hold a temporary password, and is not a counter device. The check takes a `FOR SHARE` lock on
    that account's row, so a concurrent disable waits for, or is waited for by, the assignment. Assignment is allowed in
    `Intake`, `Diagnosing`, `InRepair` and `ReadyForCollection`, and refused once the device is collected (`409
-   work-order-finished`). Unassigning (no assignee) follows the same rule. Each change is an event.
+   work-order-finished`). Unassigning (no assignee) follows the same rule. **Only an owner may assign, reassign or unassign**: a staff account is refused
+   `403 assignment-requires-owner`, itself included, and nothing is written. Each change is an event.
 
 6. **Who may do what.** Technician-only: the transitions marked "technician" in decision 1, and Diagnosis and Repair notes.
    An owner may do everything. A staff member who is not the assignee is refused with `403 not-the-technician`. Desk actions
-   (assignment, General notes, the transitions marked "desk") are open to every owner and staff account.
+   (General notes, and the transitions marked "desk") are open to every owner and staff account. Assignment is owner-only
+   (decision 5).
 
 7. **Concurrency.** Every change names the version the person saw (`expectedVersion`). The server locks the work order's
    row (`FOR UPDATE`) inside the request's transaction, compares the version, and refuses a mismatch with `409
@@ -81,7 +83,7 @@ Staff are the shop's existing accounts (ADR 0019). M8 adds no people records: a 
 
 12. **Errors** (RFC 7807 with URN types): `stale-work-order` (409), `transition-not-allowed` (409), `prerequisite-missing`
     (409, names the missing note kind), `note-not-allowed` (409), `work-order-finished` (409), `work-order-closed` (409),
-    `not-the-technician` (403) and `technician-not-assignable` (400 validation). An unknown or other-shop work order is a
+    `not-the-technician` (403), `assignment-requires-owner` (403) and `technician-not-assignable` (400 validation). An unknown or other-shop work order is a
     `404`. Problem details never repeat note text, names or addresses.
 
 13. **Tenant isolation.** The new tables have row-level security (`EnableTenantRls`), and `DatabaseRoleTests` covers them. Every
@@ -99,8 +101,10 @@ Each criterion is checked by an automated test unless it says otherwise.
 - **AC1 Transitions.** Every row of decision 1 works. Every other from-to pair is refused, and the version and events are unchanged.
 - **AC2 Concurrency.** A change with a stale version is refused with `stale-work-order` and writes nothing. Eight simultaneous
   identical transitions, and simultaneous assignment and transition attempts with the same version, produce exactly one success.
-- **AC3 Assignment.** An owner or staff account of this shop can be assigned. A counter device, a disabled account, a temporary
-  password account, an unknown ID and another shop's account are each refused, and nothing is written.
+- **AC3 Assignment.** Only an owner assigns, reassigns or unassigns. A staff account, itself included, is refused
+  `403 assignment-requires-owner` with nothing written, and a staff caller's detail shows `canAssign` false. An owner can assign
+  an owner or staff account of this shop. A counter device, a disabled account, a temporary password account, an unknown ID and
+  another shop's account are each refused, and nothing is written.
 - **AC4 Technician-only.** A staff member who is not the assignee is refused `not-the-technician` for each technician-only
   action and each Diagnosis or Repair note. The assignee and an owner are allowed. A counter device is refused by the policy.
 - **AC5 Prerequisites.** Each prerequisite note must be in the current phase. Reopening requires a new Repair note, and a
@@ -113,7 +117,8 @@ Each criterion is checked by an automated test unless it says otherwise.
   this for a note and for a collector's name).
 - **AC9 Tenant isolation.** Another shop's work order is a `404` on every new route. RLS covers the new tables (`DatabaseRoleTests`).
 - **AC10 Views.** The filters return the right rows, newest first. Combining `technicianId`, `unassigned` and `assignedToMe` is a
-  `400`. The detail's `availableTransitions` and `canAddNote` match what the server then allows.
+  `400`. The detail's `availableTransitions`, `canAssign` and `canAddNote` match what the server then allows; `canAssign` is true
+  only for an owner, and only while the status accepts assignment.
 - **AC11 Schema.** The migration keeps existing work orders in `Intake` at version 1 and gives each one a `CheckedIn` event. The
   database checks refuse an invalid status, an outcome before finish, and a collected record without a name.
 - **AC12 Contract.** The OpenAPI snapshot and generated types are refreshed. The endpoint guard lists the three new writes.
@@ -129,8 +134,9 @@ Each criterion is checked by an automated test unless it says otherwise.
   `work_order_notes` and `work_order_events`, both with row-level security and append-only triggers.
 - **Personal data.** Notes and collector names are personal data. Erasure and retention are **not built in M8**. The pre-pilot
   review's retention decision and ADR 0005's erasure obligation still apply. This is recorded in the roadmap for M8 and M15.
-- **Owner decisions this design makes, reversibly.** (a) Technician-only repair actions: a staff member who is not assigned
-  cannot diagnose or repair, and the owner can reassign. (b) Desk staff, not only technicians, may return an unrepaired device
-  and collect and close. (c) Collection records the collector's name only; no identity check is recorded. (d) Each phase needs
-  its own note. Each is cheap to change before the pilot.
+- **Owner decisions.** (a) Decided 2026-12-12: assignment, reassignment and unassignment are owner-only, and the backend enforces
+  it. A staff member who is not assigned cannot diagnose or repair, and cannot make themselves the assignee; the owner can
+  reassign. (b) Desk staff, not only technicians, may return an unrepaired device and collect and close. (c) Collection records
+  the collector's name only; no identity check is recorded. (d) Each phase needs its own note. Items (b) to (d) are cheap to
+  change before the pilot.
 - A two-connection test set covers the version guard (AC2). ADR 0024's lock order is unchanged.
