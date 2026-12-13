@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from "@playwright/test";
-import { password } from "./disposableShop";
+import { password, type DisposableShop } from "./disposableShop";
 import { open, signIn } from "./pages";
 
 export const device = "Pixel 7";
@@ -179,4 +179,30 @@ export async function answerAtCounter(counter: Page, answer: "Approve" | "Declin
       level: 1,
     }),
   ).toBeVisible();
+}
+
+/**
+ * The intake to a diagnosis: the counter records the request, the owner checks the device in and gives it to the
+ * technician, and the technician starts the diagnosis and records it. Returns the pages the story goes on with.
+ */
+export async function diagnosisAfterIntake(
+  browser: Browser,
+  counter: Page,
+  shop: DisposableShop,
+): Promise<{ owner: Page; technician: Page; orderPath: string }> {
+  const reference = await requestAtCounter(counter, shop.counterEmail);
+  const owner = await signedInPage(browser, shop.ownerEmail);
+  const orderPath = await checkInAndOpen(owner, reference);
+
+  await expect(owner.getByRole("option", { name: shop.staffEmail })).toBeAttached();
+  await owner.getByLabel("Assigned to").selectOption({ label: shop.staffEmail });
+  await owner.getByRole("button", { name: "Save technician" }).click();
+  await expect(owner.getByText("Technician saved.")).toBeVisible();
+
+  const technician = await signedInPage(browser, shop.staffEmail);
+  await technician.goto(orderPath);
+  await technician.getByRole("button", { name: "Start diagnosis" }).click();
+  await expect(technician.getByText("Status is now Diagnosing.")).toBeVisible();
+  await addNote(technician, "Diagnosis", "Cracked panel, board undamaged.");
+  return { owner, technician, orderPath };
 }
