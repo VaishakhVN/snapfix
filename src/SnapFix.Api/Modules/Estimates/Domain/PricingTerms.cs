@@ -13,7 +13,7 @@ public sealed record TaxTerms(int PricingVersion, TaxMode Mode, int RateBasisPoi
 public sealed record PricingTermsValues(TaxMode TaxMode, int TaxRateBasisPoints, string TaxLabel);
 
 /// <summary>
-/// The shop's tax treatment (ADR 0026, decision 3). There is no default: until the owner records it, the shop has none and no
+/// The shop's tax treatment (ADR 0026, section 3). There is no default: until the owner records it, the shop has none and no
 /// estimate can be confirmed. Each change moves the pricing version on by one. The currency is not stored here; it is the shop
 /// profile's (ISO 4217), and an estimate records it when it is confirmed.
 /// </summary>

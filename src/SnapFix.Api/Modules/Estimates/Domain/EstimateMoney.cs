@@ -3,13 +3,13 @@ namespace SnapFix.Api.Modules.Estimates.Domain;
 /// <summary>A minimum and a maximum amount, in the shop's currency.</summary>
 public sealed record AmountRange(decimal Min, decimal Max);
 
-/// <summary>The subtotal, the tax and the amount payable of an estimate, each as a minimum and a maximum (ADR 0026, decision 3).</summary>
+/// <summary>The subtotal, the tax and the amount payable of an estimate, each as a minimum and a maximum (ADR 0026, section 2).</summary>
 public sealed record EstimateTotals(AmountRange Subtotal, AmountRange Tax, AmountRange Payable);
 
 /// <summary>
 /// Money for estimates. Amounts are decimals with two places, which is what the columns hold (numeric(14,2)). Tax is
 /// computed once on each total, the minimum and the maximum separately, and rounded half away from zero (ADR 0026,
-/// decision 3, with the decimal rule): nothing is rounded silently when a price is copied, because a copy with more places
+/// section 2, with the decimal rule): nothing is rounded silently when a price is copied, because a copy with more places
 /// is refused instead (<see cref="EstimateRules"/>).
 /// </summary>
 public static class EstimateMoney

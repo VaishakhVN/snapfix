@@ -56,7 +56,12 @@ public sealed record WorkOrderEventItem(
     string? TechnicianAfter,
     Guid? NoteId,
     string? ActorEmail,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    int? EstimateNumber,
+    long? EstimateVersion,
+    string? EstimateCurrency,
+    decimal? EstimatePayableMax,
+    int? EstimateSupersededNumber);
 
 /// <summary>
 /// A work order with what staff reviewed, its repair so far and what this caller may do now. The <c>Available*</c>,

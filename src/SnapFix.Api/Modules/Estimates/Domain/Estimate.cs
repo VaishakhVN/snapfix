@@ -2,7 +2,7 @@ using SnapFix.Api.Infrastructure.Tenancy;
 
 namespace SnapFix.Api.Modules.Estimates.Domain;
 
-/// <summary>How an estimate's tax is treated (ADR 0026, decision 3).</summary>
+/// <summary>How an estimate's tax is treated (ADR 0026, section 3).</summary>
 public enum TaxMode
 {
     Exclusive,
@@ -10,7 +10,7 @@ public enum TaxMode
     None,
 }
 
-/// <summary>Where an estimate is in its life (ADR 0026, decision 6).</summary>
+/// <summary>Where an estimate is in its life (ADR 0026, section 6).</summary>
 public enum EstimateStatus
 {
     Draft,
@@ -20,9 +20,12 @@ public enum EstimateStatus
     Superseded,
     Withdrawn,
     Discarded,
+
+    /// <summary>An approved estimate whose work order has closed (ADR 0026, section 6).</summary>
+    Completed,
 }
 
-/// <summary>Whether the work is charged or done without charge (ADR 0026, decision 5).</summary>
+/// <summary>Whether the work is charged or done without charge (ADR 0026, section 5).</summary>
 public enum ChargeMode
 {
     Charge,
@@ -37,14 +40,14 @@ public enum NoChargeReason
     Other,
 }
 
-/// <summary>A labour line copies a service; an other line is typed by staff (ADR 0026, decision 2).</summary>
+/// <summary>A labour line copies a service; an other line is typed by staff (ADR 0026, section 2).</summary>
 public enum LineKind
 {
     Labour,
     Other,
 }
 
-/// <summary>The status changes ADR 0026 decision 6 permits. Anything else is refused, in the domain and in the database.</summary>
+/// <summary>The status changes ADR 0026 section 6 permits. Anything else is refused, in the domain and in the database.</summary>
 public static class EstimateTransitions
 {
     private static readonly (EstimateStatus From, EstimateStatus To)[] Permitted =
@@ -56,6 +59,8 @@ public static class EstimateTransitions
         (EstimateStatus.Confirmed, EstimateStatus.Withdrawn),
         (EstimateStatus.Confirmed, EstimateStatus.Superseded),
         (EstimateStatus.Approved, EstimateStatus.Superseded),
+        (EstimateStatus.Approved, EstimateStatus.Withdrawn),
+        (EstimateStatus.Approved, EstimateStatus.Completed),
     ];
 
     public static bool IsPermitted(EstimateStatus from, EstimateStatus to) => Permitted.Contains((from, to));
@@ -136,13 +141,13 @@ public sealed class Estimate : ITenantOwned
     /// <summary>The minimum amount payable. Shown beside the maximum, never in its place.</summary>
     public decimal? PayableMin { get; private set; }
 
-    /// <summary>The price limit: the most the customer may agree to pay (ADR 0026, decision 4).</summary>
+    /// <summary>The price limit: the most the customer may agree to pay (ADR 0026, section 4).</summary>
     public decimal? PayableMax { get; private set; }
 
-    /// <summary>The instant after which the estimate may not be approved (ADR 0026, decision 7). UTC, to the second.</summary>
+    /// <summary>The instant after which the estimate may not be approved (ADR 0026, section 7). UTC, to the second.</summary>
     public DateTimeOffset? ValidUntil { get; private set; }
 
-    /// <summary>SHA-256 of the canonical rendering of what was shown (ADR 0026, decision 11), lower-case hex.</summary>
+    /// <summary>SHA-256 of the canonical rendering of what was shown (ADR 0026, section 11), lower-case hex.</summary>
     public string? Digest { get; private set; }
 
     public Guid CreatedByUserId { get; private set; }
@@ -240,7 +245,7 @@ public sealed class Estimate : ITenantOwned
 
 /// <summary>
 /// One line of an estimate. Its position is 1 to 50 within the estimate. Labour lines keep a reference to their service for
-/// history only; they never read the service again (ADR 0026, decision 2, AC4).
+/// history only; they never read the service again (ADR 0026, section 2, AC4).
 /// </summary>
 public sealed class EstimateLine : ITenantOwned
 {

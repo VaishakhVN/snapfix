@@ -8,7 +8,7 @@ namespace SnapFix.Api.Modules.Estimates.Domain;
 public sealed record DigestLine(
     int Position, LineKind Kind, string Description, int Quantity, decimal UnitMin, decimal UnitMax, decimal LineMin, decimal LineMax);
 
-/// <summary>What a confirmed estimate binds: the values the customer is shown (ADR 0026, decision 11).</summary>
+/// <summary>What a confirmed estimate binds: the values the customer is shown (ADR 0026, section 11).</summary>
 public sealed record EstimateBinding(
     Guid Id,
     int Number,
@@ -21,6 +21,7 @@ public sealed record EstimateBinding(
     DateTimeOffset ValidUntil,
     ChargeMode ChargeMode,
     NoChargeReason? NoChargeReason,
+    string? NoChargeNote,
     IReadOnlyList<DigestLine> Lines,
     EstimateTotals Totals);
 
@@ -55,6 +56,7 @@ public static class EstimateDigest
             $"validUntil={Time(binding.ValidUntil)}",
             $"chargeMode={Text(binding.ChargeMode.ToString())}",
             $"noChargeReason={(binding.NoChargeReason is { } reason ? Text(reason.ToString()) : Absent)}",
+            $"noChargeNote={(binding.NoChargeNote is { } note ? Text(note) : Absent)}",
             $"lines={binding.Lines.Count.ToString(CultureInfo.InvariantCulture)}",
         };
 

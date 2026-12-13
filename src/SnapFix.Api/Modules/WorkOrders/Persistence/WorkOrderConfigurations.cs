@@ -79,28 +79,80 @@ internal sealed class WorkOrderNoteConfiguration : IEntityTypeConfiguration<Work
 internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<WorkOrderEvent>
 {
     private const string StatusList = "'Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed'";
+    private const string KindList =
+        "'CheckedIn', 'TechnicianAssigned', 'NoteAdded', 'StatusChanged', 'EstimateDrafted', 'EstimateChanged',"
+        + " 'EstimateDiscarded', 'EstimateConfirmed', 'EstimateApproved', 'EstimateDeclined', 'EstimateWithdrawn',"
+        + " 'ApprovalSent', 'ApprovalClosed'";
+
+    /// <summary>The estimate fields, which a work-order kind never sets.</summary>
+    private const string NoEstimateFields =
+        "estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL"
+        + " AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL";
+
+    /// <summary>The work-order fields, which an estimate kind never sets.</summary>
+    private const string NoWorkFields =
+        "from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL"
+        + " AND outcome IS NULL AND note_id IS NULL";
+
+    /// <summary>A draft's event, or a draft's change: a draft has no terms, so it has no currency or price limit.</summary>
+    private const string DraftFields =
+        "estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NULL"
+        + " AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL";
+
+    /// <summary>A confirmed estimate's event: it carries the currency and the price limit, and no device.</summary>
+    private const string TermsFields =
+        "estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL"
+        + " AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL";
+
+    /// <summary>A device's event (PR 2 writes these): the same terms, and the device account that acted or owns the session.</summary>
+    private const string DeviceTermsFields =
+        "estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL"
+        + " AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL";
 
     public void Configure(EntityTypeBuilder<WorkOrderEvent> builder)
     {
         builder.ToTable("work_order_events", table =>
         {
-            table.HasCheckConstraint("ck_work_order_events_kind", "kind IN ('CheckedIn', 'TechnicianAssigned', 'NoteAdded', 'StatusChanged')");
-            table.HasCheckConstraint("ck_work_order_events_statuses", $"(from_status IS NULL OR from_status IN ({StatusList})) AND (to_status IS NULL OR to_status IN ({StatusList}))");
+            table.HasCheckConstraint("ck_work_order_events_kind", $"kind IN ({KindList})");
+            table.HasCheckConstraint(
+                "ck_work_order_events_statuses",
+                $"(from_status IS NULL OR from_status IN ({StatusList})) AND (to_status IS NULL OR to_status IN ({StatusList}))");
             table.HasCheckConstraint("ck_work_order_events_outcome", "outcome IS NULL OR outcome IN ('Repaired', 'NotRepaired')");
+            table.HasCheckConstraint("ck_work_order_events_estimate_number", "estimate_number IS NULL OR estimate_number >= 1");
+            table.HasCheckConstraint("ck_work_order_events_estimate_version", "estimate_version IS NULL OR estimate_version >= 1");
+            table.HasCheckConstraint(
+                "ck_work_order_events_estimate_currency", "estimate_currency IS NULL OR estimate_currency ~ '^[A-Z]{3}$'");
+            table.HasCheckConstraint(
+                "ck_work_order_events_estimate_payable",
+                "estimate_payable_max IS NULL OR (estimate_payable_max >= 0 AND estimate_payable_max <= 999999999999.99)");
+            table.HasCheckConstraint(
+                "ck_work_order_events_superseded", "estimate_superseded_number IS NULL OR estimate_superseded_number >= 1");
 
             // Each kind has exactly the fields it needs, so a row cannot describe a change it did not make.
             table.HasCheckConstraint(
                 "ck_work_order_events_shape",
-                "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake')"
-                + " OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after)"
-                + " OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL)"
-                + " OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL AND from_status <> to_status)");
+                "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake' AND " + NoEstimateFields + ")"
+                + " OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after AND "
+                + NoEstimateFields + ")"
+                + " OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL AND " + NoEstimateFields + ")"
+                + " OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL"
+                + " AND from_status <> to_status AND " + NoEstimateFields + ")"
+                + " OR (kind IN ('EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded') AND version >= 2 AND "
+                + DraftFields + " AND " + NoWorkFields + ")"
+                + " OR (kind = 'EstimateConfirmed' AND version >= 2 AND " + TermsFields + " AND " + NoWorkFields + ")"
+                + " OR (kind = 'EstimateWithdrawn' AND version >= 2 AND " + TermsFields
+                + " AND estimate_superseded_number IS NULL AND " + NoWorkFields + ")"
+                + " OR (kind = 'EstimateApproved' AND version >= 2 AND " + DeviceTermsFields + " AND " + NoWorkFields + ")"
+                + " OR (kind IN ('EstimateDeclined', 'ApprovalSent', 'ApprovalClosed') AND version >= 2 AND "
+                + DeviceTermsFields + " AND estimate_superseded_number IS NULL AND " + NoWorkFields + ")");
         });
         builder.HasKey(e => new { e.TenantId, e.WorkOrderId, e.Version });
         builder.Property(e => e.Kind).HasConversion<string>().HasMaxLength(30);
         builder.Property(e => e.FromStatus).HasConversion<string>().HasMaxLength(20);
         builder.Property(e => e.ToStatus).HasConversion<string>().HasMaxLength(20);
         builder.Property(e => e.Outcome).HasConversion<string>().HasMaxLength(20);
+        builder.Property(e => e.EstimateCurrency).HasColumnType("character(3)");
+        builder.Property(e => e.EstimatePayableMax).HasColumnType("numeric(14,2)");
         builder.HasOne<WorkOrder>().WithMany()
             .HasForeignKey(e => new { e.TenantId, e.WorkOrderId }).OnDelete(DeleteBehavior.Restrict);
     }

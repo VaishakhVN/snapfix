@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.Estimates.Domain;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Shops.Domain;
 
@@ -32,6 +33,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<ClosureChange> ClosureChanges => Set<ClosureChange>();
 
     public DbSet<ShopService> ShopServices => Set<ShopService>();
+
+    public DbSet<Estimate> Estimates => Set<Estimate>();
+
+    public DbSet<EstimateLine> EstimateLines => Set<EstimateLine>();
+
+    public DbSet<PricingTerms> ShopPricingTerms => Set<PricingTerms>();
+
+    public DbSet<PricingTermsChange> ShopPricingTermsChanges => Set<PricingTermsChange>();
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
         options

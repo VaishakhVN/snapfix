@@ -6,7 +6,7 @@ namespace SnapFix.Api.Modules.Estimates.Domain;
 /// </summary>
 public static class EstimateRules
 {
-    /// <summary>An estimate has 1 to 50 lines to confirm (ADR 0026, decision 2). A draft may hold fewer while it is edited.</summary>
+    /// <summary>An estimate has 1 to 50 lines to confirm (ADR 0026, section 2). A draft may hold fewer while it is edited.</summary>
     public const int MaxLines = 50;
 
     public const int MinQuantity = 1;
@@ -21,7 +21,7 @@ public static class EstimateRules
 
     public const int MaxTaxLabelLength = 20;
 
-    /// <summary>The validity a confirmed estimate may be given when the configuration says nothing (ADR 0026, decision 7).</summary>
+    /// <summary>The validity a confirmed estimate may be given when the configuration says nothing (ADR 0026, section 7).</summary>
     public const int DefaultMaxValidityDays = 30;
 
     /// <summary>The field errors of a tax treatment: its rate and its label. The mode is checked where it is parsed.</summary>
@@ -30,11 +30,11 @@ public static class EstimateRules
         var errors = new Dictionary<string, string[]>();
         if (rateBasisPoints < 0 || rateBasisPoints > EstimateMoney.MaxRateBasisPoints)
         {
-            errors["taxRateBp"] = ["The tax rate is from 0 to 10,000 basis points."];
+            errors["taxRateBasisPoints"] = ["The tax rate is from 0 to 10,000 basis points."];
         }
         else if (mode == TaxMode.None && rateBasisPoints != 0)
         {
-            errors["taxRateBp"] = ["Leave the rate at 0 when no tax applies."];
+            errors["taxRateBasisPoints"] = ["Leave the rate at 0 when no tax applies."];
         }
 
         var length = (label ?? string.Empty).Trim().Length;
@@ -78,18 +78,21 @@ public static class EstimateRules
             {
                 errors[$"{key}.unitMin"] = ["The minimum is at least zero, at most the maximum, and at most 999,999,999,999.99."];
             }
-            else if (line.Quantity is >= MinQuantity and <= MaxQuantity && max * line.Quantity > EstimateMoney.MaxAmount)
-            {
-                errors[$"{key}.unitMax"] = ["The line's total is larger than the shop records."];
-            }
         }
 
         return errors;
     }
 
     /// <summary>
+    /// Whether a priced line's total (its quantity times its unit maximum) fits the column that stores it. A larger total is refused
+    /// as estimate-incomplete, and nothing is written (ADR 0026, sections 3 and 17). A line without amounts has no total yet.
+    /// </summary>
+    public static bool LineTotalFits(LineDraft line) =>
+        line.UnitMax is not { } max || max * line.Quantity <= EstimateMoney.MaxAmount;
+
+    /// <summary>
     /// The field errors of a charge. A charge has no reason; a no-charge estimate has one, and an other reason has a note of 1 to
-    /// 200 characters, and no other reason has a note (ADR 0026, decision 5).
+    /// 200 characters, and no other reason has a note (ADR 0026, section 5).
     /// </summary>
     public static Dictionary<string, string[]> ChargeErrors(ChargeMode mode, NoChargeReason? reason, string? note)
     {
@@ -146,15 +149,15 @@ public static class EstimateRules
     public static bool LineIsPriced(decimal? unitMin, decimal? unitMax) =>
         unitMin is not null && unitMax is not null && unitMin <= unitMax;
 
-    /// <summary>Whether the lines can be confirmed: 1 to 50 of them, each priced (ADR 0026, decision 2).</summary>
+    /// <summary>Whether the lines can be confirmed: 1 to 50 of them, each priced (ADR 0026, section 2).</summary>
     public static bool LinesCanBeConfirmed(IReadOnlyCollection<(decimal? UnitMin, decimal? UnitMax)> lines) =>
         lines.Count is >= 1 and <= MaxLines && lines.All(line => LineIsPriced(line.UnitMin, line.UnitMax));
 
-    /// <summary>Whether the charge matches the price limit: a charge is above zero, and no charge is zero (ADR 0026, decision 5).</summary>
+    /// <summary>Whether the charge matches the price limit: a charge is above zero, and no charge is zero (ADR 0026, section 5).</summary>
     public static bool ChargeMatchesTotal(ChargeMode mode, decimal payableMax) =>
         mode == ChargeMode.Charge ? payableMax > 0m : payableMax == 0m;
 
-    /// <summary>Whether the validity is after the confirmation and at most <paramref name="maxDays"/> ahead (ADR 0026, decision 7).</summary>
+    /// <summary>Whether the validity is after the confirmation and at most <paramref name="maxDays"/> ahead (ADR 0026, section 7).</summary>
     public static bool ValidityAllowed(DateTimeOffset now, DateTimeOffset validUntil, int maxDays) =>
         validUntil > now && validUntil <= now.AddDays(maxDays);
 

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Identity.Contracts;
+using SnapFix.Api.Modules.WorkOrders.Contracts;
 using SnapFix.Api.Modules.WorkOrders.Domain;
 
 namespace SnapFix.Api.Modules.WorkOrders;
@@ -42,6 +43,12 @@ internal enum ChangeOutcome
     /// <summary>The account may not be given work.</summary>
     TechnicianNotAssignable,
 
+    /// <summary>
+    /// The work order has an open draft or confirmed estimate. Ready for collection waits until staff discard or withdraw it
+    /// (ADR 0026, section 12).
+    /// </summary>
+    EstimateOpen,
+
     /// <summary>The outcome or the collector's name does not fit this transition.</summary>
     InvalidInput,
 }
@@ -63,7 +70,8 @@ internal sealed record ChangeResult(
 /// success and rolls back on any refusal. The work order's row is locked before anything is checked, and the version the
 /// caller saw is compared under that lock. Lock order: the work order, then the assignee's account (shared).
 /// </summary>
-internal sealed class WorkOrderCommands(AppDbContext db, ITenantContext tenant, IStaffDirectory staff, TimeProvider time)
+internal sealed class WorkOrderCommands(
+    AppDbContext db, ITenantContext tenant, IStaffDirectory staff, IRepairAuthority estimates, TimeProvider time)
 {
     public async Task<ChangeResult> AssignAsync(
         Guid id, long expectedVersion, Guid? technicianUserId, Guid actorUserId, bool actorIsOwner, CancellationToken cancellationToken)
@@ -178,6 +186,14 @@ internal sealed class WorkOrderCommands(AppDbContext db, ITenantContext tenant, 
         if (InputErrors(rule, outcome, collectorName) is { } errors)
         {
             return new ChangeResult(ChangeOutcome.InvalidInput, work, Errors: errors);
+        }
+
+        // Entering ready for collection, with either outcome, is refused while a draft or a confirmed estimate is open (ADR 0026,
+        // section 12). Staff discard or withdraw it first. The read runs under the work order's lock, which every estimate write takes
+        // first, so the estimate state it sees is stable.
+        if (to == WorkOrderStatus.ReadyForCollection && await estimates.HasOpenEstimateAsync(id, cancellationToken))
+        {
+            return new ChangeResult(ChangeOutcome.EstimateOpen, work);
         }
 
         if (rule.NeedsAssignee && work.TechnicianUserId is null)
