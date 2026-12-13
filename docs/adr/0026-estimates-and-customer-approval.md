@@ -25,25 +25,31 @@ staff confirm every consequential action, and nothing is approved on the custome
 
 ### 2. Lines and money
 - A line is `Labour` (copied from a service) or `Other` (typed by staff). Each line has a `description` (1 to 200
-  characters, plain text), an integer `quantity` (1 to 99), and `unit_min` and `unit_max` in minor units of the shop's
-  currency (`bigint`, 0 to 9,999,999,999, with `unit_min <= unit_max`). A fixed price has equal bounds.
+  characters, plain text), an integer `quantity` (1 to 99), and `unit_min` and `unit_max`, decimal amounts in the shop's
+  currency, stored as `numeric(14,2)` (0 to 999,999,999,999.99, with `unit_min <= unit_max`). A fixed price has equal bounds.
+  Amounts are never converted to minor units: services store `numeric(12,3)`, and a copy must not round silently.
 - An estimate has 1 to 50 lines.
 - A labour line copies the service's description and price range when it is drafted, and keeps a reference to the service for
-  history. Changing a service's price later changes no estimate (AC4). An archived service cannot be copied into a new line.
+  history. Changing a service's price later changes no estimate (AC4). An archived service (`ArchivedAt` set) cannot be copied
+  into a new line. A service price with more than two decimal places is not copied: the copy is refused (`estimate-incomplete`),
+  and staff enter the amount. A service with no price (price on request) copies its name only, and staff enter the amounts
+  before confirmation.
 - Manually priced lines are allowed. A line without valid amounts blocks confirmation (owner decision 2). No model writes a line.
 
 ### 3. Pricing terms: explicit, set by the owner, no default
-- Each shop has pricing terms: its currency (ISO 4217) and its tax treatment:
+- Each shop has pricing terms: its tax treatment:
   - `Exclusive`: tax is added to the subtotal;
   - `Inclusive`: the prices include tax;
   - `None`: no tax applies.
-  Tax has a rate in basis points (0 to 10,000) and a label of 1 to 20 characters.
+  Tax has a rate in basis points (0 to 10,000) and a label of 1 to 20 characters. The currency is not stored here: it is the
+  shop profile's existing `Currency` (ISO 4217), which services already reference, and each estimate records it at confirmation.
 - The shop has **no default**. Until the owner records the terms, confirmation is refused (`pricing-terms-required`).
 - Every change increments the shop's `pricing_version`. Only `ManageShopConfiguration` may change the terms, and each change is
-  recorded.
-- Totals are integers in minor units. Tax is computed once on the total, not per line, with half-up rounding:
-  - `Exclusive`: `tax = (total * rate + 5000) / 10000`, and `payable = total + tax`.
-  - `Inclusive`: `net = (total * 10000 + (10000 + rate) / 2) / (10000 + rate)`, `tax = total - net`, and `payable = total`.
+  recorded in an append-only `shop_pricing_terms_changes` table, as closures are (`ClosureChange`).
+- Totals are decimal amounts with two places. Tax is computed once on each total, not per line, rounded half-up to two places
+  (`MidpointRounding.AwayFromZero`; the amounts are never negative). The minimum and the maximum are computed separately:
+  - `Exclusive`: `tax = round2(total * rate / 10000)`, and `payable = total + tax`.
+  - `Inclusive`: `net = round2(total * 10000 / (10000 + rate))`, `tax = total - net`, and `payable = total`.
   - `None`: `tax = 0`, and `payable = total`.
 - An estimate shows its subtotal, its tax (with the mode in words) and the amount payable, as a minimum and a maximum. The
   subtotal is never presented as the amount payable.
@@ -139,8 +145,14 @@ technical control stops the staff account, the procedure must stop the rest (sec
 - The estimate's **digest** is SHA-256 over a canonical rendering of: the estimate's ID, number, version, currency,
   `pricing_version`, tax mode, tax label and rate, `valid_until` in UTC, charge mode and reason; each line in position order
   (position, kind, description, quantity, `unit_min`, `unit_max`, line minimum and maximum); and the subtotal, tax and
-  amount payable as minimum and maximum. Use the canonicalisation that `RequestReview` already uses, extended with these
-  fields. Do not write a second one.
+  amount payable as minimum and maximum. No digest exists in the code, and `RequestReview` is not a precedent for one: it
+  compares a string the browser builds with `JSON.stringify` (`web/src/features/bookings/RequestReview.tsx`), and the server
+  compares the submitted terms with the current ones (`ConfirmProposal`, answered with 409 `terms-changed`). M9 therefore
+  defines its own encoding, inside the Estimates module: a fixed field order; amounts as invariant strings with exactly two
+  decimals; times as UTC `yyyy-MM-ddTHH:mm:ssZ`; absent values as an explicit token. The digest is SHA-256, written as
+  lower-case hex, and a golden-string test pins the encoding, so any change to it is visible. The approval screen follows
+  the principle of `RequestReview` (acceptance is bound to exactly what is shown), not its component, which is specific to
+  bookings.
 - Confirmation stores the digest. The device's session response carries it. The decision request must send back the digest
   the device received.
 - Inside the transaction the server recomputes the digest from the stored rows. A mismatch with the request, or with the stored
@@ -174,7 +186,8 @@ technical control stops the staff account, the procedure must stop the rest (sec
   parent that is not `Draft`.
 - The estimate header's status changes only along the table in decision 6. A trigger refuses any other change, and any change
   to terms after confirmation.
-- `estimate_events` (or the timeline rows, decision 15) are append-only too.
+- `shop_pricing_terms_changes` is append-only, as `ClosureChange` is. The timeline rows (decision 15) stay append-only, as
+  WorkOrders keeps them. Both are listed in the append-only tests.
 - No customer name, address, phone number or message text goes into a line, an event, a log or a URL. Line descriptions are
   staff text, limited to 200 characters. The screen tells staff not to type customer details. The server cannot check that.
 - **Retention is not decided.** M9 keeps every estimate and decision, and nothing deletes them. A retention period and its
@@ -188,6 +201,13 @@ Outside Development and Testing, the confirmation route refuses (`estimates-not-
 
 Only confirmation is gated, because only a confirmed estimate can be shown or approved. Drafting and the rest of the
 application keep working. A 503 is used, not a startup failure, so the rest of the application keeps running.
+
+The pilot also depends on two things the code does not decide:
+- **Currency.** The owner confirms that the pilot shop's currency has two decimal places. The code rounds to two places and does
+  not check the currency's minor unit (decision 3).
+- **The counter.** `Counter:Enabled` is refused outside Development and Testing until `Counter:HazardWordingReviewed` is set
+  (ADR 0013). A real counter device also needs its account, and production creation of device accounts is M6 Part B, which
+  ADR 0013 defers. The approval routes depend on both.
 
 **Residual risk, stated rather than hidden.** The record holds the counter device, not the person. A staff member who sits at
 the counter can press the device's button. The technical control stops a staff account from recording the decision (decision
@@ -204,7 +224,8 @@ purpose only. The owner has accepted the device model (decision 6).
 
 ### 16. Authorisation and guards
 - Staff routes use the default policy (owners and staff). The draft, confirm, withdraw, discard, session-start and
-  session-cancel routes call `ClassifyWrite`.
+  session-cancel routes call `ClassifyWrite`. The pricing-terms write is a configuration write: it uses
+  `ClassifyWrite(WriteKind.Configuration)` and `ManageShopConfiguration`, as the other configuration writes do.
 - The decision route uses `CounterDevice`, and `EndpointGuardTests` names it. A staff account gets 403 from it, and a counter
   device gets 403 from every staff route (`CounterTests`).
 - Every state-changing route requires the antiforgery header.
@@ -218,8 +239,10 @@ purpose only. The owner has accepted the device model (decision 6).
 (404). Existing types are unchanged: `not-the-technician`, `stale-work-order` and `assignment-requires-owner`.
 
 ### 18. Migrations and upgrade
-- One migration, after the latest M8 migration, creates the tables, RLS, triggers and indexes. It adds the pricing terms to the
-  shop and extends the timeline's kind check.
+- One migration per PR, both after the latest M8 migration, in timestamp order. PR 1 adds `M9EstimatesCore`: the estimate
+  tables, RLS, triggers and indexes, `shop_pricing_terms` and its change record, and the timeline's new kinds. PR 2 adds
+  `M9CounterApprovals`: the approval sessions, `estimate_decisions`, and the index and triggers for `Approved`. Migrations are
+  in `src/SnapFix.Api/Infrastructure/Persistence/Migrations`.
 - Existing work orders have no estimates, and nothing changes for them (AC11).
 
 ## Non-goals in M9
@@ -257,6 +280,10 @@ purpose only. The owner has accepted the device model (decision 6).
 - M13 must refuse any charge above the authority's `payable_max`, and must apply the pricing terms the estimate recorded.
 - M10 messages about an estimate may cite its number and digest, never its lines.
 - Counter devices gain approval routes. The ADR 0013 policy tests cover them, and the new routes are added to them.
+- The pilot cannot use approvals until the counter's production prerequisites in decision 14 are met. M9 adds no way to create
+  device accounts, so it does not change M6 Part B.
+- The authority gate (decision 12) is wired together with the approval path in PR 2. Until then WorkOrders keeps the M8 rules;
+  the build plan in the proposal states the order.
 
 ## The owner's decisions of 2026-12-12, and where each is recorded
 | Decision | Recorded in |

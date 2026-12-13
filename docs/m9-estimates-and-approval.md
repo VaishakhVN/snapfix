@@ -60,16 +60,22 @@ These are stated in ADR 0026 and can change before the pilot:
 - **A valid-until window of at most 30 days** (`Estimates:MaxValidityDays`, decision 7).
 - **An approval is not revoked when its validity ends.** Validity limits only the time to approve (decision 7).
 - **Reasons for no-charge work:** `Warranty`, `Goodwill`, `Other` (decision 5).
+- **Money in decimal with two places,** the currency taken from the shop profile, and the rounding rule in decision 3. The
+  code has no minor-unit representation, because services store three decimal places (decisions 2 and 3).
+- **A new digest encoding** in the Estimates module. No digest exists in the code, and `RequestReview` compares a string the
+  browser builds, so it is not reused (decision 11).
 
 ## 5. Build plan
 
 Each PR is reviewed on its own. None is merged into `main` without the owner. The PRs stack on the M8 chain until M8 is merged.
 
 1. **PR 1, backend core** (branch `m9-pr1-estimates-backend`, from the M8 web branch). The `Estimates` module, its migration,
-   RLS, append-only triggers, the staff routes, the pricing-terms routes, the work-order gates through `IRepairAuthority`, and
-   the timeline events. Tests for AC1 to AC4, AC6 to AC8, AC10 to AC12.
+   RLS, append-only triggers, the staff routes, the pricing-terms routes, the timeline events, and the withdrawal of an open
+   estimate when a work order is ready. The authority gate (`IRepairAuthority`) is not wired here: it comes with the approval
+   path in PR 2, with the M8 test changes it needs. Tests for AC1 to AC4, AC8, AC10 and AC11.
 2. **PR 2, counter** (branch `m9-pr2-counter`, from PR 1). The approval sessions, the device routes, the decision, and the
-   tests for AC5, AC6 and AC9, with the policy tests that keep staff out of the decision.
+   tests for AC5 to AC7, AC9 and AC12. It also wires the authority gate (`IRepairAuthority`) and makes the M8 test changes that
+   gate needs, with the policy tests that keep staff out of the decision.
 3. **PR 3, web and Playwright** (branch `m9-pr3-web`, from PR 2). The estimate panel on the work order, the pricing-terms form
    for the owner, the counter approval screen, the waiting filter, and the two stories in AC13.
 
@@ -82,7 +88,11 @@ The build may continue without these. The pilot may not start without them.
 2. **Tax.** The owner records the pilot tax decision: jurisdiction, rule, mode and rate. Until it is recorded,
    `Estimates:TaxDecisionRecorded` stays false outside Development and Testing, and confirmation is refused there.
 3. **The retention flag.** `Estimates:RetentionDecisionRecorded` is set only once retention is decided and in place.
-4. **Residual risk.** The record holds the counter device, not the person. The technical control stops staff accounts from
+4. **Currency.** The owner confirms that the pilot shop's currency has two decimal places. The code rounds to two places (ADR 0026,
+   decision 3).
+5. **The counter.** `Counter:HazardWordingReviewed` is set, and production creation of device accounts (M6 Part B) exists. Until
+   both do, the approval routes cannot run in production (ADR 0026, decision 14).
+6. **Residual risk.** The record holds the counter device, not the person. The technical control stops staff accounts from
    recording a decision. The rest is the counter procedure (ADR 0026, decision 14). The owner has accepted the device model.
 
 ## 7. Risks
