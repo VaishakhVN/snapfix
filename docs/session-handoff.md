@@ -1,4 +1,4 @@
-# SnapFix: session handoff (M7 closed; M6 pilot readiness open)
+# SnapFix: session handoff (M7 closed; M8 in review; M6 pilot readiness open)
 
 Written 2026-12-10, after M6 Part B PR 12 and #86 were merged; M7 closed the same day. **Live state beats this file:** check Git, CI and open PRs
 first. Part B's PR-by-PR history, with each review's findings, is in the PRs and in this file's Git history (at
@@ -165,6 +165,42 @@ retention, export or erasure is built later must decide what happens to a photo 
 - the file must go only through the clean-up job, after its row is gone;
 - an export of a customer's data should include the work orders and their linked photos.
 
+## M8: repair lifecycle and technicians (in review)
+
+**Status, 2026-12-12: built and verified; four stacked PRs are open, none merged.** Design: ADR
+[0025](adr/0025-repair-lifecycle-and-technicians.md). Roadmap: [roadmap.md](roadmap.md).
+
+| Branch | Content | Base |
+|---|---|---|
+| `m8-design-and-roadmap` (`1a29f71`) | ADR 0025 and the roadmap | `main` |
+| `m8-pr1-lifecycle-backend` (`ed8649b`, `48e9d58`, `ab9d099`) | Lifecycle, assignment, notes, collection and closure; migration `WorkOrderLifecycle`; OpenAPI snapshot | `m8-design-and-roadmap` |
+| `m8-pr2-web-lifecycle` | Work-order screens, the lifecycle Playwright story, this handoff | `m8-pr1-lifecycle-backend` |
+| `m9-proposal` (`733fa63`) | The M9 proposal; not implemented | `m8-design-and-roadmap` |
+
+**Verification, 2026-12-12.**
+- Backend: `dotnet build SnapFix.slnx` with warnings as errors, 0 warnings. Unit tests 571 of 571. Integration 900 passed,
+  1 skipped, 0 failed. `dotnet format --verify-no-changes` is clean.
+- Web: lint and typecheck are clean; `npm test` passes 454 tests.
+- E2E: the full Playwright suite against the `snapfix-e2e` stack: 31 passed, 0 failed, on 2026-12-12. The lifecycle story is in
+  `work-order.spec.ts`: intake, assignment, diagnosis, repair, collection and closure, with a colleague refused.
+
+**Decision open before any merge (owner).** Any staff account can assign itself. `AssignAsync` ignores the owner flag,
+so a staff member can make themselves the technician and then write diagnosis and repair notes. ADR 0025 decision 6
+makes assignment open to all staff; its consequence (a) says an unassigned staff member cannot diagnose or repair. The
+owner chooses between owners-only assignment and amending consequence (a). No test covers the gap yet. M8 PR 1 is not
+merged until this is decided.
+
+**Known limits.**
+- Notes and collector names are personal data. Retention and erasure are open (ADR 0025).
+- The append-only tables' TRUNCATE clause is checked structurally (`pg_trigger`), because the application role has no
+  TRUNCATE grant, so a refusal test cannot show it.
+- `WorkOrderLifecycle` (`20261213004515`) follows `ClosureChanges` in timestamp order, as `DatabaseVersionGate` requires.
+  Its Down drops the tables before the trigger functions they use (fixed in `48e9d58`).
+- Existing work orders get their check-in event on upgrade. `ProfileUpgradeTests` covers this with a legacy row.
+
+**M9.** Proposed in [m9-estimates-and-approval.md](m9-estimates-and-approval.md). Nothing is implemented. Section 11 lists
+eight decisions the owner makes first.
+
 ## Remaining roadmap (plan section 7)
 | Milestone | State | What remains |
 |---|---|---|
@@ -173,7 +209,8 @@ retention, export or erasure is built later must decide what happens to a photo 
 | M6, in-store counter intake | Implementation complete; pilot not ready | The checklist above |
 | M7, check-in → work order | Closed | |
 | Hosted deployment | Optional, not numbered | It has a recurring cost, so it waits for the owner |
-| M8+ | Not started | A real channel (its cost is the shop's), with provider authentication, idempotency and reconciliation. Then estimates and approval, assignment and notifications, inventory, invoicing, a dashboard, and export and erasure |
+| M8, repair lifecycle and technicians | In review: four stacked PRs, unmerged | The owner's self-assignment decision, then the merges in stack order |
+| M9 to M15 | Not started | M9 is proposed ([m9-estimates-and-approval.md](m9-estimates-and-approval.md)). M10 to M15 are high level in [roadmap.md](roadmap.md); each needs its own approval. A real messaging channel costs the shop money, so M10 waits for the owner |
 
 ## Next action
 **Recommended:**
@@ -183,7 +220,8 @@ retention, export or erasure is built later must decide what happens to a photo 
 
 Also open: Dependabot's one low-severity alert on `main`, not yet reviewed.
 
-M8 is not started and needs its own approved plan.
+M8 is built and in review. In order: the owner decides self-assignment; the four PRs are reviewed and merged in stack
+order, each with the owner's approval; the owner answers the eight M9 decisions before M9 starts.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
