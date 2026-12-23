@@ -1,4 +1,4 @@
-# SnapFix: session handoff (M7 closed; M8 in review; M6 pilot readiness open)
+# SnapFix: session handoff (M7 and M8 closed; M9 merged; M6 pilot readiness open)
 
 Written 2026-12-10, after M6 Part B PR 12 and #86 were merged; M7 closed the same day. **Live state beats this file:** check Git, CI and open PRs
 first. Part B's PR-by-PR history, with each review's findings, is in the PRs and in this file's Git history (at
@@ -165,17 +165,18 @@ retention, export or erasure is built later must decide what happens to a photo 
 - the file must go only through the clean-up job, after its row is gone;
 - an export of a customer's data should include the work orders and their linked photos.
 
-## M8: repair lifecycle and technicians (in review)
+## M8: repair lifecycle and technicians (closed)
 
-**Status, 2026-12-12: built and verified; four stacked PRs are open, none merged.** Design: ADR
+**Status, 2026-12-23: merged to `main`.** Design: ADR
 [0025](adr/0025-repair-lifecycle-and-technicians.md). Roadmap: [roadmap.md](roadmap.md).
 
-| Branch | PR | Content | Base |
+| Branch | PR | Merge commit on `main` | Content |
 |---|---|---|---|
-| `m8-design-and-roadmap` (`1a29f71`) | [#112](https://github.com/VaishakhVN/snapfix/pull/112) | ADR 0025 and the roadmap | `main` |
-| `m8-pr1-lifecycle-backend` (`ed8649b`, `48e9d58`, `ab9d099`) | [#113](https://github.com/VaishakhVN/snapfix/pull/113) | Lifecycle, assignment, notes, collection and closure; migration `WorkOrderLifecycle`; OpenAPI snapshot | `m8-design-and-roadmap` |
-| `m8-pr2-web-lifecycle` (`83354c6`) | [#114](https://github.com/VaishakhVN/snapfix/pull/114) | Work-order screens, the lifecycle Playwright story, this handoff | `m8-pr1-lifecycle-backend` |
-| `m9-proposal` (`733fa63`) | [#115](https://github.com/VaishakhVN/snapfix/pull/115) | The M9 proposal; not implemented | `m8-design-and-roadmap` |
+| `m8-design-and-roadmap` | [#112](https://github.com/VaishakhVN/snapfix/pull/112) | `39f4a61` | ADR 0025, the roadmap, the README `down -v` correction |
+| `m8-pr1-lifecycle-backend` | [#113](https://github.com/VaishakhVN/snapfix/pull/113) | `4e1ec18` | Lifecycle, owner-only assignment, notes, collection and closure; migration `WorkOrderLifecycle` |
+| `m8-pr2-web-lifecycle` | [#114](https://github.com/VaishakhVN/snapfix/pull/114) | `6ed2190` | Work-order screens and the lifecycle Playwright story |
+
+Main's CI and CodeQL passed on `6ed2190` before M9 began.
 
 **Verification, 2026-12-12.**
 - Backend: `dotnet build SnapFix.slnx` with warnings as errors, 0 warnings. Unit tests 571 of 571. Integration 900 passed,
@@ -184,11 +185,8 @@ retention, export or erasure is built later must decide what happens to a photo 
 - E2E: the full Playwright suite against the `snapfix-e2e` stack: 31 passed, 0 failed, on 2026-12-12. The lifecycle story is in
   `work-order.spec.ts`: intake, assignment, diagnosis, repair, collection and closure, with a colleague refused.
 
-**Decision open before any merge (owner).** Any staff account can assign itself. `AssignAsync` ignores the owner flag,
-so a staff member can make themselves the technician and then write diagnosis and repair notes. ADR 0025 decision 6
-makes assignment open to all staff; its consequence (a) says an unassigned staff member cannot diagnose or repair. The
-owner chooses between owners-only assignment and amending consequence (a). No test covers the gap yet. M8 PR 1 is not
-merged until this is decided.
+**Resolved: assignment is owner-only.** A staff member cannot assign themselves, and the backend refuses it before any write
+(`AssignmentAuthorizationTests`). ADR 0025 records the decision.
 
 **Known limits.**
 - Notes and collector names are personal data. Retention and erasure are open (ADR 0025).
@@ -197,11 +195,56 @@ merged until this is decided.
 - `WorkOrderLifecycle` (`20261213004515`) follows `ClosureChanges` in timestamp order, as `DatabaseVersionGate` requires.
   Its Down drops the tables before the trigger functions they use (fixed in `48e9d58`).
 - Existing work orders get their check-in event on upgrade. `ProfileUpgradeTests` covers this with a legacy row.
-- Docs conflict, not resolved here: `README.md` (line 560) tears the E2E stack down with `down -v`, but CLAUDE.md forbids
-  `-v` there. This work follows CLAUDE.md. The owner should align the README.
+- The README's E2E teardown used `down -v`, which CLAUDE.md forbids on protected projects. PR 112 corrected it.
 
-**M9.** Proposed on branch `m9-proposal` ([#115](https://github.com/VaishakhVN/snapfix/pull/115)), not on this branch:
-`docs/m9-estimates-and-approval.md`. Nothing is implemented. Section 11 lists eight decisions the owner makes first.
+## M9: estimates, customer approval and repair authority (merged; pilot gates open)
+
+**Status, 2026-12-23: merged to `main`**, under ADR [0026](adr/0026-estimates-and-customer-approval.md), accepted by the
+owner on 2026-12-12. The proposal is [`m9-estimates-and-approval.md`](m9-estimates-and-approval.md).
+
+| Branch | PR | Merge commit on `main` | Content |
+|---|---|---|---|
+| `m9-proposal` | [#115](https://github.com/VaishakhVN/snapfix/pull/115) | `941111b` | The ADR and proposal (docs only) |
+| `m9-pr1-estimates-backend` | [#116](https://github.com/VaishakhVN/snapfix/pull/116) | `ba3abee` | Estimate backend core: drafts, confirmation, one open estimate, migration `M9EstimatesCore` |
+| `m9-pr2-counter` + `m9-pr3-web` | [#118](https://github.com/VaishakhVN/snapfix/pull/118) | `4684fae` | Counter approval, repair authority, estimate and approval screens, the end-to-end story; consolidated |
+| `m9-pr2-counter` | [#117](https://github.com/VaishakhVN/snapfix/pull/117) | not merged | Closed as superseded; its commits are in #118 |
+
+#117 was closed rather than merged so that one squash commit carries backend and frontend together, which keeps main green
+at every step (#117's end-to-end story needed #118's approval steps).
+
+**Verification.**
+- Build: 0 warnings, 0 errors. Format is clean.
+- Backend, local on `ed9e576`: unit 746 of 746; integration 966 passed, 1 Windows-only skip. CI on `#118`'s head `572e445`
+  passed every check, including the full Playwright suite.
+- Web: lint and typecheck clean.
+- Mutation checks on the approval path: removing the request digest check and removing the repair authority gate are caught.
+  Removing the submission check was missed until a new test was added (`A_new_submission_with_the_same_decision…`).
+
+**Security review, resolved before merge.**
+- The decision and the close read the clock before their locks. An expired session could be decided after waiting behind a
+  lock. The clock is now read after the session lock is held (`ed9e576`).
+- Replay is keyed by the submission; a new submission on a decided session is refused as not open (new test).
+- A session's expiry cannot be extended in the database: the trigger refuses it with SQLSTATE 42501 (new theory).
+- Closing a repair completes the approved estimate; the end-to-end story asserts this.
+
+**Open, not security findings (owner decisions).**
+- AC13(b) in ADR 0026: the story asks that an approval supersede a declined estimate. A declined estimate is final, so the
+  first estimate stays Declined. The E2E story asserts the implemented behaviour and marks the deviation.
+- The counter screen does not show the estimate ID, the estimate version or the pricing version (ADR section 11 read
+  literally). The owner decides whether customer-facing screens show them.
+- The counter device list shows each counter account's login email to owners and staff. Previously staff could not see
+  counter-account emails. The owner decides whether to show ID only, or a display name.
+- `taxRateBasisPoints` is typed `number | string` in the client because `JsonSerializerDefaults.Web` reads numbers from
+  strings. This is pre-existing and global, and it was not changed here.
+
+**Pilot gates (not complete; do not mark done).** Retention period and jurisdiction; the pilot tax decision; the currency's
+minor unit; the counter prerequisites `Counter:HazardWordingReviewed` and the M6 Part B device accounts; written acceptance
+of the counter procedure (ADR 0026, decision 6).
+
+**Known limits.**
+- Approval session expiry is tested by the database guard, not by a clock-driven test. Expiry at decision time is covered by
+  the code fix only, because the integration tests use the real clock.
+- No E2E test covers a return with no repair, or a revised estimate after a decline, beyond the decline-then-approve story.
 
 ## Remaining roadmap (plan section 7)
 | Milestone | State | What remains |
@@ -211,8 +254,9 @@ merged until this is decided.
 | M6, in-store counter intake | Implementation complete; pilot not ready | The checklist above |
 | M7, check-in → work order | Closed | |
 | Hosted deployment | Optional, not numbered | It has a recurring cost, so it waits for the owner |
-| M8, repair lifecycle and technicians | In review: four stacked PRs, unmerged | The owner's self-assignment decision, then the merges in stack order |
-| M9 to M15 | Not started | M9 is proposed on branch `m9-proposal` ([#115](https://github.com/VaishakhVN/snapfix/pull/115)). M10 to M15 are high level in [roadmap.md](roadmap.md); each needs its own approval. M10 needs the owner's approval first: a real messaging channel costs the shop money |
+| M8, repair lifecycle and technicians | Closed (merged) | Nothing |
+| M9, estimates and customer approval | Merged to `main` in #115, #116, #118 | The pilot gates above, and the owner decisions listed under M9 |
+| M10 to M15 | Not started | Each needs its own approval. M10 needs the owner's approval first: a real messaging channel costs the shop money. M12 (inventory): no implementation yet, per the owner. Its docs-only proposal is the next step the owner's plan names once M9 completes |
 
 ## Next action
 **Recommended:**
@@ -222,8 +266,8 @@ merged until this is decided.
 
 Also open: Dependabot's one low-severity alert on `main`, not yet reviewed.
 
-M8 is built and in review. In order: the owner decides self-assignment; the four PRs are reviewed and merged in stack
-order, each with the owner's approval; the owner answers the eight M9 decisions before M9 starts.
+M8 and M9 are merged. The owner decides the M9 items listed above; the pilot gates stay open until they are met. Nothing
+else is started without the owner's approval.
 
 ## Minor development issues
 - **Intermittent bookings test: test synchronization, not a UI race; fixed in #83 (merged as `ffda2cf`).** `bookings.test.tsx` › "lose
