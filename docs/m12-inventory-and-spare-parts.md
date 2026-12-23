@@ -1,0 +1,138 @@
+# M12: inventory and spare parts (proposal)
+
+Status: **proposed**, 2026-12-23, for the owner's approval. Design only: no implementation has started. The decisions are in
+[ADR 0027](adr/0027-inventory-and-spare-parts.md); this document gives the workflows, the acceptance criteria, the tests and the
+PR plan.
+
+## Scope
+
+In scope for the pilot: a parts catalogue with SKUs; goods receipts with unit costs; stock on hand and reserved; reservations
+against approved estimates; consumption on work orders; returns; count adjustments and write-offs; low-stock lists; an
+auditable movement history.
+
+Out of scope: locations and transfers; barcode scanning; purchase orders and supplier management; lots and expiry dates; any
+outbound message to a supplier or customer; invoicing (M13).
+
+## Workflows
+
+**1. Add a part.** The owner creates a part with a shop-assigned SKU, a name and an optional reorder level. The SKU is unique in
+the shop, ignoring case. An archived part cannot be used on a new estimate or receive stock, but its history stays.
+
+**2. Receive stock.** Staff record a receipt: the part, a whole quantity above zero, and a unit cost. The balance's average cost is
+recomputed. The movement records the actor and the time.
+
+**3. Estimate with parts.** The technician adds a `Part` line to a draft: the part, a quantity and a manual price, as for labour.
+Confirmation works as in M9. The part's stock does not set the price.
+
+**4. Customer approves.** On approval, each part line is reserved in the same transaction. If the shop has too little available
+stock, the approval still records, but the shortfall is shown on the work order (decision 12 of ADR 0027 applies at repair start).
+Declining, withdrawing or superseding the estimate releases its reservations. `NotRepaired` does too.
+
+**5. Start repair.** Allowed only when every part line of the approved estimate is fully reserved. Otherwise the screen shows the
+shortfall and the server refuses with `parts-not-reserved`.
+
+**6. Use parts.** The technician records a consumption against the work order, for a part on the approved estimate and within its
+approved quantity. The reservation converts to a consumption. A part not on the approval, or beyond its quantity, is refused, and
+the technician is told to ask for a revised estimate.
+
+**7. Return or correct.** The owner returns an unused consumed part to stock, with a reason, up to the quantity consumed on that
+line. The owner corrects a count with an adjustment, with a reason, which cannot take the stock below what is reserved or below
+zero.
+
+**8. Low stock.** The staff and owner screens list parts whose available quantity (on hand minus reserved) is at or below their
+reorder level. Nothing is sent outside the application.
+
+**9. Close.** Closing the work order, as in M8, leaves the consumption records in place. The approved estimate becomes `Completed`
+(ADR 0026, section 12). Unused reservations on a completed estimate are released before it completes.
+
+## Acceptance criteria (M12)
+
+- **AC-A. Catalogue.** A SKU is unique within the shop, ignoring case; a second part with the same SKU is refused. An archived part
+  takes no new receipt, reservation or estimate line. Nothing is deleted.
+- **AC-B. Receipts and cost.** A receipt above zero updates `on_hand` and the weighted average cost in the same transaction as
+  its movement. A zero or negative receipt is refused and writes nothing.
+- **AC-C. No negative stock.** No path (API, adjustment, consumption, reservation, or raw SQL against the application role)
+  can leave `on_hand` or `reserved` below zero or `reserved` above `on_hand`. A refusal writes nothing.
+- **AC-D. Reservation at approval.** An approval reserves every part line in the approval transaction. If a reservation fails, the
+  approval fails and nothing is written. A decline, withdrawal, supersession or `NotRepaired` releases the unconsumed reservations.
+- **AC-E. Consumption bounded by approval.** A consumption is refused if the part is not on the approved estimate, or if the total
+  consumed on that line would exceed its approved quantity, or if the work order is not `InRepair`. A refusal writes nothing.
+- **AC-F. Repair start needs stock.** `InRepair` is refused with `parts-not-reserved` while any part line is not fully reserved, and
+  writes nothing.
+- **AC-G. Returns and adjustments.** A return is refused above the quantity consumed on that line, and by anyone but the owner. An
+  adjustment is refused if it takes `on_hand` below `reserved` or below zero, and by anyone but the owner.
+- **AC-H. Movement history.** Every change writes exactly one movement. The movement table refuses updates and deletes (database
+  trigger). Each movement holds no customer identity, message text or phone number.
+- **AC-I. Balance equals history.** For any sequence of operations, each balance equals the sum of its movements. A test replays
+  random sequences and checks this.
+- **AC-J. Tenancy.** A shop cannot read, reserve or consume another shop's part or movement. The composite key `(tenant_id,
+  part_id)` refuses a cross-shop reference. `DatabaseRoleTests` covers every new table.
+- **AC-K. Roles.** Counter devices reach no stock endpoint. Staff cannot see cost. Staff cannot return, adjust, write off or archive.
+- **AC-L. Interleavings, two connections.** (a) Two reservations for the last unit: exactly one succeeds, neither waits in a cycle.
+  (b) A consumption and an adjustment on the same part: both serialise, and the balance never goes negative. (c) Two operations on
+  two parts in opposite orders: both complete, because part IDs are sorted. (d) An approval reserving parts while a repair start on
+  another work order reads the same part: both complete in order.
+- **AC-M. Deterministic expiry.** Any expiry the stock path depends on is tested with a controllable clock. The M9 approval-session
+  expiry test is the first case, and it is outstanding before the pilot (ADR 0026, decisions of 2026-12-23).
+- **AC-N. Zero cost.** No new service, container or subscription. Every dependency is already in the stack.
+- **AC-O. Migrations.** New migrations sort after the latest M9 migration. They add tables only and do not alter existing rows.
+  The protected volumes are not reset or removed to apply them.
+
+## Testing strategy
+
+- **Unit tests (domain).** Balance arithmetic, the weighted average, the rules for reserve, release, consume, return and adjust,
+  and the refusals. Pure functions only, no database.
+- **Integration tests.** Each acceptance criterion above, with the real database and RLS. Two-connection tests for AC-L use the
+  fixture's existing interleaving helpers (`ApprovalInterleavingTests` shows the pattern).
+- **Database guard tests.** The `CHECK` constraints, the append-only trigger, and the composite foreign key each refuse a bad write
+  made by raw SQL, with the SQLSTATE asserted.
+- **Mutation checks.** On each critical guarantee (the non-negative check, the sorted lock, the reservation in the approval
+  transaction, the approval bound on consumption), remove the guarantee and confirm a test fails. Record each in the PR.
+- **Property test.** Random sequences of receipts, reservations, consumptions, returns and adjustments, checking AC-I after each.
+- **Web tests.** Vitest for the stock and low-stock screens, the part line on the estimate, and the refusals shown with their
+  reasons. The shortfall display is tested against the server's refusal, not a copy of its rule.
+- **E2E.** One Playwright story: add a part, receive stock, a technician drafts an estimate with the part, staff confirm, the
+  counter approves, the part is reserved, the technician starts the repair, consumes the part, and the owner closes the work order.
+  A second story: a shortfall blocks the repair until stock is received. Tests use `createDisposableShop`.
+
+## Trade-offs
+
+- **Ledger with balance rows, versus balances computed from the ledger.** The balance row makes each check a single locked read.
+  The cost is one more invariant (AC-I), which the property test holds.
+- **Reserve at approval, versus at repair start.** Reserving protects the promise made at the counter; it can hold stock for a
+  repair that never starts, which the release rules bound.
+- **Weighted average, versus FIFO.** The average is simple and needs no lot tracking. FIFO would be more accurate for a shop with
+  price changes, and can be added later with a migration.
+- **Refusing shortfalls, versus allowing repairs to start short.** Refusing protects the customer and the shop's margin, but it can
+  hold up a repair waiting for a delivery. The owner can change this (D6).
+
+## Dependencies and risks
+
+- Depends on M9 being on `main` (done) and on the currency's minor-unit pilot gate for cost precision.
+- The lock order gains a step. ADR 0026 section 10 is amended in the same PR, and the ordering tests extend the existing ones.
+- Approval now writes stock. A failure of stock writes must fail the approval, never leave an approval with no reservation.
+- Retention of the movement history is open (pilot gate).
+
+## PR breakdown
+
+Each PR is a draft, and nothing merges without review. Each keeps `main` green on its own, or is merged together with the PR it
+depends on.
+
+| PR | Content | Depends on |
+|---|---|---|
+| 1 | This proposal and ADR 0027 (docs only) | none |
+| 2 | Backend core: parts catalogue, receipts, movement ledger, balances, adjustments, low-stock query, RLS and guard tests, OpenAPI | PR 1 |
+| 3 | Backend integration: `Part` estimate lines, reservation at approval, release on end, consumption and returns on work orders, the repair-start gate, lock-order amendment, interleaving tests, mutation checks | PR 2 |
+| 4 | Web: catalogue, receipts, stock and low-stock screens, part lines on the estimate, consumption on the work order, refusals with their reasons | PR 2, PR 3 |
+| 5 | E2E stories, property test, hardening, and the handoff update | PR 4 |
+
+PR 2 and PR 3 are expected to be merged together, as M9 was, if the intermediate state cannot keep the E2E stories green.
+
+## Owner decisions
+
+The thirteen decisions D1 to D13 are in [ADR 0027](adr/0027-inventory-and-spare-parts.md). Accepting the defaults means D1 to D13
+all "yes". The ADR stays Proposed until the owner replies.
+
+## Not started
+
+No implementation has begun. M12 starts only after the owner accepts this proposal and the ADR, and only through the PRs above.
