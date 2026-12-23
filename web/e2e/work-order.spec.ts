@@ -180,6 +180,15 @@ test("a repair runs from intake to closure: the technician works, a colleague ca
     .click();
   await expect(owner.getByText("Status is now Closed.")).toBeVisible();
 
+  // Closing completes the approved estimate (ADR 0026, section 12): the page shows it as completed with the work.
+  await owner.goto(orderPath);
+  await expect(
+    owner.getByRole("heading", {
+      name: "Estimate 1: Completed with the work",
+      level: 4,
+    }),
+  ).toBeVisible();
+
   // The timeline tells the story in order. It holds no note text: the words of a note are only among the notes.
   for (const line of [
     "Checked in.",
