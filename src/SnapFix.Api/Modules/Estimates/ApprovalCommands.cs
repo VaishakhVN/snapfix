@@ -265,6 +265,8 @@ internal sealed class ApprovalCommands(
             return new ApprovalResult(ApprovalOutcome.NotFound);
         }
 
+        // The clock is read again now the locks are held: the request may have waited, and expiry must hold at the moment of the decision.
+        now = time.GetUtcNow();
         if (session.ClosedAt is not null)
         {
             return await ReplayOrRefuseAsync(session, decision, digest, submissionId, cancellationToken);
@@ -367,6 +369,7 @@ internal sealed class ApprovalCommands(
             $"SELECT 1 FROM counter_approval_sessions WHERE tenant_id = {tenantId} AND id = {sessionId} FOR UPDATE", cancellationToken);
         var session = await db.CounterApprovalSessions.SingleOrDefaultAsync(
             s => s.TenantId == tenantId && s.Id == sessionId && s.CounterDeviceUserId == counterDeviceUserId, cancellationToken);
+        now = time.GetUtcNow();
         if (session is null || session.ClosedAt is not null || !session.IsOpenAt(now))
         {
             return new ApprovalResult(ApprovalOutcome.NotFound);
