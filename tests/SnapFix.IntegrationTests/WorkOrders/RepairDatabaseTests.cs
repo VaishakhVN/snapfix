@@ -37,6 +37,7 @@ public sealed class RepairDatabaseTests(IntegrationFixture fixture)
     [Theory]
     [InlineData("work_order_events")]
     [InlineData("work_order_notes")]
+    [InlineData("shop_pricing_terms_changes")]
     public async Task Each_append_only_table_has_a_statement_trigger_for_update_delete_and_truncate(string table)
     {
         // pg_trigger.tgtype bits: BEFORE 2, DELETE 8, UPDATE 16, TRUNCATE 32; a statement-level trigger has no ROW bit (1).

@@ -8,11 +8,28 @@ public enum WorkOrderEventKind
     TechnicianAssigned,
     NoteAdded,
     StatusChanged,
+    EstimateDrafted,
+
+    /// <summary>A draft was edited. Each edit writes one event, which carries the estimate's number and version, never its text.</summary>
+    EstimateChanged,
+
+    /// <summary>A draft was discarded. The event names the draft's number and version.</summary>
+    EstimateDiscarded,
+    EstimateConfirmed,
+    EstimateApproved,
+    EstimateDeclined,
+    EstimateWithdrawn,
+    ApprovalSent,
+
+    /// <summary>A session closed without a decision, by the device or by staff.</summary>
+    ApprovalClosed,
 }
 
 /// <summary>
 /// One change to a work order, in order by version. Append-only (a database trigger refuses changes), and it holds no free
-/// text: a note is referenced by its ID and its words stay in the note (ADR 0025, decision 8).
+/// text: a note is referenced by its ID and its words stay in the note (ADR 0025, decision 8). An estimate event carries the
+/// estimate's number and version, and for a confirmed estimate its currency, its price limit and any number it superseded; an
+/// approval event also names the counter device's account (ADR 0026, section 15). It never carries line text.
 /// </summary>
 public sealed class WorkOrderEvent : ITenantOwned
 {
@@ -23,7 +40,8 @@ public sealed class WorkOrderEvent : ITenantOwned
     private WorkOrderEvent(
         Guid tenantId, Guid workOrderId, long version, WorkOrderEventKind kind, Guid actorUserId, DateTimeOffset occurredAt,
         WorkOrderStatus? fromStatus, WorkOrderStatus? toStatus, Guid? technicianBefore, Guid? technicianAfter,
-        RepairOutcome? outcome, Guid? noteId)
+        RepairOutcome? outcome, Guid? noteId, int? estimateNumber, long? estimateVersion, string? estimateCurrency,
+        decimal? estimatePayableMax, int? estimateSupersededNumber, Guid? counterDeviceUserId)
     {
         TenantId = tenantId;
         WorkOrderId = workOrderId;
@@ -37,6 +55,12 @@ public sealed class WorkOrderEvent : ITenantOwned
         TechnicianAfter = technicianAfter;
         Outcome = outcome;
         NoteId = noteId;
+        EstimateNumber = estimateNumber;
+        EstimateVersion = estimateVersion;
+        EstimateCurrency = estimateCurrency;
+        EstimatePayableMax = estimatePayableMax;
+        EstimateSupersededNumber = estimateSupersededNumber;
+        CounterDeviceUserId = counterDeviceUserId;
     }
 
     public Guid TenantId { get; private set; }
@@ -63,27 +87,60 @@ public sealed class WorkOrderEvent : ITenantOwned
 
     public Guid? NoteId { get; private set; }
 
+    /// <summary>The estimate's number within the work order, for an estimate event.</summary>
+    public int? EstimateNumber { get; private set; }
+
+    /// <summary>The estimate's version when the event was written, for an estimate event.</summary>
+    public long? EstimateVersion { get; private set; }
+
+    /// <summary>The shop's currency, for an event about a confirmed estimate.</summary>
+    public string? EstimateCurrency { get; private set; }
+
+    /// <summary>The estimate's price limit, for an event about a confirmed estimate.</summary>
+    public decimal? EstimatePayableMax { get; private set; }
+
+    /// <summary>The number of the estimate a confirmation replaced, if it replaced one.</summary>
+    public int? EstimateSupersededNumber { get; private set; }
+
+    /// <summary>The counter device's account, for an approval event (PR 2 writes these).</summary>
+    public Guid? CounterDeviceUserId { get; private set; }
+
     /// <summary>The check-in, which is version 1.</summary>
     public static WorkOrderEvent CheckedIn(Guid tenantId, Guid workOrderId, Guid actorUserId, DateTimeOffset occurredAt) =>
         new(
             tenantId, workOrderId, 1, WorkOrderEventKind.CheckedIn, actorUserId, occurredAt,
-            null, WorkOrderStatus.Intake, null, null, null, null);
+            null, WorkOrderStatus.Intake, null, null, null, null, null, null, null, null, null, null);
 
     public static WorkOrderEvent Assigned(
         Guid tenantId, Guid workOrderId, long version, Guid actorUserId, DateTimeOffset occurredAt,
         Guid? technicianBefore, Guid? technicianAfter) =>
         new(
             tenantId, workOrderId, version, WorkOrderEventKind.TechnicianAssigned, actorUserId, occurredAt,
-            null, null, technicianBefore, technicianAfter, null, null);
+            null, null, technicianBefore, technicianAfter, null, null, null, null, null, null, null, null);
 
     public static WorkOrderEvent NoteAdded(
         Guid tenantId, Guid workOrderId, long version, Guid actorUserId, DateTimeOffset occurredAt, Guid noteId) =>
-        new(tenantId, workOrderId, version, WorkOrderEventKind.NoteAdded, actorUserId, occurredAt, null, null, null, null, null, noteId);
+        new(
+            tenantId, workOrderId, version, WorkOrderEventKind.NoteAdded, actorUserId, occurredAt,
+            null, null, null, null, null, noteId, null, null, null, null, null, null);
 
     public static WorkOrderEvent StatusChanged(
         Guid tenantId, Guid workOrderId, long version, Guid actorUserId, DateTimeOffset occurredAt,
         WorkOrderStatus from, WorkOrderStatus to, RepairOutcome? outcome) =>
         new(
             tenantId, workOrderId, version, WorkOrderEventKind.StatusChanged, actorUserId, occurredAt,
-            from, to, null, null, outcome, null);
+            from, to, null, null, outcome, null, null, null, null, null, null, null);
+
+    /// <summary>
+    /// An estimate event. A draft event carries no currency or price limit, because a draft has no terms. A confirmed estimate's
+    /// events carry them; a confirmation also names the number it superseded. The database checks that each kind carries
+    /// exactly those fields.
+    /// </summary>
+    public static WorkOrderEvent Estimate(
+        Guid tenantId, Guid workOrderId, long version, WorkOrderEventKind kind, Guid actorUserId, DateTimeOffset occurredAt,
+        int number, long estimateVersion, string? currency, decimal? payableMax, int? supersededNumber, Guid? counterDeviceUserId) =>
+        new(
+            tenantId, workOrderId, version, kind, actorUserId, occurredAt,
+            null, null, null, null, null, null, number, estimateVersion, currency, payableMax, supersededNumber,
+            counterDeviceUserId);
 }

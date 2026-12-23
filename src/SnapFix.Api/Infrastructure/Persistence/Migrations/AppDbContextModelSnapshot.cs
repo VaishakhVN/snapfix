@@ -1176,6 +1176,400 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("simulated_deliveries", (string)null);
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.Estimate", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ChargeMode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("charge_mode");
+
+                    b.Property<DateTimeOffset?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<Guid?>("ConfirmedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Digest")
+                        .HasColumnType("character(64)")
+                        .HasColumnName("digest");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<string>("NoChargeNote")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("no_charge_note");
+
+                    b.Property<string>("NoChargeReason")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("no_charge_reason");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<decimal?>("PayableMax")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("payable_max");
+
+                    b.Property<decimal?>("PayableMin")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("payable_min");
+
+                    b.Property<int?>("PricingVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pricing_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<decimal?>("SubtotalMax")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("subtotal_max");
+
+                    b.Property<decimal?>("SubtotalMin")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("subtotal_min");
+
+                    b.Property<Guid?>("SupersededByEstimateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("superseded_by_estimate_id");
+
+                    b.Property<string>("TaxLabel")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tax_label");
+
+                    b.Property<decimal?>("TaxMax")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("tax_max");
+
+                    b.Property<decimal?>("TaxMin")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("tax_min");
+
+                    b.Property<string>("TaxMode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("tax_mode");
+
+                    b.Property<int?>("TaxRateBasisPoints")
+                        .HasColumnType("integer")
+                        .HasColumnName("tax_rate_basis_points");
+
+                    b.Property<DateTimeOffset?>("ValidUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("valid_until");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<string>("WithdrawnReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("withdrawn_reason");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_estimates");
+
+                    b.HasAlternateKey("TenantId", "Id", "WorkOrderId")
+                        .HasName("ak_estimates_tenant_id_id_work_order_id");
+
+                    b.HasIndex("ConfirmedByUserId")
+                        .HasDatabaseName("ix_estimates_confirmed_by_user_id");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("ix_estimates_created_by_user_id");
+
+                    b.HasIndex("TenantId", "SupersededByEstimateId")
+                        .HasDatabaseName("ix_estimates_tenant_id_superseded_by_estimate_id");
+
+                    b.HasIndex("TenantId", "WorkOrderId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_estimates_one_approved")
+                        .HasFilter("status = 'Approved'");
+
+                    b.HasIndex("TenantId", "WorkOrderId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_estimates_work_order_number");
+
+                    b.ToTable("estimates", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_estimates_amount_caps", "(subtotal_max IS NULL OR subtotal_max <= 999999999999.99) AND (tax_max IS NULL OR tax_max <= 999999999999.99) AND (payable_max IS NULL OR payable_max <= 999999999999.99)");
+
+                            t.HasCheckConstraint("ck_estimates_charge", "charge_mode IN ('Charge', 'NoCharge') AND (no_charge_reason IS NULL OR no_charge_reason IN ('Warranty', 'Goodwill', 'Other'))");
+
+                            t.HasCheckConstraint("ck_estimates_charge_reason", "(charge_mode = 'Charge') = (no_charge_reason IS NULL)");
+
+                            t.HasCheckConstraint("ck_estimates_charge_total", "status IN ('Draft', 'Discarded') OR (charge_mode = 'Charge') = (payable_max > 0)");
+
+                            t.HasCheckConstraint("ck_estimates_confirmed_has_terms", "status IN ('Draft', 'Discarded') OR (currency IS NOT NULL AND pricing_version IS NOT NULL AND tax_mode IS NOT NULL AND tax_rate_basis_points IS NOT NULL AND tax_label IS NOT NULL AND subtotal_min IS NOT NULL AND subtotal_max IS NOT NULL AND tax_min IS NOT NULL AND tax_max IS NOT NULL AND payable_min IS NOT NULL AND payable_max IS NOT NULL AND valid_until IS NOT NULL AND digest IS NOT NULL AND confirmed_by_user_id IS NOT NULL AND confirmed_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_estimates_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("ck_estimates_digest", "digest IS NULL OR digest ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_estimates_draft_has_no_terms", "status NOT IN ('Draft', 'Discarded') OR (currency IS NULL AND pricing_version IS NULL AND tax_mode IS NULL AND tax_rate_basis_points IS NULL AND tax_label IS NULL AND subtotal_min IS NULL AND subtotal_max IS NULL AND tax_min IS NULL AND tax_max IS NULL AND payable_min IS NULL AND payable_max IS NULL AND valid_until IS NULL AND digest IS NULL AND confirmed_by_user_id IS NULL AND confirmed_at IS NULL)");
+
+                            t.HasCheckConstraint("ck_estimates_ended", "(ended_at IS NULL) = (status IN ('Draft', 'Confirmed', 'Approved'))");
+
+                            t.HasCheckConstraint("ck_estimates_no_charge_note", "(no_charge_reason IS NOT DISTINCT FROM 'Other') = (no_charge_note IS NOT NULL) AND (no_charge_note IS NULL OR char_length(no_charge_note) BETWEEN 1 AND 200)");
+
+                            t.HasCheckConstraint("ck_estimates_numbers", "number >= 1 AND version >= 1");
+
+                            t.HasCheckConstraint("ck_estimates_pricing_terms", "(tax_mode IS NULL OR tax_mode IN ('Exclusive', 'Inclusive', 'None')) AND (tax_rate_basis_points IS NULL OR tax_rate_basis_points BETWEEN 0 AND 10000) AND (tax_label IS NULL OR char_length(tax_label) BETWEEN 1 AND 20) AND (tax_mode IS NULL OR tax_mode <> 'None' OR tax_rate_basis_points = 0) AND (pricing_version IS NULL OR pricing_version >= 1)");
+
+                            t.HasCheckConstraint("ck_estimates_status", "status IN ('Draft', 'Confirmed', 'Approved', 'Declined', 'Superseded', 'Withdrawn', 'Discarded', 'Completed')");
+
+                            t.HasCheckConstraint("ck_estimates_superseded", "(status = 'Superseded') = (superseded_by_estimate_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_estimates_totals", "(subtotal_min IS NULL OR (subtotal_min >= 0 AND subtotal_min <= subtotal_max)) AND (tax_min IS NULL OR (tax_min >= 0 AND tax_min <= tax_max)) AND (payable_min IS NULL OR (payable_min >= 0 AND payable_min <= payable_max))");
+
+                            t.HasCheckConstraint("ck_estimates_validity", "valid_until IS NULL OR confirmed_at IS NULL OR valid_until > confirmed_at");
+
+                            t.HasCheckConstraint("ck_estimates_withdrawn", "(status = 'Withdrawn') = (withdrawn_reason IS NOT NULL) AND (withdrawn_reason IS NULL OR char_length(withdrawn_reason) BETWEEN 1 AND 200)");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimateLine", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("description");
+
+                    b.Property<Guid>("EstimateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estimate_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<decimal?>("LineMax")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("line_max");
+
+                    b.Property<decimal?>("LineMin")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("line_min");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid?>("ServiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<decimal?>("UnitMax")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("unit_max");
+
+                    b.Property<decimal?>("UnitMin")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("unit_min");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_estimate_lines");
+
+                    b.HasIndex("TenantId", "ServiceId")
+                        .HasDatabaseName("ix_estimate_lines_tenant_id_service_id");
+
+                    b.HasIndex("TenantId", "EstimateId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ix_estimate_lines_tenant_id_estimate_id_position");
+
+                    b.ToTable("estimate_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_estimate_lines_amounts", "(unit_min IS NULL) = (unit_max IS NULL) AND (unit_min IS NULL OR (unit_min >= 0 AND unit_min <= unit_max AND unit_max <= 999999999999.99))");
+
+                            t.HasCheckConstraint("ck_estimate_lines_description", "char_length(description) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("ck_estimate_lines_kind", "kind IN ('Labour', 'Other')");
+
+                            t.HasCheckConstraint("ck_estimate_lines_position", "position BETWEEN 1 AND 50");
+
+                            t.HasCheckConstraint("ck_estimate_lines_quantity", "quantity BETWEEN 1 AND 99");
+
+                            t.HasCheckConstraint("ck_estimate_lines_service", "(kind = 'Labour') = (service_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_estimate_lines_totals", "(line_min IS NULL) = (unit_min IS NULL) AND (line_max IS NULL) = (unit_max IS NULL) AND (line_min IS NULL OR (line_min = quantity * unit_min AND line_max = quantity * unit_max AND line_max <= 999999999999.99))");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.PricingTerms", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("PricingVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pricing_version");
+
+                    b.Property<string>("TaxLabel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tax_label");
+
+                    b.Property<string>("TaxMode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("tax_mode");
+
+                    b.Property<int>("TaxRateBasisPoints")
+                        .HasColumnType("integer")
+                        .HasColumnName("tax_rate_basis_points");
+
+                    b.HasKey("TenantId")
+                        .HasName("pk_shop_pricing_terms");
+
+                    b.ToTable("shop_pricing_terms", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_shop_pricing_terms_label", "char_length(tax_label) BETWEEN 1 AND 20");
+
+                            t.HasCheckConstraint("ck_shop_pricing_terms_mode", "tax_mode IN ('Exclusive', 'Inclusive', 'None')");
+
+                            t.HasCheckConstraint("ck_shop_pricing_terms_none", "tax_mode <> 'None' OR tax_rate_basis_points = 0");
+
+                            t.HasCheckConstraint("ck_shop_pricing_terms_rate", "tax_rate_basis_points BETWEEN 0 AND 10000");
+
+                            t.HasCheckConstraint("ck_shop_pricing_terms_version", "pricing_version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.PricingTermsChange", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("AfterTaxLabel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("after_tax_label");
+
+                    b.Property<string>("AfterTaxMode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("after_tax_mode");
+
+                    b.Property<int>("AfterTaxRateBasisPoints")
+                        .HasColumnType("integer")
+                        .HasColumnName("after_tax_rate_basis_points");
+
+                    b.Property<string>("BeforeTaxLabel")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("before_tax_label");
+
+                    b.Property<string>("BeforeTaxMode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("before_tax_mode");
+
+                    b.Property<int?>("BeforeTaxRateBasisPoints")
+                        .HasColumnType("integer")
+                        .HasColumnName("before_tax_rate_basis_points");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<int>("PricingVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pricing_version");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_shop_pricing_terms_changes");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_shop_pricing_terms_changes_actor_user_id");
+
+                    b.HasIndex("TenantId", "OccurredAt")
+                        .HasDatabaseName("ix_shop_pricing_terms_changes_tenant_id_occurred_at");
+
+                    b.ToTable("shop_pricing_terms_changes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_shop_pricing_terms_changes_action", "action IN ('Created', 'Updated')");
+
+                            t.HasCheckConstraint("ck_shop_pricing_terms_changes_after", "after_tax_mode IN ('Exclusive', 'Inclusive', 'None') AND after_tax_rate_basis_points BETWEEN 0 AND 10000 AND char_length(after_tax_label) BETWEEN 1 AND 20");
+
+                            t.HasCheckConstraint("ck_shop_pricing_terms_changes_before", "(action = 'Created') = (before_tax_mode IS NULL AND before_tax_rate_basis_points IS NULL AND before_tax_label IS NULL) AND (before_tax_rate_basis_points IS NULL OR before_tax_rate_basis_points BETWEEN 0 AND 10000) AND (before_tax_label IS NULL OR char_length(before_tax_label) BETWEEN 1 AND 20)");
+
+                            t.HasCheckConstraint("ck_shop_pricing_terms_changes_version", "pricing_version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Identity.ApplicationUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2118,6 +2512,30 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("actor_user_id");
 
+                    b.Property<Guid?>("CounterDeviceUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counter_device_user_id");
+
+                    b.Property<string>("EstimateCurrency")
+                        .HasColumnType("character(3)")
+                        .HasColumnName("estimate_currency");
+
+                    b.Property<int?>("EstimateNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("estimate_number");
+
+                    b.Property<decimal?>("EstimatePayableMax")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("estimate_payable_max");
+
+                    b.Property<int?>("EstimateSupersededNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("estimate_superseded_number");
+
+                    b.Property<long?>("EstimateVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("estimate_version");
+
                     b.Property<string>("FromStatus")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
@@ -2161,15 +2579,28 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("ActorUserId")
                         .HasDatabaseName("ix_work_order_events_actor_user_id");
 
+                    b.HasIndex("CounterDeviceUserId")
+                        .HasDatabaseName("ix_work_order_events_counter_device_user_id");
+
                     b.ToTable("work_order_events", null, t =>
                         {
-                            t.HasCheckConstraint("ck_work_order_events_kind", "kind IN ('CheckedIn', 'TechnicianAssigned', 'NoteAdded', 'StatusChanged')");
+                            t.HasCheckConstraint("ck_work_order_events_estimate_currency", "estimate_currency IS NULL OR estimate_currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("ck_work_order_events_estimate_number", "estimate_number IS NULL OR estimate_number >= 1");
+
+                            t.HasCheckConstraint("ck_work_order_events_estimate_payable", "estimate_payable_max IS NULL OR (estimate_payable_max >= 0 AND estimate_payable_max <= 999999999999.99)");
+
+                            t.HasCheckConstraint("ck_work_order_events_estimate_version", "estimate_version IS NULL OR estimate_version >= 1");
+
+                            t.HasCheckConstraint("ck_work_order_events_kind", "kind IN ('CheckedIn', 'TechnicianAssigned', 'NoteAdded', 'StatusChanged', 'EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded', 'EstimateConfirmed', 'EstimateApproved', 'EstimateDeclined', 'EstimateWithdrawn', 'ApprovalSent', 'ApprovalClosed')");
 
                             t.HasCheckConstraint("ck_work_order_events_outcome", "outcome IS NULL OR outcome IN ('Repaired', 'NotRepaired')");
 
-                            t.HasCheckConstraint("ck_work_order_events_shape", "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake') OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after) OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL) OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL AND from_status <> to_status)");
+                            t.HasCheckConstraint("ck_work_order_events_shape", "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake' AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL AND from_status <> to_status AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind IN ('EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateConfirmed' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateWithdrawn' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateApproved' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind IN ('EstimateDeclined', 'ApprovalSent', 'ApprovalClosed') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL)");
 
                             t.HasCheckConstraint("ck_work_order_events_statuses", "(from_status IS NULL OR from_status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed')) AND (to_status IS NULL OR to_status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed'))");
+
+                            t.HasCheckConstraint("ck_work_order_events_superseded", "estimate_superseded_number IS NULL OR estimate_superseded_number >= 1");
                         });
                 });
 
@@ -2516,6 +2947,61 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_simulated_deliveries_messages_tenant_id_message_id");
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.Estimate", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ConfirmedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_estimates_asp_net_users_confirmed_by_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimates_asp_net_users_created_by_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.Estimate", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SupersededByEstimateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_estimates_estimates_tenant_id_superseded_by_estimate_id");
+
+                    b.HasOne("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimates_work_orders_tenant_id_work_order_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimateLine", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.Estimate", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EstimateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_lines_estimates_tenant_id_estimate_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Shops.Domain.ShopService", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_estimate_lines_services_tenant_id_service_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.PricingTermsChange", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_shop_pricing_terms_changes_asp_net_users_actor_user_id");
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Identity.ApplicationUser", b =>
                 {
                     b.HasOne("SnapFix.Api.Modules.Shops.Domain.Tenant", null)
@@ -2670,6 +3156,12 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_work_order_events_asp_net_users_actor_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CounterDeviceUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_work_order_events_asp_net_users_counter_device_user_id");
 
                     b.HasOne("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", null)
                         .WithMany()

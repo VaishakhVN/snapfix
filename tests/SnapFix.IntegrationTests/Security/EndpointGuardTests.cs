@@ -21,6 +21,9 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
 
         // Owners and staff only, through the default policy; each is checked for who may act (ADR 0025).
         "AssignWorkOrder", "AddWorkOrderNote", "TransitionWorkOrder",
+
+        // Owners and staff only, through the default policy; each checks who may act (ADR 0026, section 9).
+        "CreateEstimateDraft", "EditEstimateDraft", "DiscardEstimate", "ConfirmEstimate", "WithdrawEstimate",
     ];
 
     /// <summary>

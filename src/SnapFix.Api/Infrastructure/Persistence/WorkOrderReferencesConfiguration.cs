@@ -37,7 +37,11 @@ internal sealed class WorkOrderReferencesConfiguration :
         builder.HasOne<ApplicationUser>().WithMany()
             .HasForeignKey(n => n.AuthorUserId).OnDelete(DeleteBehavior.Restrict);
 
-    public void Configure(EntityTypeBuilder<WorkOrderEvent> builder) =>
+    public void Configure(EntityTypeBuilder<WorkOrderEvent> builder)
+    {
         builder.HasOne<ApplicationUser>().WithMany()
             .HasForeignKey(e => e.ActorUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ApplicationUser>().WithMany()
+            .HasForeignKey(e => e.CounterDeviceUserId).OnDelete(DeleteBehavior.Restrict);
+    }
 }

@@ -1,0 +1,58 @@
+using Microsoft.EntityFrameworkCore;
+using SnapFix.Api.Infrastructure.Persistence;
+using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.WorkOrders.Contracts;
+using SnapFix.Api.Modules.WorkOrders.Domain;
+
+namespace SnapFix.Api.Modules.WorkOrders;
+
+/// <summary>
+/// The work order's lock and timeline, for the Estimates module (ADR 0026, section 15). It runs in the request's transaction,
+/// and the caller saves. Every estimate change takes the work order's row first, then its estimate rows (ADR 0026, section 10).
+/// </summary>
+internal sealed class WorkOrderTimeline(AppDbContext db, ITenantContext tenant, TimeProvider time) : IWorkOrderTimeline
+{
+    public async Task<LockedWorkOrder?> LockAsync(Guid workOrderId, CancellationToken cancellationToken)
+    {
+        var tenantId = tenant.TenantId;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM work_orders WHERE tenant_id = {tenantId} AND id = {workOrderId} FOR UPDATE", cancellationToken);
+        var work = await db.Set<WorkOrder>()
+            .SingleOrDefaultAsync(w => w.TenantId == tenantId && w.Id == workOrderId, cancellationToken);
+        return work is null
+            ? null
+            : new LockedWorkOrder(work.Id, work.Version, AcceptsEstimateChanges(work.Status), work.TechnicianUserId);
+    }
+
+    public Task<bool> ExistsAsync(Guid workOrderId, CancellationToken cancellationToken)
+    {
+        var tenantId = tenant.TenantId;
+        return db.Set<WorkOrder>().AsNoTracking()
+            .AnyAsync(w => w.TenantId == tenantId && w.Id == workOrderId, cancellationToken);
+    }
+
+    public async Task RecordEstimateAsync(
+        Guid workOrderId, EstimateTimelineEntry entry, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        var tenantId = tenant.TenantId;
+        var work = await db.Set<WorkOrder>()
+            .SingleAsync(w => w.TenantId == tenantId && w.Id == workOrderId, cancellationToken);
+        var kind = entry.Kind switch
+        {
+            EstimateTimelineKind.Drafted => WorkOrderEventKind.EstimateDrafted,
+            EstimateTimelineKind.Changed => WorkOrderEventKind.EstimateChanged,
+            EstimateTimelineKind.Discarded => WorkOrderEventKind.EstimateDiscarded,
+            EstimateTimelineKind.Confirmed => WorkOrderEventKind.EstimateConfirmed,
+            EstimateTimelineKind.Withdrawn => WorkOrderEventKind.EstimateWithdrawn,
+            _ => throw new ArgumentOutOfRangeException(nameof(entry), entry.Kind, "An unknown estimate timeline kind."),
+        };
+        var change = work.RecordEstimateChange(
+            kind, entry.EstimateNumber, entry.EstimateVersion, entry.Currency, entry.PayableMax, entry.SupersededNumber,
+            actorUserId, time.GetUtcNow());
+        db.Add(change.Event);
+    }
+
+    /// <summary>Drafting, editing, confirming and withdrawing are open while the work is being diagnosed or repaired (ADR 0026, sections 6 and 9).</summary>
+    private static bool AcceptsEstimateChanges(WorkOrderStatus status) =>
+        status is WorkOrderStatus.Diagnosing or WorkOrderStatus.InRepair;
+}

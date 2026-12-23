@@ -535,6 +535,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shop/pricing-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPricingTerms"];
+        /** Records the pricing terms, or changes them. Owners only. The version must be the one the owner saw (0 to create). */
+        put: operations["SetPricingTerms"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders/{id}/estimates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetWorkOrderEstimates"];
+        put?: never;
+        /** Starts a draft for a work order. Its assignee or an owner, while the work is being diagnosed or repaired. */
+        post: operations["CreateEstimateDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/estimates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replaces a draft's charge and lines. Both the work order's version and the draft's version must be the ones seen. */
+        put: operations["EditEstimateDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/estimates/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DiscardEstimate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/estimates/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirms a draft. Any owner or staff account may confirm, while the work is being diagnosed or repaired. Outside development and testing it needs the pilot flags (ADR 0026, section 14). */
+        post: operations["ConfirmEstimate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/estimates/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraws a confirmed estimate, with a reason, as a recorded action by staff. */
+        post: operations["WithdrawEstimate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -1132,6 +1233,15 @@ export interface components {
             /** @description Whether a confirmation was queued with it. Stays as it was when it was booked. */
             messageQueued: boolean;
         };
+        /** @description Confirms a draft with the instant until which the customer may approve it (ADR 0026, section 7). */
+        ConfirmRequest: {
+            /** Format: int64 */
+            expectedVersion: number | string;
+            /** Format: int64 */
+            estimateVersion: number | string;
+            /** Format: date-time */
+            validUntil: string;
+        };
         ConversationHandling: {
             /** @description Assistant or Staff. The assistant answers nothing while the shop's switch is off. */
             handledBy: string;
@@ -1365,6 +1475,105 @@ export interface components {
             /** @description It was retried before, and failed again. */
             wasRetried: boolean;
         };
+        /** @description Starts a draft for a work order. ExpectedVersion is the work order's version the caller saw. */
+        DraftRequest: {
+            /** Format: int64 */
+            expectedVersion: number | string;
+        };
+        /** @description Replaces a draft's charge and lines. Both versions are the ones the caller saw (ADR 0026, section 6). */
+        EditDraftRequest: {
+            /** Format: int64 */
+            expectedVersion: number | string;
+            /** Format: int64 */
+            estimateVersion: number | string;
+            chargeMode: string;
+            noChargeReason: null | string;
+            noChargeNote: null | string;
+            lines: null | components["schemas"]["EstimateLineRequest"][];
+        };
+        /** @description One line of a draft. A labour line names a service and copies its name and price; an other line is typed. An unpriced service's labour line takes the amounts staff enter here. */
+        EstimateLineRequest: {
+            kind: string;
+            /** Format: uuid */
+            serviceId: null | string;
+            description: null | string;
+            /** Format: int32 */
+            quantity: null | number | string;
+            /** Format: double */
+            unitMin: null | number | string;
+            /** Format: double */
+            unitMax: null | number | string;
+        };
+        EstimateLineResponse: {
+            /** Format: int32 */
+            position: number | string;
+            kind: string;
+            description: string;
+            /** Format: uuid */
+            serviceId: null | string;
+            /** Format: int32 */
+            quantity: number | string;
+            /** Format: double */
+            unitMin: null | number | string;
+            /** Format: double */
+            unitMax: null | number | string;
+            /** Format: double */
+            lineMin: null | number | string;
+            /** Format: double */
+            lineMax: null | number | string;
+        };
+        /** @description A work order's estimates, newest first. */
+        EstimateList: {
+            items: components["schemas"]["EstimateResponse"][];
+        };
+        /** @description One estimate with its terms, totals and lines. Staff see every estimate of a work order. */
+        EstimateResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            number: number | string;
+            status: string;
+            /** Format: int64 */
+            version: number | string;
+            chargeMode: string;
+            noChargeReason: null | string;
+            noChargeNote: null | string;
+            currency: null | string;
+            /** Format: int32 */
+            pricingVersion: null | number | string;
+            taxMode: null | string;
+            /** Format: int32 */
+            taxRateBasisPoints: null | number | string;
+            taxLabel: null | string;
+            /** Format: double */
+            subtotalMin: null | number | string;
+            /** Format: double */
+            subtotalMax: null | number | string;
+            /** Format: double */
+            taxMin: null | number | string;
+            /** Format: double */
+            taxMax: null | number | string;
+            /** Format: double */
+            payableMin: null | number | string;
+            /** Format: double */
+            payableMax: null | number | string;
+            /** Format: date-time */
+            validUntil: null | string;
+            expired: boolean;
+            digest: null | string;
+            createdBy: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            confirmedBy: null | string;
+            /** Format: date-time */
+            confirmedAt: null | string;
+            /** Format: date-time */
+            endedAt: null | string;
+            /** Format: uuid */
+            supersededByEstimateId: null | string;
+            withdrawnReason: null | string;
+            lines: components["schemas"]["EstimateLineResponse"][];
+        };
         HttpValidationProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -1528,6 +1737,36 @@ export interface components {
             width: number | string;
             /** Format: int32 */
             height: number | string;
+        };
+        /** @description Replaces the pricing terms. Version is the pricing version the edit was based on (0 to create). */
+        PricingTermsRequest: {
+            /** Format: int32 */
+            version: number | string;
+            taxMode: string;
+            /** Format: int32 */
+            taxRateBasisPoints: number | string;
+            taxLabel: string;
+        };
+        /** @description The shop's pricing terms. The currency comes from the shop profile and is read-only here (ADR 0026). */
+        PricingTermsResponse: {
+            /** @description Whether the shop has recorded its terms. An estimate cannot be confirmed until it has. */
+            configured: boolean;
+            /**
+             * Format: int32
+             * @description Counts the changes to the terms; 0 until they are recorded.
+             */
+            pricingVersion: number | string;
+            /** @description The tax treatment, or none until the terms are recorded. */
+            taxMode: null | string;
+            /**
+             * Format: int32
+             * @description The tax rate in basis points, or none until the terms are recorded.
+             */
+            taxRateBasisPoints: null | number | string;
+            /** @description The tax's name, or none until the terms are recorded. */
+            taxLabel: null | string;
+            /** @description The shop profile's currency, or none when the profile has none. */
+            currency: null | string;
         };
         ProblemDetails: {
             type?: null | string;
@@ -1804,6 +2043,13 @@ export interface components {
              */
             outstandingCalls: number | string;
         };
+        /** @description Discards a draft, or names the versions the caller saw for any other estimate action without a body of its own. */
+        VersionRequest: {
+            /** Format: int64 */
+            expectedVersion: number | string;
+            /** Format: int64 */
+            estimateVersion: number | string;
+        };
         /** @description The complete week. A weekday without periods is closed. */
         WeeklyHoursResponse: {
             /** Format: int32 */
@@ -1827,6 +2073,14 @@ export interface components {
              * @description Minutes after local midnight, 1-1440. 1440 is 24:00 and is valid only here, as a closing boundary.
              */
             closesMinute: number;
+        };
+        /** @description Withdraws a confirmed estimate, with the reason staff give. */
+        WithdrawRequest: {
+            /** Format: int64 */
+            expectedVersion: number | string;
+            /** Format: int64 */
+            estimateVersion: number | string;
+            reason: string;
         };
         /** @description A work order with what staff reviewed, its repair so far and what this caller may do now. The `Available*`, `CanAssign`, `CanAddNote` and `NotesNeeded` fields only help the screen: the server checks every request. */
         WorkOrderDetail: {
@@ -1880,6 +2134,15 @@ export interface components {
             actorEmail: null | string;
             /** Format: date-time */
             occurredAt: string;
+            /** Format: int32 */
+            estimateNumber: null | number | string;
+            /** Format: int64 */
+            estimateVersion: null | number | string;
+            estimateCurrency: null | string;
+            /** Format: double */
+            estimatePayableMax: null | number | string;
+            /** Format: int32 */
+            estimateSupersededNumber: null | number | string;
         };
         /** @description Work orders, newest check-in first. HasMore says whether more exist. */
         WorkOrderList: {
@@ -4082,6 +4345,490 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPricingTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingTermsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SetPricingTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PricingTermsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingTermsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetWorkOrderEstimates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateEstimateDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    EditEstimateDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DiscardEstimate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConfirmEstimate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    WithdrawEstimate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

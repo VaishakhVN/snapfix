@@ -121,6 +121,26 @@ public sealed class WorkOrder : ITenantOwned
     }
 
     /// <summary>
+    /// One staff change to one of the work order's estimates: it adds exactly one event and advances the version by one
+    /// (ADR 0026, section 15). The estimate's rules are checked by the Estimates module before this is called.
+    /// </summary>
+    public WorkOrderChange RecordEstimateChange(
+        WorkOrderEventKind kind, int number, long estimateVersion, string? currency, decimal? payableMax, int? supersededNumber,
+        Guid actorUserId, DateTimeOffset at)
+    {
+        if (kind is WorkOrderEventKind.CheckedIn or WorkOrderEventKind.TechnicianAssigned
+            or WorkOrderEventKind.NoteAdded or WorkOrderEventKind.StatusChanged)
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), "Only an estimate event can be recorded this way.");
+        }
+
+        var version = Advance(at);
+        return new WorkOrderChange(WorkOrderEvent.Estimate(
+            TenantId, Id, version, kind, actorUserId, at, number, estimateVersion, currency, payableMax, supersededNumber,
+            counterDeviceUserId: null));
+    }
+
+    /// <summary>
     /// Moves the work order along a permitted transition. The caller checks the actor, the assignee, the notes and the
     /// allowed outcomes first (WorkOrderCommands). This refuses what the work order can judge alone: a transition the table
     /// does not list, a missing outcome for ready-for-collection, and a collector's name that is missing or too long.

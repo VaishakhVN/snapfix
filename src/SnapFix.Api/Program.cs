@@ -14,6 +14,7 @@ using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Conversations.Counter;
 using SnapFix.Api.Modules.Conversations.Photos;
 using SnapFix.Api.Modules.Conversations.Simulator;
+using SnapFix.Api.Modules.Estimates;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Scheduling;
 using SnapFix.Api.Modules.Shops;
@@ -143,6 +144,7 @@ builder.Services.AddIdentityModule();
 builder.Services.AddConversationsModule();
 builder.Services.AddSchedulingModule();
 builder.Services.AddWorkOrdersModule();
+builder.Services.AddEstimatesModule();
 builder.Services.AddAssistantModule(builder.Configuration);
 builder.Services.Configure<SimulatorOptions>(builder.Configuration.GetSection(SimulatorOptions.SectionName));
 builder.Services.AddOptions<CounterOptions>()
@@ -152,6 +154,7 @@ builder.Services.AddOptions<CounterOptions>()
 builder.Services.AddScoped<IShopLocaleReader, ShopLocaleReader>();
 builder.Services.AddScoped<IShopStatus, ShopStatus>();
 builder.Services.AddScoped<IShopConfigurationReader, ShopConfigurationReader>();
+builder.Services.AddScoped<IShopCurrencyReader, ShopCurrencyReader>();
 
 var app = builder.Build();
 
@@ -206,6 +209,7 @@ api.MapShopEndpoints();
 api.MapAvailabilityEndpoints();
 api.MapBookingEndpoints();
 api.MapWorkOrderEndpoints();
+api.MapEstimateEndpoints();
 api.MapConversationEndpoints();
 api.MapAssistantEndpoints();
 api.MapPhotoEndpoints();
