@@ -4,6 +4,7 @@ import { ApiError } from "../../api/client";
 import { formatInstant } from "../../format";
 import { photoPath } from "../inbox/inbox";
 import { useShop } from "../shop/shop";
+import { EstimatePanel } from "../estimates/EstimatePanel";
 import { WorkOrderActions } from "./WorkOrderActions";
 import { WorkOrderHistory } from "./WorkOrderHistory";
 import { outcomeLabel, statusLabel } from "./workOrderText";
@@ -75,6 +76,7 @@ export function WorkOrderPage() {
           </section>
 
           <WorkOrderActions order={order} />
+          <EstimatePanel order={order} />
           <WorkOrderHistory order={order} />
 
           <section className="card" aria-labelledby="photos-title">

@@ -260,7 +260,11 @@ public sealed class EstimateTests(IntegrationFixture fixture)
         var work = await DiagnosingAsync(shop, owner, technician, technicianEmail);
         await SetTermsAsync(owner);
 
-        var diagnosis = await WrittenNoteAsync(technician, work.Id, "Diagnosis", "Port is loose.", work.Version);
+        // The repair starts only under an approved estimate (ADR 0026, section 12).
+        var approved = await QuoteAsync(owner, work.Id);
+        await ApprovalScenario.ApproveAsync(fixture, shop, owner, work.Id, approved);
+
+        var diagnosis = await WrittenNoteAsync(technician, work.Id, "Diagnosis", "Port is loose.", (await DetailAsync(owner, work.Id)).Version);
         var inRepair = await ExpectChangedAsync(await TransitionAsync(technician, work.Id, "InRepair", diagnosis.Version));
         await WrittenNoteAsync(technician, work.Id, "Repair", "Replaced the port.", inRepair.Version);
 
@@ -288,6 +292,7 @@ public sealed class EstimateTests(IntegrationFixture fixture)
         var kinds = (await DetailAsync(owner, work.Id)).Events.Select(e => e.Kind).ToList();
         Assert.Contains("EstimateDiscarded", kinds);
         Assert.Contains("EstimateWithdrawn", kinds);
+        Assert.Contains("EstimateApproved", kinds);
     }
 
     [Fact]

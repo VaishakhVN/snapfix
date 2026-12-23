@@ -71,6 +71,37 @@ public static class EstimateEndpoints
             .WithName("WithdrawEstimate")
             .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapPost("/estimates/{id:guid}/approval-sessions", StartApprovalSession)
+            .WithName("StartApprovalSession")
+            .ClassifyWrite(WriteKind.Other)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapPost("/estimates/{id:guid}/approval-sessions/cancel", CancelApprovalSession)
+            .WithName("CancelApprovalSession")
+            .ClassifyWrite(WriteKind.Other)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        // A counter device reads and decides only its own session (ADR 0026, section 16). These routes take no work order version: the
+        // session and the digest bind the decision.
+        var device = api.MapGroup("/counter/approval")
+            .WithTags("Counter")
+            .RequireAuthorization(AuthorizationPolicies.CounterDevice)
+            .RequireTenant()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+        device.MapGet("", GetApprovalSession)
+            .WithName("GetApprovalSession")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        device.MapPost("/{id:guid}/decision", RecordApprovalDecision)
+            .WithName("RecordApprovalDecision")
+            .ClassifyWrite(WriteKind.Other)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        device.MapPost("/{id:guid}/close", CloseApprovalSession)
+            .WithName("CloseApprovalSession")
+            .ClassifyWrite(WriteKind.Other)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     internal static async Task<Ok<PricingTermsResponse>> GetPricingTerms(
@@ -376,6 +407,13 @@ public static class EstimateEndpoints
             .Distinct()
             .ToList();
         var emails = await staff.ReadEmailsAsync(people, cancellationToken);
+        // A session is open when it is unclosed and unexpired: the test the cancel path applies (ADR 0026, section 9).
+        var openSessions = ids.Count == 0
+            ? []
+            : await db.CounterApprovalSessions.AsNoTracking()
+                .Where(s => s.TenantId == tenantId && ids.Contains(s.EstimateId) && s.ClosedAt == null)
+                .ToListAsync(cancellationToken);
+        var approvalOpen = openSessions.Where(s => s.IsOpenAt(now)).Select(s => s.EstimateId).ToHashSet();
 
         return [.. estimates.Select(e => new EstimateResponse(
             e.Id,
@@ -406,9 +444,121 @@ public static class EstimateEndpoints
             e.EndedAt,
             e.SupersededByEstimateId,
             e.WithdrawnReason,
+            approvalOpen.Contains(e.Id),
             [.. lines.Where(l => l.EstimateId == e.Id).Select(l => new EstimateLineResponse(
                 l.Position, l.Kind.ToString(), l.Description, l.ServiceId, l.Quantity, l.UnitMin, l.UnitMax, l.LineMin, l.LineMax))]))];
     }
+
+    internal static async Task<Results<Ok<ApprovalStartedResponse>, ProblemHttpResult>> StartApprovalSession(
+        Guid id, StartApprovalRequest request, ApprovalCommands commands, ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        var result = await commands.StartAsync(id, request.ExpectedVersion, request.CounterDeviceUserId, UserId(user), cancellationToken);
+        if (result.Outcome != ApprovalOutcome.Changed)
+        {
+            return ApprovalRefusal(result);
+        }
+
+        return TypedResults.Ok(result.Started!);
+    }
+
+    internal static async Task<Results<NoContent, ProblemHttpResult>> CancelApprovalSession(
+        Guid id, CancelApprovalRequest request, ApprovalCommands commands, ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        var result = await commands.CancelAsync(id, request.ExpectedVersion, UserId(user), cancellationToken);
+        if (result.Outcome != ApprovalOutcome.Changed)
+        {
+            return ApprovalRefusal(result);
+        }
+
+        return TypedResults.NoContent();
+    }
+
+    internal static async Task<Results<Ok<CounterApprovalResponse>, ProblemHttpResult>> GetApprovalSession(
+        ApprovalCommands commands, ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        var view = await commands.ReadOpenAsync(UserId(user), cancellationToken);
+        if (view is null)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status404NotFound, title: "This approval has ended or does not exist.");
+        }
+
+        return TypedResults.Ok(view);
+    }
+
+    internal static async Task<Results<Ok<ApprovalDecisionResponse>, ValidationProblem, ProblemHttpResult>> RecordApprovalDecision(
+        Guid id, ApprovalDecisionRequest request, ApprovalCommands commands, ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        var decision = request.Decision.ToLowerInvariant() switch
+        {
+            "approve" => DecisionKind.Approve,
+            "decline" => DecisionKind.Decline,
+            _ => (DecisionKind?)null,
+        };
+        if (decision is null)
+        {
+            return TypedResults.ValidationProblem(
+                new Dictionary<string, string[]> { ["decision"] = ["Say approve or decline."] });
+        }
+
+        var result = await commands.DecideAsync(
+            id, UserId(user), decision.Value, request.Digest, request.SubmissionId, cancellationToken);
+        if (result.Outcome is not (ApprovalOutcome.Changed or ApprovalOutcome.Replayed))
+        {
+            return ApprovalRefusal(result);
+        }
+
+        return TypedResults.Ok(result.Decision!);
+    }
+
+    internal static async Task<Results<NoContent, ProblemHttpResult>> CloseApprovalSession(
+        Guid id, ApprovalCommands commands, ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        var result = await commands.CloseAsync(id, UserId(user), cancellationToken);
+        if (result.Outcome != ApprovalOutcome.Changed)
+        {
+            return ApprovalRefusal(result);
+        }
+
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Maps an approval step's refusal to its problem. Every refusal names its ADR 0026 type and writes nothing.</summary>
+    private static ProblemHttpResult ApprovalRefusal(ApprovalResult result) => result.Outcome switch
+    {
+        ApprovalOutcome.NotFound => TypedResults.Problem(
+            statusCode: StatusCodes.Status404NotFound, title: "The approval was not found, or it has ended."),
+        ApprovalOutcome.DeviceNotFound => Problem(
+            StatusCodes.Status404NotFound,
+            "That account is not a counter device of this shop.",
+            ProblemTypes.CounterDeviceNotFound),
+        ApprovalOutcome.StaleWorkOrder => Problem(
+            StatusCodes.Status409Conflict,
+            "The work order was changed since you opened it.",
+            ProblemTypes.StaleWorkOrder,
+            new Dictionary<string, object?> { ["currentVersion"] = result.CurrentVersion }),
+        ApprovalOutcome.WorkOrderClosed => Problem(
+            StatusCodes.Status409Conflict,
+            "The work order is no longer being diagnosed or repaired, so its estimate cannot be approved.",
+            ProblemTypes.EstimateWorkOrderClosed),
+        ApprovalOutcome.NotOpen => Problem(
+            StatusCodes.Status409Conflict,
+            "The estimate is not open for approval.",
+            ProblemTypes.EstimateNotOpen),
+        ApprovalOutcome.Expired => Problem(
+            StatusCodes.Status409Conflict,
+            "The estimate has passed its validity date.",
+            ProblemTypes.EstimateExpired),
+        ApprovalOutcome.TermsChanged => Problem(
+            StatusCodes.Status409Conflict,
+            "The shop's currency or pricing terms changed after the estimate was confirmed.",
+            ProblemTypes.EstimateTermsChanged),
+        ApprovalOutcome.DigestChanged => Problem(
+            StatusCodes.Status409Conflict,
+            "The estimate changed since the device showed it.",
+            ProblemTypes.EstimateChanged),
+        _ => Problem(StatusCodes.Status500InternalServerError, "The approval could not be completed.", null),
+    };
 
     private static Guid UserId(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
 }

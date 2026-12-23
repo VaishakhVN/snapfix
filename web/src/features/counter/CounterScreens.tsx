@@ -81,7 +81,7 @@ function useAction(flow: Flow, ticket: Ticket | null) {
   return { isBusy, error, setError, run };
 }
 
-function Page({ title, children }: { title: string; children: ReactNode }) {
+export function Page({ title, children }: { title: string; children: ReactNode }) {
   const titleId = useId();
   return (
     <section className="card counter-card" aria-labelledby={titleId}>
@@ -91,7 +91,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Failure({ error }: { error: unknown }) {
+export function Failure({ error }: { error: unknown }) {
   return error ? <p role="alert">{describeFailure(error)}</p> : null;
 }
 

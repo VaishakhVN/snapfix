@@ -13,7 +13,9 @@ namespace SnapFix.Api.Infrastructure.Persistence;
 internal sealed class EstimateReferencesConfiguration :
     IEntityTypeConfiguration<Estimate>,
     IEntityTypeConfiguration<EstimateLine>,
-    IEntityTypeConfiguration<PricingTermsChange>
+    IEntityTypeConfiguration<PricingTermsChange>,
+    IEntityTypeConfiguration<CounterApprovalSession>,
+    IEntityTypeConfiguration<EstimateDecision>
 {
     public void Configure(EntityTypeBuilder<Estimate> builder)
     {
@@ -35,4 +37,20 @@ internal sealed class EstimateReferencesConfiguration :
     public void Configure(EntityTypeBuilder<PricingTermsChange> builder) =>
         builder.HasOne<ApplicationUser>().WithMany()
             .HasForeignKey(c => c.ActorUserId).OnDelete(DeleteBehavior.Restrict);
+
+    public void Configure(EntityTypeBuilder<CounterApprovalSession> builder)
+    {
+        builder.HasOne<ApplicationUser>().WithMany()
+            .HasForeignKey(s => s.CounterDeviceUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ApplicationUser>().WithMany()
+            .HasForeignKey(s => s.StartedByUserId).OnDelete(DeleteBehavior.Restrict);
+    }
+
+    public void Configure(EntityTypeBuilder<EstimateDecision> builder)
+    {
+        builder.HasOne<ApplicationUser>().WithMany()
+            .HasForeignKey(d => d.CounterDeviceUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ApplicationUser>().WithMany()
+            .HasForeignKey(d => d.StartedByUserId).OnDelete(DeleteBehavior.Restrict);
+    }
 }

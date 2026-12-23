@@ -15,3 +15,6 @@ export const ALREADY_CHECKED_IN = "urn:snapfix:problem:already-checked-in";
 export const APPOINTMENT_CANCELLED = "urn:snapfix:problem:appointment-cancelled";
 export const STALE_WORK_ORDER = "urn:snapfix:problem:stale-work-order";
 export const NOT_THE_TECHNICIAN = "urn:snapfix:problem:not-the-technician";
+export const ESTIMATE_OPEN = "urn:snapfix:problem:estimate-open";
+export const ESTIMATE_APPROVAL_REQUIRED = "urn:snapfix:problem:estimate-approval-required";
+export const ESTIMATE_CHANGED = "urn:snapfix:problem:estimate-changed";

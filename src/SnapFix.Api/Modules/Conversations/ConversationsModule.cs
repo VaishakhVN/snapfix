@@ -21,6 +21,7 @@ public static class ConversationsModule
         services.AddScoped<IOutboundChannel, SimulatedChannel>();
         services.AddScoped<IOutboundChannel, CounterChannel>();
         services.AddScoped<CounterSessions>();
+        services.AddScoped<ICounterIntakeCloser, CounterIntakeCloser>();
         services.AddJobHandler<DeliverReply>(DeliverReply.Kind, label: "Reply delivery");
         services.AddSingleton<PhotoDecodeGate>();
         services.AddSingleton<PhotoProcessor>();

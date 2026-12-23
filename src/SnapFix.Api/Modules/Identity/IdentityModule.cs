@@ -16,6 +16,7 @@ public static class IdentityModule
     public static IServiceCollection AddIdentityModule(this IServiceCollection services)
     {
         services.AddScoped<IStaffDirectory, StaffDirectory>();
+        services.AddScoped<ICounterDevices, CounterDevices>();
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
         // The default policy, which every plain RequireAuthorization() uses, admits owners and staff only. A counter device
         // is signed in too, so "signed in" alone would let it read the inbox, photos and bookings (ADR 0013). Neither the

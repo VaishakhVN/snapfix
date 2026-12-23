@@ -109,6 +109,15 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
         "estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL"
         + " AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL";
 
+    /// <summary>
+    /// A status change that names the estimate it ended (ADR 0026, section 15): a return without repair, which withdraws the approved
+    /// estimate, and a closing, which completes it. It carries the terms, and no device.
+    /// </summary>
+    private const string NamedEstimateFields =
+        "estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL"
+        + " AND estimate_payable_max IS NOT NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL"
+        + " AND (to_status = 'Closed' OR (to_status = 'ReadyForCollection' AND outcome = 'NotRepaired'))";
+
     public void Configure(EntityTypeBuilder<WorkOrderEvent> builder)
     {
         builder.ToTable("work_order_events", table =>
@@ -127,6 +136,9 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
                 "estimate_payable_max IS NULL OR (estimate_payable_max >= 0 AND estimate_payable_max <= 999999999999.99)");
             table.HasCheckConstraint(
                 "ck_work_order_events_superseded", "estimate_superseded_number IS NULL OR estimate_superseded_number >= 1");
+            table.HasCheckConstraint(
+                "ck_work_order_events_closed_reason",
+                "(kind = 'ApprovalClosed' AND closed_reason IS NOT NULL AND closed_reason IN ('Closed', 'Cancelled')) OR (kind <> 'ApprovalClosed' AND closed_reason IS NULL)");
 
             // Each kind has exactly the fields it needs, so a row cannot describe a change it did not make.
             table.HasCheckConstraint(
@@ -136,7 +148,7 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
                 + NoEstimateFields + ")"
                 + " OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL AND " + NoEstimateFields + ")"
                 + " OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL"
-                + " AND from_status <> to_status AND " + NoEstimateFields + ")"
+                + " AND from_status <> to_status AND (" + NoEstimateFields + " OR " + NamedEstimateFields + "))"
                 + " OR (kind IN ('EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded') AND version >= 2 AND "
                 + DraftFields + " AND " + NoWorkFields + ")"
                 + " OR (kind = 'EstimateConfirmed' AND version >= 2 AND " + TermsFields + " AND " + NoWorkFields + ")"
@@ -153,6 +165,7 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
         builder.Property(e => e.Outcome).HasConversion<string>().HasMaxLength(20);
         builder.Property(e => e.EstimateCurrency).HasColumnType("character(3)");
         builder.Property(e => e.EstimatePayableMax).HasColumnType("numeric(14,2)");
+        builder.Property(e => e.ClosedReason).HasConversion<string>().HasMaxLength(20);
         builder.HasOne<WorkOrder>().WithMany()
             .HasForeignKey(e => new { e.TenantId, e.WorkOrderId }).OnDelete(DeleteBehavior.Restrict);
     }

@@ -95,3 +95,33 @@ public sealed record CounterRequestRequest(
     /// <summary>Leaves out the customer's details, so that logging a request cannot leak them.</summary>
     public override string ToString() => nameof(CounterRequestRequest);
 }
+
+/// <summary>
+/// The lock that serialises the starts on one counter device (ADR 0013, section 2; ADR 0026, section 10). Intake starts, and approval
+/// starts from staff, take it first, so that a device never has two open sessions. The key is shared by every module that takes it.
+/// </summary>
+public static class CounterDeviceLock
+{
+    /// <summary>The key a device's start lock is taken with: <c>pg_advisory_xact_lock(hashtextextended(key, 0))</c>.</summary>
+    public static string KeyFor(Guid counterDeviceUserId) => $"counter-device:{counterDeviceUserId}";
+}
+
+/// <summary>
+/// Closes a counter device's open approval sessions when the device starts intake (ADR 0026, section 10). Conversations declares it
+/// and calls it under the device's start lock; Estimates implements it.
+/// </summary>
+public interface IApprovalSessionCloser
+{
+    /// <summary>Closes the device's open approval sessions, as replaced. The caller holds the device's start lock.</summary>
+    Task CloseDeviceSessionsAsync(Guid counterDeviceUserId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Closes a counter device's open intake sessions when staff start an approval for it (ADR 0026, section 10). Conversations implements
+/// it; Estimates calls it under the device's start lock, and takes no work order lock.
+/// </summary>
+public interface ICounterIntakeCloser
+{
+    /// <summary>Closes the device's open intake sessions, as replaced. The caller holds the device's start lock.</summary>
+    Task CloseDeviceSessionsAsync(Guid counterDeviceUserId, CancellationToken cancellationToken);
+}

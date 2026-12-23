@@ -2,6 +2,7 @@ using System.Net;
 using SnapFix.Api.Modules.WorkOrders.Domain;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Scheduling;
+using static SnapFix.IntegrationTests.Estimates.ApprovalScenario;
 using static SnapFix.IntegrationTests.WorkOrders.RepairScenario;
 
 namespace SnapFix.IntegrationTests.WorkOrders;
@@ -22,8 +23,12 @@ public sealed class RepairLifecycleTests(IntegrationFixture fixture)
 
         var assigned = await ExpectChangedAsync(await AssignAsync(owner, work.Id, await AccountIdAsync(owner, staffEmail), work.Version));
         var diagnosing = await ExpectChangedAsync(await TransitionAsync(staff, work.Id, "Diagnosing", assigned.Version));
-        var diagnosis = await WrittenNoteAsync(staff, work.Id, "Diagnosis", "Charging port is loose.", diagnosing.Version);
-        var inRepair = await ExpectChangedAsync(await TransitionAsync(staff, work.Id, "InRepair", diagnosis.Version));
+        await WrittenNoteAsync(staff, work.Id, "Diagnosis", "Charging port is loose.", diagnosing.Version);
+
+        // The repair starts only under an approved estimate (ADR 0026, section 12).
+        await SetTermsAsync(owner);
+        await ApproveAsync(fixture, shop, owner, work.Id, await QuoteAsync(owner, work.Id));
+        var inRepair = await ExpectChangedAsync(await TransitionAsync(staff, work.Id, "InRepair", (await DetailAsync(owner, work.Id)).Version));
         var repair = await WrittenNoteAsync(staff, work.Id, "Repair", "Replaced the port.", inRepair.Version);
         var ready = await ExpectChangedAsync(await TransitionAsync(staff, work.Id, "ReadyForCollection", repair.Version, "Repaired"));
         var collected = await ExpectChangedAsync(
@@ -31,16 +36,21 @@ public sealed class RepairLifecycleTests(IntegrationFixture fixture)
         var closed = await ExpectChangedAsync(await TransitionAsync(owner, work.Id, "Closed", collected.Version));
 
         Assert.Equal("Closed", closed.Status);
-        Assert.Equal(9L, closed.Version);
+        Assert.Equal(14L, closed.Version);
         Assert.Equal("Repaired", closed.Outcome);
 
+        // The quote and its approval are on the timeline too (ADR 0026, section 15), so the repair's events come later.
         var detail = await DetailAsync(owner, work.Id);
         Assert.Equal(
-            ["CheckedIn", "TechnicianAssigned", "StatusChanged", "NoteAdded", "StatusChanged", "NoteAdded", "StatusChanged", "StatusChanged", "StatusChanged"],
+            [
+                "CheckedIn", "TechnicianAssigned", "StatusChanged", "NoteAdded",
+                "EstimateDrafted", "EstimateChanged", "EstimateConfirmed", "ApprovalSent", "EstimateApproved",
+                "StatusChanged", "NoteAdded", "StatusChanged", "StatusChanged", "StatusChanged",
+            ],
             detail.Events.Select(e => e.Kind));
-        Assert.Equal(Enumerable.Range(1, 9).Select(v => (long)v), detail.Events.Select(e => e.Version));
+        Assert.Equal(Enumerable.Range(1, 14).Select(v => (long)v), detail.Events.Select(e => e.Version));
         Assert.Equal(["Diagnosis", "Repair"], detail.Notes.Select(n => n.Kind));
-        Assert.Equal([4L, 6L], detail.Notes.Select(n => n.Version));
+        Assert.Equal([4L, 11L], detail.Notes.Select(n => n.Version));
         Assert.Equal("Ana Example", detail.CollectedBy);
         Assert.Equal(staffEmail, detail.Technician?.Email);
         Assert.NotNull(detail.CollectedAt);
@@ -81,8 +91,12 @@ public sealed class RepairLifecycleTests(IntegrationFixture fixture)
         var noDiagnosis = await TransitionAsync(staff, work.Id, "InRepair", diagnosing.Version);
         await ExpectRefusalAsync(noDiagnosis, HttpStatusCode.Conflict, Problems.PrerequisiteMissing, ("missing", "diagnosis-note"));
 
-        var diagnosis = await WrittenNoteAsync(staff, work.Id, "Diagnosis", "Battery swollen.", diagnosing.Version);
-        var inRepair = await ExpectChangedAsync(await TransitionAsync(staff, work.Id, "InRepair", diagnosis.Version));
+        await WrittenNoteAsync(staff, work.Id, "Diagnosis", "Battery swollen.", diagnosing.Version);
+
+        // The repair starts only under an approved estimate (ADR 0026, section 12).
+        await SetTermsAsync(owner);
+        await ApproveAsync(fixture, shop, owner, work.Id, await QuoteAsync(owner, work.Id));
+        var inRepair = await ExpectChangedAsync(await TransitionAsync(staff, work.Id, "InRepair", (await DetailAsync(owner, work.Id)).Version));
 
         var noRepair = await TransitionAsync(staff, work.Id, "ReadyForCollection", inRepair.Version, "Repaired");
         await ExpectRefusalAsync(noRepair, HttpStatusCode.Conflict, Problems.PrerequisiteMissing, ("missing", "repair-note"));

@@ -1176,6 +1176,83 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("simulated_deliveries", (string)null);
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.CounterApprovalSession", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AbsoluteExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("absolute_expires_at");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<string>("ClosedReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("closed_reason");
+
+                    b.Property<Guid>("CounterDeviceUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counter_device_user_id");
+
+                    b.Property<Guid>("EstimateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estimate_id");
+
+                    b.Property<DateTimeOffset>("IdleExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("idle_expires_at");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("StartedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("started_by_user_id");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_counter_approval_sessions");
+
+                    b.HasIndex("CounterDeviceUserId")
+                        .HasDatabaseName("ix_counter_approval_sessions_counter_device_user_id");
+
+                    b.HasIndex("StartedByUserId")
+                        .HasDatabaseName("ix_counter_approval_sessions_started_by_user_id");
+
+                    b.HasIndex("TenantId", "CounterDeviceUserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_counter_approval_sessions_one_open_per_device")
+                        .HasFilter("closed_at IS NULL");
+
+                    b.HasIndex("TenantId", "EstimateId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_counter_approval_sessions_one_open_per_estimate")
+                        .HasFilter("closed_at IS NULL");
+
+                    b.HasIndex("TenantId", "EstimateId", "WorkOrderId")
+                        .HasDatabaseName("ix_counter_approval_sessions_tenant_id_estimate_id_work_order_");
+
+                    b.ToTable("counter_approval_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_counter_approval_sessions_closed", "(closed_at IS NULL AND closed_reason IS NULL) OR (closed_at IS NOT NULL AND closed_reason IN ('Decided', 'Closed', 'Cancelled', 'Replaced', 'EstimateEnded'))");
+
+                            t.HasCheckConstraint("ck_counter_approval_sessions_times", "idle_expires_at > started_at AND absolute_expires_at >= idle_expires_at");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.Estimate", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -1362,6 +1439,105 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_estimates_validity", "valid_until IS NULL OR confirmed_at IS NULL OR valid_until > confirmed_at");
 
                             t.HasCheckConstraint("ck_estimates_withdrawn", "(status = 'Withdrawn') = (withdrawn_reason IS NOT NULL) AND (withdrawn_reason IS NULL OR char_length(withdrawn_reason) BETWEEN 1 AND 200)");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimateDecision", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CounterDeviceUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counter_device_user_id");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTimeOffset>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("decision");
+
+                    b.Property<string>("Digest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("digest");
+
+                    b.Property<Guid>("EstimateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estimate_id");
+
+                    b.Property<decimal>("PayableMax")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("payable_max");
+
+                    b.Property<int>("PricingVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pricing_version");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid>("StartedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("started_by_user_id");
+
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submission_id");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.HasKey("TenantId", "Id")
+                        .HasName("pk_estimate_decisions");
+
+                    b.HasIndex("CounterDeviceUserId")
+                        .HasDatabaseName("ix_estimate_decisions_counter_device_user_id");
+
+                    b.HasIndex("StartedByUserId")
+                        .HasDatabaseName("ix_estimate_decisions_started_by_user_id");
+
+                    b.HasIndex("TenantId", "EstimateId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_estimate_decisions_one_per_estimate");
+
+                    b.HasIndex("TenantId", "SessionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_estimate_decisions_one_per_session");
+
+                    b.HasIndex("TenantId", "EstimateId", "WorkOrderId")
+                        .HasDatabaseName("ix_estimate_decisions_tenant_id_estimate_id_work_order_id");
+
+                    b.ToTable("estimate_decisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_estimate_decisions_currency", "currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("ck_estimate_decisions_decision", "decision IN ('Approve', 'Decline')");
+
+                            t.HasCheckConstraint("ck_estimate_decisions_digest", "digest ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_estimate_decisions_payable", "payable_max >= 0 AND payable_max <= 999999999999.99");
+
+                            t.HasCheckConstraint("ck_estimate_decisions_pricing_version", "pricing_version >= 1");
                         });
                 });
 
@@ -2512,6 +2688,11 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("actor_user_id");
 
+                    b.Property<string>("ClosedReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("closed_reason");
+
                     b.Property<Guid?>("CounterDeviceUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("counter_device_user_id");
@@ -2584,6 +2765,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                     b.ToTable("work_order_events", null, t =>
                         {
+                            t.HasCheckConstraint("ck_work_order_events_closed_reason", "(kind = 'ApprovalClosed' AND closed_reason IS NOT NULL AND closed_reason IN ('Closed', 'Cancelled')) OR (kind <> 'ApprovalClosed' AND closed_reason IS NULL)");
+
                             t.HasCheckConstraint("ck_work_order_events_estimate_currency", "estimate_currency IS NULL OR estimate_currency ~ '^[A-Z]{3}$'");
 
                             t.HasCheckConstraint("ck_work_order_events_estimate_number", "estimate_number IS NULL OR estimate_number >= 1");
@@ -2596,7 +2779,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_work_order_events_outcome", "outcome IS NULL OR outcome IN ('Repaired', 'NotRepaired')");
 
-                            t.HasCheckConstraint("ck_work_order_events_shape", "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake' AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL AND from_status <> to_status AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind IN ('EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateConfirmed' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateWithdrawn' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateApproved' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind IN ('EstimateDeclined', 'ApprovalSent', 'ApprovalClosed') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL)");
+                            t.HasCheckConstraint("ck_work_order_events_shape", "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake' AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL AND from_status <> to_status AND (estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL OR estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND (to_status = 'Closed' OR (to_status = 'ReadyForCollection' AND outcome = 'NotRepaired')))) OR (kind IN ('EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateConfirmed' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateWithdrawn' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateApproved' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind IN ('EstimateDeclined', 'ApprovalSent', 'ApprovalClosed') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL)");
 
                             t.HasCheckConstraint("ck_work_order_events_statuses", "(from_status IS NULL OR from_status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed')) AND (to_status IS NULL OR to_status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed'))");
 
@@ -2947,6 +3130,31 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_simulated_deliveries_messages_tenant_id_message_id");
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.CounterApprovalSession", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CounterDeviceUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_counter_approval_sessions_asp_net_users_counter_device_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("StartedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_counter_approval_sessions_asp_net_users_started_by_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.Estimate", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EstimateId", "WorkOrderId")
+                        .HasPrincipalKey("TenantId", "Id", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_counter_approval_sessions_estimates_tenant_id_estimate_id_w");
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.Estimate", b =>
                 {
                     b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
@@ -2974,6 +3182,38 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_estimates_work_orders_tenant_id_work_order_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimateDecision", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CounterDeviceUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_decisions_asp_net_users_counter_device_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("StartedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_decisions_asp_net_users_started_by_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.CounterApprovalSession", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_decisions_counter_approval_sessions_tenant_id_sess");
+
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.Estimate", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EstimateId", "WorkOrderId")
+                        .HasPrincipalKey("TenantId", "Id", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_decisions_estimates_tenant_id_estimate_id_work_ord");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimateLine", b =>
