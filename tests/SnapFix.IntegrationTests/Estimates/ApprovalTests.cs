@@ -84,6 +84,27 @@ public sealed class ApprovalTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task A_new_submission_with_the_same_decision_and_digest_is_refused_as_not_open()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var (work, estimate) = await ConfirmedAsync(shop, owner);
+        var (session, device) = await StartSessionAsync(shop, owner, work, estimate, await shop.Account.AddCounterDeviceAsync(fixture.Api.Services));
+        var view = await ExpectOkAsync<CounterApprovalResponse>(await device.Http.GetAsync("/api/counter/approval", Ct));
+        await ExpectOkAsync<ApprovalDecisionResponse>(await DecideAsync(device, session, "approve", view.Digest, Guid.NewGuid()));
+        var events = (await EventKindsAsync(shop, work)).Length;
+
+        // Only the submission differs: the replay rule is keyed by the submission, so this is a new request and is refused.
+        var refused = await DecideAsync(device, session, "approve", view.Digest, Guid.NewGuid());
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(ProblemTypes.EstimateNotOpen, await ProblemTypeAsync(refused));
+        Assert.Equal(events, (await EventKindsAsync(shop, work)).Length);
+        Assert.Equal("1", await ScalarAsync(shop, $"SELECT count(*)::text FROM estimate_decisions WHERE session_id = '{session}'"));
+    }
+
+    [Fact]
     public async Task A_different_request_on_a_decided_session_is_refused_as_not_open()
     {
         await using var shop = await BookingTests.StartAsync(fixture);
