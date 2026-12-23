@@ -95,7 +95,7 @@ supersedes it, and it has at most one `Draft` and at most one `Approved` estimat
 | `Draft` | `Discarded` | Owner or staff, or the assigned technician; `Diagnosing` or `InRepair` | |
 | `Confirmed` | `Superseded` | Owner or staff, through a new confirmation | A re-quote. Its open session ends. |
 | `Confirmed` | `Approved` | The counter device (section 10) | Supersedes the work order's `Approved` estimate, if any. The session is decided. |
-| `Confirmed` | `Declined` | The counter device | Final for this estimate. A revised estimate is a new draft. |
+| `Confirmed` | `Declined` | The counter device | Final and immutable: a declined estimate is a historical record. A revised estimate is a new draft. |
 | `Confirmed` | `Withdrawn` | Owner or staff; `Diagnosing` or `InRepair` | Recorded with a reason. Its open session ends. |
 | `Approved` | `Superseded` | Owner or staff, through a new approval | The authority moves to the new estimate. |
 | `Approved` | `Withdrawn` | The work order's entry to `ReadyForCollection` with outcome `NotRepaired` (section 12) | Reason `ReturnedUnrepaired`. |
@@ -201,8 +201,11 @@ the staff account, and the procedure must stop the rest (section 14, residual ri
   `pricing_version`, tax mode, tax label and rate, `valid_until` in UTC, charge mode, and the no-charge reason and note (an explicit
   null when absent); each line in position order (position, kind, description, quantity, `unit_min`, `unit_max`, line minimum and
   maximum); and the subtotal, tax and amount payable, each as a minimum and a maximum.
-- The device shows every field the digest covers, in the same units, and nothing the digest does not cover. A golden-string test
-  pins the encoding, so any change to it is visible.
+- The digest covers the internal fields listed above, including the estimate's ID, `version` and `pricing_version`. The device does
+  **not** show the internal ID, `version` or `pricing_version` (decision of 2026-12-23, below). It shows the customer-facing
+  rendering of every other covered field, in the same units, and the estimate's `number` as its reference. The digest still binds
+  the internal fields, so a change to any of them is refused as `estimate-changed` even though the screen does not show them.
+  A golden-string test pins the encoding, so any change to it is visible.
 - No digest exists in the code, and `RequestReview` is not a precedent for one: it compares a string the browser builds with
   `JSON.stringify` (`web/src/features/bookings/RequestReview.tsx`). The server precedent is `ConfirmProposal`, which compares the
   submitted terms with the current ones and answers 409 `terms-changed`. M9 therefore defines its own encoding inside the Estimates
@@ -366,7 +369,8 @@ unchanged: `not-the-technician`, `stale-work-order` and `assignment-requires-own
   confirmed estimate is open; (g) a superseded approval authorises nothing; (h) a re-quote does not change the status.
 - **AC13.** Playwright, in two stories. (a) A technician drafts after a diagnosis, staff confirm, the counter device approves, the
   owner sees the approval on the timeline, and the technician starts the repair. (b) A decline, then a revised estimate, which is
-  approved, and the approval supersedes the earlier one.
+  approved. The declined estimate stays `Declined`, immutable (decision of 2026-12-23, below). Nothing supersedes it, and the
+  approved revision is the only approval. Changed from the 2026-12-12 wording, which said the approval supersedes the declined one.
 - **AC14.** Interleavings, tested with two connections: (a) a decision and a re-quote of the same estimate: exactly one succeeds, and
   neither waits in a cycle; (b) two starts for the same estimate on different devices leave one open session; (c) a decision on one
   work order and a start on another work order of the same device both complete; (d) an intake start and a decision on the same
@@ -439,3 +443,22 @@ The build of PR 1 (`m9-pr1-estimates-backend`) confirmed these points. They are 
 - A second open draft for one work order is refused with `estimate-draft-exists` (409), a problem type in section 17.
 - A line total above the cap is refused at every save, not only at confirmation (section 2).
 - The staff screen for a work order shows why a change to `ReadyForCollection` is refused while an estimate is open (section 12, PR 3).
+
+## Decisions of 2026-12-23, after M9 merged
+
+These are the owner's decisions on the points that remained open after the merge. Each changes the sections it names.
+
+| Decision | Where it applies | Status on `main` |
+|---|---|---|
+| A declined estimate is an immutable historical record. No transition leaves `Declined`, and its lines, totals and decision row are never changed or deleted. | Section 6, AC13(b) | The domain has no transition out of `Declined`. A database guard that refuses any change to a declined estimate is **not yet** on `main`, and is required before the pilot. |
+| The counter screen does not show internal estimate IDs, `version` or `pricing_version`. The customer sees the estimate's `number`. | Section 11 | **Not yet.** `main` shows the IDs and versions on the counter response (PR 117's `CounterApprovalResponse`). A follow-up PR removes them from the screen, not from the digest. |
+| Staff see a device's display name, not its login email. | Section 10 (device list) | **Not yet.** `main` returns the login email in the device list (`GET /api/shop/counter-devices`). A follow-up PR adds a display name, which the owner sets when creating the counter account, and stops returning the email. |
+| `taxRateBasisPoints` normalisation is technical debt, tracked apart from M9. | Not an M9 requirement | Pre-existing: `JsonSerializerDefaults.Web` reads numbers from strings, so the client types the field `number \| string`. Recorded in the handoff. |
+| Deterministic session-expiry testing, including expiry while a request waits for a lock, is outstanding security verification before the pilot. | Section 10, section 14 | **Not yet.** The API reads time through the injected `TimeProvider`. A test host that replaces it with a controllable clock can hold a lock, advance the clock past expiry, release the lock and check the refusal. No such test exists on `main`. |
+
+**Why the device list changes.** A login email identifies an account to its owner, but it reveals more than the staff need to pick
+a device. Staff see the display name; only the owner sees the account's identity.
+
+**Pre-pilot verification, outstanding.** The clock-driven expiry test above is required before the pilot. Until it exists, the
+expiry guarantee rests on the code fix (`ed9e576`, the clock is read after the session lock) and on the database guard, which
+refuses any change to the expiry times (a test exists for that).

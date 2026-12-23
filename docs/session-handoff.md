@@ -246,6 +246,18 @@ of the counter procedure (ADR 0026, decision 6).
   the code fix only, because the integration tests use the real clock.
 - No E2E test covers a return with no repair, or a revised estimate after a decline, beyond the decline-then-approve story.
 
+**Decisions of 2026-12-23 (ADR 0026, last section).** Declined estimates are immutable records. Internal estimate IDs and
+versions come off the counter screen, and staff see a device's display name rather than its login email. Both are **not yet
+on `main`**: follow-up PRs make them. Outstanding before the pilot: a deterministic expiry test, including expiry while a
+request waits for a lock (the API's `TimeProvider` makes it possible), and a database guard on declined estimates.
+
+**Technical debt, separate from M9.** `taxRateBasisPoints` is typed `number | string` in the client. The server's
+`JsonSerializerDefaults.Web` reads numbers from strings, globally, and 23 integer properties already opt out with
+`[JsonNumberHandling(Strict)]`. Normalising it is its own change.
+
+**M12 proposal (docs only, awaiting the owner).** ADR [0027](adr/0027-inventory-and-spare-parts.md) and
+[`m12-inventory-and-spare-parts.md`](m12-inventory-and-spare-parts.md). No implementation.
+
 ## Remaining roadmap (plan section 7)
 | Milestone | State | What remains |
 |---|---|---|
