@@ -374,7 +374,8 @@ public sealed class SimulatorTests(IntegrationFixture fixture)
              "terms":{"name":"","durationMinutes":1,"estimateKind":"","estimateMin":null,"estimateMax":null,"estimateCurrency":null},
              "acceptsChanges":false,"acknowledgesNoMessage":false,"enabled":false,"value":null,
              "device":"","problem":"","urgentSigns":false,"batteryProblem":false,"liquidContact":false,"from":null,"phone":"",
-             "submissionId":"00000000-0000-0000-0000-000000000000","offerId":"00000000-0000-0000-0000-000000000000"}
+             "submissionId":"00000000-0000-0000-0000-000000000000","offerId":"00000000-0000-0000-0000-000000000000",
+             "expectedVersion":1,"counterDeviceUserId":"00000000-0000-0000-0000-000000000000","decision":"","digest":""}
             """;
         foreach (var withHeader in new[] { false, true })
         {
