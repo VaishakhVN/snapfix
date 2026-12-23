@@ -398,6 +398,26 @@ public sealed class ApprovalTests(IntegrationFixture fixture)
         Assert.Equal("Confirmed", await StatusAsync(owner, work, estimate.Id));
     }
 
+    [Theory]
+    [InlineData("idle_expires_at")]
+    [InlineData("absolute_expires_at")]
+    public async Task A_session_expiry_cannot_be_extended_in_the_database(string expiryColumn)
+    {
+        // The expiry is the server's: the database refuses to change a session's identity or times (ADR 0026, section 9), so a
+        // session cannot be kept open past the time the server set.
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        var (work, estimate) = await ConfirmedAsync(shop, owner);
+        var (session, _) = await StartSessionAsync(shop, owner, work, estimate, await shop.Account.AddCounterDeviceAsync(fixture.Api.Services));
+
+        await using var connection = await fixture.OpenTenantTransactionAsync(shop.TenantId, Ct);
+        var refused = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => connection.ExecuteAsync(
+            $"UPDATE counter_approval_sessions SET {expiryColumn} = now() + interval '1 day' WHERE id = '{session}'", Ct));
+
+        Assert.Equal("42501", refused.SqlState);
+    }
+
     [Fact]
     public async Task The_database_refuses_to_change_or_delete_a_decision_or_reopen_a_closed_session()
     {
