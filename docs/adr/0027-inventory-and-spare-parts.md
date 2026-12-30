@@ -194,3 +194,86 @@ apply them.
 
 **Amended lock order (ADR 0026, section 10).** Work order, device and sessions, estimate, part balances in ascending ID, then the
 shop profile and pricing terms shared. This is R7 in full.
+
+## Review resolutions of 2026-12-30
+
+An independent review of the accepted design found one blocker and six major findings, and the minor ones. The fixes below
+replace the matching resolutions where they conflict. Items marked **new decision** need the owner's answer before implementation.
+
+**F1 (blocker). Authority is per work order and part.** Each work order and part pair has one demand row: `approved_total`
+(the sum of the approved estimate's part lines for that part), `reserved_total` and `consumed_total`. CHECKs: `reserved_total >= 0`,
+`consumed_total >= 0` and `reserved_total + consumed_total <= approved_total`. Consumption and reservation are bounded by this row,
+so a part revised into a second line, or split across lines, cannot be consumed beyond its approval. The per-line allocations of R1
+are a breakdown, and their sums must equal the demand row (checked in reconciliation). A part may appear on several lines of one
+estimate.
+
+**F2 (major). Every release or increase of available stock fills shortfalls.** The fill runs after receipts, positive
+adjustments, returns, declines, withdrawals, supersession, `NotRepaired` and completion. Where the work order's locks are already
+held (the release paths and the approval), the fill runs inline in the same transaction. Where only a part is locked (receipts,
+adjustments, returns), the transaction enqueues a fill job, in the same transaction, in the job lane for deliveries. The job takes
+the R7 locks and re-reads allocation state after locking, so a stale candidate list cannot over-fill. A failed fill is retried and
+is idempotent. The repair gate reads allocations, not stock, so a delayed fill never admits a repair early. **New decision D14:**
+fills run as jobs, as above (default).
+
+**F3 (major). Lock order covers every path.** Release (work order, estimate, then the sorted union of parts) and the repair gate
+(work order, then reads of its demand rows) are added to R7. An approval that supersedes a previous approved estimate locks the
+union of old and new part IDs in one ascending sort.
+
+**F4 (major). Part identity is stored and bound.** A part line of a confirmed estimate stores `part_id`, the SKU as it stood at
+confirmation, and `quantity` in its columns, so the digest is built from stored columns only. SKUs are immutable once a part has
+any movement or allocation (**new decision D17**, default). `digest_version` selects the renderer; the version is inside the hashed
+text (`.../2`), and a v2 golden string is added.
+
+**F5 (major). Cost is shown to the owner only, endpoint by endpoint.** Every new endpoint has separate owner and staff response
+shapes, and a test asserts that staff responses have no cost, average, value or margin field (AC-K). Movement history for staff
+omits cost. Margin for a line is the line's price minus the sum of its net consumption costs (consumptions minus returns, at their
+snapshots), and it is owner-only.
+
+**F6 (major). A positive adjustment carries cost.** A positive adjustment needs an owner-entered unit cost and a reason. Each
+costed movement stores the average before and after. Stock value is tracked and reconciled: the stored value equals the sum of
+signed quantity times recorded unit cost, rounded to two decimals per movement, and AC-I checks it. **New decision D15:** the
+rounding rule above (default). The average is stored to four decimals.
+
+**F7 (major). Archive, and an unfillable shortfall have exits.** Archive takes the part's balance row `FOR UPDATE`. Every reader of
+the archived flag (draft edit, confirmation, approval) takes that row `FOR SHARE`. Approval refuses a line on an archived part with
+`part-archived` (409). An unfillable shortfall has two exits: a revision that removes the line (which needs a new approval), or an
+owner waiver with a reason, recorded on the timeline. A waived quantity counts as covered for the repair gate, is never consumed, and
+is released with the estimate. **New decision D16:** the waiver exit (default).
+
+**F8 (minor). Documents aligned.** AC-D and the trade-offs in the proposal now state that approval succeeds with the available
+stock and the shortfall is recorded.
+
+**F9 (minor). Allocation invariant.** The checks are `reserved >= 0`, `consumed >= 0` and `reserved + consumed <= approved`,
+on the demand row (F1).
+
+**F10 (minor). Reconciliation covers every kind.** Each movement has a kind and a positive quantity, and the kind sets its effects:
+`Receipt` and `Return` raise `on_hand`; `Reserve` raises `reserved`; `Release` lowers `reserved`; `Consume` lowers `on_hand` and
+`reserved`; `Adjust` raises or lowers `on_hand` by its direction; `WriteOff` lowers `on_hand`. A CHECK enforces a positive quantity,
+and the direction of an adjustment is a separate column with its own CHECK. Reconciliation sums the effects, including `Return`.
+Composite keys: movements and demand rows reference `(tenant_id, part_id)`, `(tenant_id, estimate_line_id)` and
+`(tenant_id, work_order_id)`.
+
+**F11 (minor). R2 wording.** A receipt raises `on_hand` and recomputes the weighted average (decision 8). The fill is separate (F2).
+
+**F12 (minor). Migration constraints.** `digest_version` is `NOT NULL DEFAULT 1`. The migration drops and recreates
+`ck_estimate_lines_kind` to allow `Part`, and `ck_estimate_lines_service` so that a `Labour` line keeps its service and a `Part`
+line has a part and no service. Existing rows are not rewritten.
+
+**F13 (minor). Append-only exactly.** Movement tables refuse `UPDATE`, `DELETE` and `TRUNCATE` by trigger, and the application role
+has no `TRUNCATE` privilege. The test checks the trigger's event bits, as the M9 decision table test does.
+
+**F14 (minor). Returns name their consumption.** A return names the consumption movement it reverses. A composite key
+`(tenant_id, consumption_id, part_id)` ensures the returned part is the consumed part, so no value is created across parts. The
+outstanding amount is per consumption.
+
+**F15 (minor). The counter shows what is bound.** The counter line shows the part's name and SKU, and never its cost. The digest binds
+the SKU (F4), so the customer accepts the part, not only a staff-written description. ADR 0026, section 11 is amended.
+
+**F16 (minor). Lock order states the approval's order.** The shop profile and pricing terms (shared) are read before the parts, as
+approval does in code. Pricing writers take no part lock, so no cycle exists. R7 is restated in that order.
+
+**F17 (minor). Amendments owned by a PR.** ADR 0026 sections 6, 8, 11 and 12 and the digest encoding (R6) are amended in PR 2 as
+docs, before any code that depends on them. The implementation PRs name them in their descriptions.
+
+**Owner decisions added by the review:** D14 (fills run as jobs), D15 (positive adjustments carry cost and a rounding rule), D16
+(waiver as an exit for an unfillable shortfall), D17 (SKU immutable after first movement). Each has a default above.
