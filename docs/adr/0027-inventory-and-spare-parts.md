@@ -1,7 +1,7 @@
 # ADR 0027: Inventory and spare parts (Milestone 12)
 
-Status: **Proposed**, 2026-12-23. Not accepted. The owner accepts it or changes the decisions marked *(default)*, which apply
-until then. Nothing is implemented. The workflows, acceptance criteria and PR plan are in
+Status: **Accepted** by the owner on 2026-12-30: D1 to D13 as proposed, with the resolutions at the end of this document, which
+amend decisions 5 and 12. Implementation follows the PR plan in
 [`m12-inventory-and-spare-parts.md`](../m12-inventory-and-spare-parts.md).
 
 ## Context
@@ -40,11 +40,11 @@ Constraints from the existing decisions:
    locking the balance row. A change that would break a check is refused before it is written, with a conditional `UPDATE` that
    takes effect only when it still holds. Negative stock cannot be recorded by any path, including raw SQL.
 
-5. **Reservation at approval.** When the customer approves an estimate, each part line's quantity is reserved in the same
-   transaction as the approval. Declining, withdrawing, superseding, or ending the approval with `NotRepaired` releases the
-   unconsumed reservations of that estimate. *(default; the alternative is reserving at repair start.)* Reserving at approval
-   keeps the stock the customer was promised. The cost is that stock can be held for a repair that never starts; the release
-   rules bound that.
+5. **Reservation at approval, for what is available.** When the customer approves an estimate, each part line reserves the
+   quantity that is available at that moment, in the same transaction as the approval. Approval succeeds even when stock is short.
+   The unreserved remainder is the line's **shortfall**, recorded and shown. Declining, withdrawing, superseding, or ending the
+   approval with `NotRepaired` releases the reservations that were not consumed. *(amended 2026-12-30, from "each line is reserved
+   in full".)*
 
 6. **Consumption is bounded by the approval.** A technician records parts used against a work order. A consumption is refused
    unless the part is on the work order's approved estimate and the total consumed is within the approved quantity. Otherwise a
@@ -71,9 +71,9 @@ Constraints from the existing decisions:
 11. **Parts on the estimate.** An estimate line may be of kind `Part`, referencing a part by ID and carrying a quantity and a
     manually entered price. Parts without stock remain allowed on an estimate, so that a shortfall can be quoted.
 
-12. **A shortfall blocks the repair.** `InRepair` needs every part line of the approved estimate to be fully reserved. A
-    shortfall is shown on the work order and refused with `parts-not-reserved` (409). *(default; the alternative lets the repair
-    start and records the shortfall.)*
+12. **A shortfall blocks the repair until it is filled.** `InRepair` needs every part line of the approved estimate to be fully
+    covered: reserved or consumed for the whole approved quantity. A shortfall is shown on the work order and refused with
+    `parts-not-reserved` (409). A shortfall fills itself when stock is received (resolution R2). *(amended 2026-12-30.)*
 
 13. **Lock order.** Work order, then the device and its sessions, then the estimate, then the part balances in ascending part ID,
     then the shop profile and pricing terms shared. Every multi-part operation sorts its part IDs first, so two operations cannot
@@ -126,3 +126,71 @@ Each answer below is a yes or no to the default, or a choice where the default i
 | D11 | Shop-assigned SKUs; no barcode hardware in the pilot | Yes |
 | D12 | Whole units (`each`) only for the pilot | Yes |
 | D13 | Cost precision waits for the minor-unit pilot gate | Yes |
+
+## Resolutions of 2026-12-30
+
+These answer the owner's questions on the proposal. They are part of the accepted decision.
+
+**R1. Allocations.** Each approved part line has one **allocation** row per estimate line: `approved_qty`, `reserved_qty` and
+`consumed_qty`, with `0 <= consumed_qty <= reserved_qty + consumed_qty <= approved_qty`. The allocation is what the work order
+reads, and what reconciliation checks (R9). Its shortfall is `approved_qty - consumed_qty - reserved_qty`.
+
+**R2. Replenishment.** A receipt raises `on_hand` and nothing else, in its own transaction. A second transaction then fills
+shortfalls of approved estimates on open work orders, in order of approval time and then allocation ID, until the stock runs out.
+Each fill writes a `Reserve` movement against the allocation. The fill runs under the lock order in R7, so it never holds a part
+lock while it waits for a work order. A shortfall on an ended estimate cannot exist, because ending releases it (decision 5).
+
+**R3. Concurrent reservations.** Approval, fill and consumption all read available stock under the part's row lock, after the
+work order and estimate locks, in ascending part ID. The second of two competing reservations therefore reads the state the first
+committed. The `CHECK` constraints in decision 4 back this up, so a bug in the read cannot overbook stock.
+
+**R4. Revised estimates.** A revision is a new estimate. Its approval supersedes the work order's approved estimate (ADR 0026,
+section 6), and the superseded estimate's unconsumed reservations are released in the same transaction as the new approval. Its
+reservations are then made as in R1. A revision must list every part already consumed on the work order: for each part, its
+approved quantity must be at least the quantity consumed for that part across the work order. Otherwise the approval is refused
+with `estimate-omits-consumed-part` (409), and nothing is written. The device shows the revised estimate as it does any other.
+
+**R5. Previously consumed parts.** Consumed parts stay consumed. A revision does not undo a consumption. Returning a consumed part
+is the owner's act (decision 7, and R7's returns rule). Consumption is bounded per work order and per part, not per estimate line,
+so a part moved between lines of a revision does not change what was consumed.
+
+**R6. The digest binds parts.** The estimate digest gains, for each part line, the part ID, the SKU as it stands at confirmation,
+and the quantity. The price stays in the digest as today. A change to any of them is `estimate-changed` (409), as for other
+fields. The encoding is versioned: estimates confirmed before M12 keep `digest_version = 1` and their existing bytes, and new
+confirmations use `digest_version = 2`. The golden-string test pins both. ADR 0026, section 11 is amended accordingly.
+
+**R7. Lock order, and where it applies.** The order is: work order; device and its sessions; estimate (`FOR UPDATE` for approval,
+`FOR SHARE` for consumption and for reads that must not change); part balances in ascending part ID; then the shop profile and
+pricing terms, shared. Each operation takes only the prefix it needs, in this order:
+- approval: work order, device, sessions, estimate, parts;
+- consumption: work order, estimate (shared), parts;
+- receipt: part balance only (R2 handles the fill separately);
+- fill: work orders of the affected allocations in ascending ID, then their estimates, then parts;
+- adjustment, write-off, archive, return: part balance only. A return reads its consumption movement, which is immutable, so it
+  needs no work order lock. A return is allowed after the work order closes: the physical part has come back.
+
+**R8. Archive.** An archived part takes no new receipt, no new estimate line, and no new reservation. Its existing allocations on
+approved estimates continue, so an open repair can finish. Its shortfalls are not filled, and it is excluded from low-stock lists.
+Only the owner archives or unarchives. Unarchiving restores the normal rules. Nothing is deleted.
+
+**R9. Ledger reconciliation.** For every part, `on_hand` equals the sum of its `Receipt`, `Consume`, `Return`, `Adjust` and
+`WriteOff` quantities, and `reserved` equals the sum of its `Reserve`, `Release` and `Consume` quantities. Consume is counted in
+both, because a consumption leaves the shelf and the reservation together. The allocation rows equal the same sums per estimate
+line. The owner has a reconciliation check that reports any difference, and a test replays random sequences (AC-I).
+
+**R10. Return costing.** A return is credited at the unit cost of the consumption it reverses, read from the consumption's cost
+snapshot, not at the current average. The return quantity may not exceed what is still outstanding on that consumption. The
+weighted average is recomputed with the returned quantity at that cost. A return reverses a cost exactly, and it never changes a
+historical margin.
+
+**R11. Cost and margins.** Staff who record a receipt see the quantity and cost they typed, on their own screen. The server does
+not return costs to staff: the receipt response omits them. Historical costs, average costs and margins are owner-only, on the
+endpoints and screens that show them. A margin is the estimate line's price minus its cost snapshot, shown only to the owner.
+
+**R12. Migrations.** M12 adds tables and nullable columns only. New tables are tenant-owned with RLS and composite keys. The
+estimate gains `digest_version`, defaulting to 1, so existing estimates and their digests are untouched. New migrations sort after
+the latest M9 migration (`M9ApprovalCloseReason`). No existing row is rewritten, and no protected volume is reset or removed to
+apply them.
+
+**Amended lock order (ADR 0026, section 10).** Work order, device and sessions, estimate, part balances in ascending ID, then the
+shop profile and pricing terms shared. This is R7 in full.
