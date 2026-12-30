@@ -53,10 +53,12 @@ reorder level. Nothing is sent outside the application.
   its movement. A zero or negative receipt is refused and writes nothing.
 - **AC-C. No negative stock.** No path (API, adjustment, consumption, reservation, or raw SQL against the application role)
   can leave `on_hand` or `reserved` below zero or `reserved` above `on_hand`. A refusal writes nothing.
-- **AC-D. Reservation at approval.** An approval reserves every part line in the approval transaction. If a reservation fails, the
-  approval fails and nothing is written. A decline, withdrawal, supersession or `NotRepaired` releases the unconsumed reservations.
+- **AC-D. Reservation at approval.** An approval reserves the available quantity of each part line in the approval transaction. It
+  succeeds even when stock is short, and records the shortfall (ADR 0027, decision 5 as amended). A decline, withdrawal, supersession
+  or `NotRepaired` releases the unconsumed reservations, and a fill then covers any shortfalls that can now be covered.
 - **AC-E. Consumption bounded by approval.** A consumption is refused if the part is not on the approved estimate, or if the total
-  consumed on that line would exceed its approved quantity, or if the work order is not `InRepair`. A refusal writes nothing.
+  consumed for that part on that work order would exceed its approved total across all lines (ADR 0027, F1), or if the work order
+  is not `InRepair`. A refusal writes nothing.
 - **AC-F. Repair start needs stock.** `InRepair` is refused with `parts-not-reserved` while any part line is not fully reserved, and
   writes nothing.
 - **AC-G. Returns and adjustments.** A return is refused above the quantity consumed on that line, and by anyone but the owner. An
@@ -103,8 +105,8 @@ reorder level. Nothing is sent outside the application.
   repair that never starts, which the release rules bound.
 - **Weighted average, versus FIFO.** The average is simple and needs no lot tracking. FIFO would be more accurate for a shop with
   price changes, and can be added later with a migration.
-- **Refusing shortfalls, versus allowing repairs to start short.** Refusing protects the customer and the shop's margin, but it can
-  hold up a repair waiting for a delivery. The owner can change this (D6).
+- **Approving despite shortfalls, versus refusing the approval.** Approval succeeds and records the shortfall, so the customer is not
+  refused for a part the shop has not yet received. Repair still waits until the shortfall is covered (ADR 0027, decision 12).
 
 ## Dependencies and risks
 
