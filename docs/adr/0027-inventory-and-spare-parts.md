@@ -277,3 +277,24 @@ docs, before any code that depends on them. The implementation PRs name them in 
 
 **Owner decisions added by the review:** D14 (fills run as jobs), D15 (positive adjustments carry cost and a rounding rule), D16
 (waiver as an exit for an unfillable shortfall), D17 (SKU immutable after first movement). Each has a default above.
+
+## Owner acceptance of D14 to D17, 2026-12-30
+
+The owner approved D14 to D17 with these safeguards. They are binding on the implementation.
+
+- **D14 (fills run as jobs), with safeguards.** The background allocation is durable (it is a job row in the existing job
+  infrastructure, written in the same transaction as the event that frees stock), idempotent (a rerun changes nothing once its
+  allocations are filled), retryable (a failure leaves the job pending, never half-applied), and safe across crashes and concurrent
+  operations (it takes the R7 locks and re-reads allocation state after locking). No fill ever writes a balance without its movement.
+- **D15 (cost precision).** Stock quantities are whole units. The weighted average and stock value are stored with sufficient
+  internal precision (four decimal places). Rounding to two decimals happens only when a value is shown or compared with money, and
+  the test suite checks that cumulative rounding over long sequences of receipts and consumptions does not drift from the exact sum.
+- **D16 (waiver), with limits.** A waiver never permits negative stock, unreserved consumption, or work outside the customer's approved
+  scope. A waiver removes a shortfall from the repair gate's requirement only; it creates no stock, and nothing can be consumed
+  against it. If the required repair scope changes, the shop obtains a revised customer approval first. Every waiver is recorded in
+  the audit history: the work order timeline and the movement history, with the actor, the reason and the quantity.
+- **D17 (SKU immutability).** Approved as proposed: a SKU cannot change once the part has any movement or allocation.
+
+**Implementation order, as agreed.** PR 2 backend core; PR 3 backend integration (allocations, approvals, consumption, returns,
+waivers, fills); PR 4 web screens; PR 5 end-to-end stories, mutation checks and hardening. Each PR stays unmerged until the owner's
+final review. M13 is not started.
