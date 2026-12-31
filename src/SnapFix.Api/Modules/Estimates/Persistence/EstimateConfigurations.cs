@@ -32,6 +32,7 @@ internal sealed class EstimateConfiguration : IEntityTypeConfiguration<Estimate>
     {
         builder.ToTable("estimates", table =>
         {
+            table.HasCheckConstraint("ck_estimates_digest_version", "digest_version IN (1, 2)");
             table.HasCheckConstraint(
                 "ck_estimates_status",
                 "status IN ('Draft', 'Confirmed', 'Approved', 'Declined', 'Superseded', 'Withdrawn', 'Discarded', 'Completed')");
@@ -104,6 +105,7 @@ internal sealed class EstimateConfiguration : IEntityTypeConfiguration<Estimate>
         builder.Property(e => e.PayableMin).HasColumnType("numeric(14,2)");
         builder.Property(e => e.PayableMax).HasColumnType("numeric(14,2)");
         builder.Property(e => e.Digest).HasColumnType("character(64)");
+        builder.Property(e => e.DigestVersion).HasDefaultValue(1);
         builder.Property(e => e.WithdrawnReason).HasMaxLength(200);
 
         // The work order's foreign key is in the migration: this module may not name the WorkOrders types (ArchitectureTests).
@@ -131,7 +133,10 @@ internal sealed class EstimateLineConfiguration : IEntityTypeConfiguration<Estim
         builder.ToTable("estimate_lines", table =>
         {
             table.HasCheckConstraint("ck_estimate_lines_position", "position BETWEEN 1 AND 50");
-            table.HasCheckConstraint("ck_estimate_lines_kind", "kind IN ('Labour', 'Other')");
+            table.HasCheckConstraint("ck_estimate_lines_kind", "kind IN ('Labour', 'Other', 'Part')");
+            table.HasCheckConstraint(
+                "ck_estimate_lines_part",
+                "(kind = 'Part') = (part_id IS NOT NULL AND part_sku IS NOT NULL) AND (part_sku IS NULL OR part_sku ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,39}$')");
             table.HasCheckConstraint("ck_estimate_lines_description", "char_length(description) BETWEEN 1 AND 200");
             table.HasCheckConstraint("ck_estimate_lines_quantity", "quantity BETWEEN 1 AND 99");
             table.HasCheckConstraint("ck_estimate_lines_service", "(kind = 'Labour') = (service_id IS NOT NULL)");
@@ -156,6 +161,13 @@ internal sealed class EstimateLineConfiguration : IEntityTypeConfiguration<Estim
         builder.HasIndex(l => new { l.TenantId, l.EstimateId, l.Position }).IsUnique();
         builder.HasOne<Estimate>().WithMany()
             .HasForeignKey(l => new { l.TenantId, l.EstimateId })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // A part line names a part of its own shop. The key is skipped when the part is absent (a labour or other line).
+        builder.Property(l => l.PartSku).HasMaxLength(40);
+        builder.HasOne<SnapFix.Api.Modules.Inventory.Domain.Part>().WithMany()
+            .HasPrincipalKey(p => new { p.TenantId, p.Id })
+            .HasForeignKey(l => new { l.TenantId, l.PartId })
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

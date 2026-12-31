@@ -515,9 +515,11 @@ internal static class StoredDigest
         estimate.NoChargeReason,
         estimate.NoChargeNote,
         [.. lines.Select(l => new DigestLine(
-            l.Position, l.Kind, l.Description, l.Quantity, l.UnitMin!.Value, l.UnitMax!.Value, l.LineMin!.Value, l.LineMax!.Value))],
+            l.Position, l.Kind, l.Description, l.Quantity, l.UnitMin!.Value, l.UnitMax!.Value, l.LineMin!.Value, l.LineMax!.Value,
+            l.PartId, l.PartSku))],
         new EstimateTotals(
             new AmountRange(estimate.SubtotalMin!.Value, estimate.SubtotalMax!.Value),
             new AmountRange(estimate.TaxMin!.Value, estimate.TaxMax!.Value),
-            new AmountRange(estimate.PayableMin!.Value, estimate.PayableMax!.Value)));
+            new AmountRange(estimate.PayableMin!.Value, estimate.PayableMax!.Value)),
+        estimate.DigestVersion);
 }

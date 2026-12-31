@@ -1293,6 +1293,12 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("character(64)")
                         .HasColumnName("digest");
 
+                    b.Property<int>("DigestVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("digest_version");
+
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ended_at");
@@ -1419,6 +1425,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_estimates_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'");
 
                             t.HasCheckConstraint("ck_estimates_digest", "digest IS NULL OR digest ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_estimates_digest_version", "digest_version IN (1, 2)");
 
                             t.HasCheckConstraint("ck_estimates_draft_has_no_terms", "status NOT IN ('Draft', 'Discarded') OR (currency IS NULL AND pricing_version IS NULL AND tax_mode IS NULL AND tax_rate_basis_points IS NULL AND tax_label IS NULL AND subtotal_min IS NULL AND subtotal_max IS NULL AND tax_min IS NULL AND tax_max IS NULL AND payable_min IS NULL AND payable_max IS NULL AND valid_until IS NULL AND digest IS NULL AND confirmed_by_user_id IS NULL AND confirmed_at IS NULL)");
 
@@ -1575,6 +1583,15 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("line_min");
 
+                    b.Property<Guid?>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<string>("PartSku")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("part_sku");
+
                     b.Property<int>("Position")
                         .HasColumnType("integer")
                         .HasColumnName("position");
@@ -1598,6 +1615,9 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.HasKey("TenantId", "Id")
                         .HasName("pk_estimate_lines");
 
+                    b.HasIndex("TenantId", "PartId")
+                        .HasDatabaseName("ix_estimate_lines_tenant_id_part_id");
+
                     b.HasIndex("TenantId", "ServiceId")
                         .HasDatabaseName("ix_estimate_lines_tenant_id_service_id");
 
@@ -1611,7 +1631,9 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_estimate_lines_description", "char_length(description) BETWEEN 1 AND 200");
 
-                            t.HasCheckConstraint("ck_estimate_lines_kind", "kind IN ('Labour', 'Other')");
+                            t.HasCheckConstraint("ck_estimate_lines_kind", "kind IN ('Labour', 'Other', 'Part')");
+
+                            t.HasCheckConstraint("ck_estimate_lines_part", "(kind = 'Part') = (part_id IS NOT NULL AND part_sku IS NOT NULL) AND (part_sku IS NULL OR part_sku ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,39}$')");
 
                             t.HasCheckConstraint("ck_estimate_lines_position", "position BETWEEN 1 AND 50");
 
@@ -3405,6 +3427,13 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_estimate_lines_estimates_tenant_id_estimate_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_estimate_lines_parts_tenant_id_part_id");
 
                     b.HasOne("SnapFix.Api.Modules.Shops.Domain.ShopService", null)
                         .WithMany()

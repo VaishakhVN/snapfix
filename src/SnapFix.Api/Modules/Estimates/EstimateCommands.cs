@@ -366,8 +366,10 @@ internal sealed class EstimateCommands(
             estimate.NoChargeReason,
             estimate.NoChargeNote,
             [.. lines.Select(l => new DigestLine(
-                l.Position, l.Kind, l.Description, l.Quantity, l.UnitMin!.Value, l.UnitMax!.Value, l.LineMin!.Value, l.LineMax!.Value))],
-            totals);
+                l.Position, l.Kind, l.Description, l.Quantity, l.UnitMin!.Value, l.UnitMax!.Value, l.LineMin!.Value, l.LineMax!.Value,
+                l.PartId, l.PartSku))],
+            totals,
+            EstimateDigest.CurrentVersion);
         var digest = EstimateDigest.Compute(binding);
 
         // The confirmed estimate is superseded first, and saved, so that the one-confirmed index holds when the new one is confirmed.
@@ -385,7 +387,7 @@ internal sealed class EstimateCommands(
         estimate.Confirm(
             actorUserId, now, validity, currency,
             new TaxTerms(pricing.PricingVersion, pricing.TaxMode, pricing.TaxRateBasisPoints, pricing.TaxLabel),
-            totals, digest);
+            totals, digest, EstimateDigest.CurrentVersion);
         await timeline.RecordEstimateAsync(
             work.Id,
             new EstimateTimelineEntry(
@@ -537,7 +539,7 @@ internal sealed class EstimateCommands(
             var prefix = $"lines[{index}]";
             if (!Enum.TryParse<LineKind>(request.Kind, ignoreCase: false, out var kind) || !Enum.IsDefined(kind))
             {
-                errors[$"{prefix}.kind"] = ["Choose Labour or Other."];
+                errors[$"{prefix}.kind"] = ["Choose Labour, Other or Part."];
                 continue;
             }
 
@@ -574,6 +576,29 @@ internal sealed class EstimateCommands(
                 }
 
                 MergeErrors(errors, EstimateRules.LineErrors(lines[^1], index));
+                continue;
+            }
+
+            // A part line names a catalogue part. It copies the part's name and SKU now, so the estimate shows and binds what was chosen
+            // (ADR 0027, F4). Staff enter its price, as a part has none. An archived part takes no new line (ADR 0027, R8).
+            if (kind == LineKind.Part)
+            {
+                if (request.PartId is not { } partId)
+                {
+                    errors[$"{prefix}.partId"] = ["Choose the part this line is for."];
+                    continue;
+                }
+
+                var part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == partId, cancellationToken);
+                if (part is null || part.IsArchived)
+                {
+                    errors[$"{prefix}.partId"] = ["Choose a part SnapFix knows, which is not archived."];
+                    continue;
+                }
+
+                var partLine = new LineDraft(kind, part.Name, null, quantity, request.UnitMin, request.UnitMax, part.Id, part.Sku);
+                lines.Add(partLine);
+                MergeErrors(errors, EstimateRules.LineErrors(partLine, index));
                 continue;
             }
 

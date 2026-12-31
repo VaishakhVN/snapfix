@@ -144,4 +144,34 @@ public sealed class EstimateDigestTests
 
         Assert.NotEqual(EstimateDigest.Compute(Golden()), EstimateDigest.Compute(changed));
     }
+
+    /// <summary>A version 2 binding with one part line, which binds the part's identity and SKU (ADR 0027, F4).</summary>
+    private static EstimateBinding PartBinding(string sku, Guid partId) => Golden() with
+    {
+        DigestVersion = 2,
+        Lines =
+        [
+            new DigestLine(1, LineKind.Part, "Brake pad", 2, 15m, 15m, 30m, 30m, partId, sku),
+        ],
+    };
+
+    [Fact]
+    public void Version_2_binds_the_part_sku_so_a_different_part_changes_the_digest() =>
+        Assert.NotEqual(
+            EstimateDigest.Compute(PartBinding("BRK-1", Guid.Parse("11111111-1111-1111-1111-111111111111"))),
+            EstimateDigest.Compute(PartBinding("BRK-2", Guid.Parse("11111111-1111-1111-1111-111111111111"))));
+
+    [Fact]
+    public void Version_2_binds_the_part_identity_so_the_same_sku_on_another_part_changes_the_digest() =>
+        Assert.NotEqual(
+            EstimateDigest.Compute(PartBinding("BRK-1", Guid.Parse("11111111-1111-1111-1111-111111111111"))),
+            EstimateDigest.Compute(PartBinding("BRK-1", Guid.Parse("22222222-2222-2222-2222-222222222222"))));
+
+    [Fact]
+    public void The_format_line_names_the_version_so_version_1_and_2_never_collide()
+    {
+        var two = EstimateDigest.Canonical(PartBinding("BRK-1", Guid.Parse("11111111-1111-1111-1111-111111111111")));
+        Assert.StartsWith("format=\"snapfix-estimate-digest/2\"", two);
+        Assert.StartsWith("format=\"snapfix-estimate-digest/1\"", EstimateDigest.Canonical(Golden()));
+    }
 }

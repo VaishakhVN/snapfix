@@ -446,7 +446,7 @@ public static class EstimateEndpoints
             e.WithdrawnReason,
             approvalOpen.Contains(e.Id),
             [.. lines.Where(l => l.EstimateId == e.Id).Select(l => new EstimateLineResponse(
-                l.Position, l.Kind.ToString(), l.Description, l.ServiceId, l.Quantity, l.UnitMin, l.UnitMax, l.LineMin, l.LineMax))]))];
+                l.Position, l.Kind.ToString(), l.Description, l.ServiceId, l.Quantity, l.UnitMin, l.UnitMax, l.LineMin, l.LineMax, l.PartId, l.PartSku))]))];
     }
 
     internal static async Task<Results<Ok<ApprovalStartedResponse>, ProblemHttpResult>> StartApprovalSession(
