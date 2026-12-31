@@ -11,6 +11,9 @@ public static class ListLimits
 {
     public const int ActiveServices = 200;
 
+    /// <summary>Active (not archived) parts in one shop.</summary>
+    public const int ActiveParts = 2000;
+
     /// <summary>Closures that end today or later, in UTC: a day early, so never fewer than the shop's own upcoming ones.</summary>
     public const int UpcomingClosures = 500;
 

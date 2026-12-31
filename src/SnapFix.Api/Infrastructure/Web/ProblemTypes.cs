@@ -116,4 +116,13 @@ public static class ProblemTypes
 
     /// <summary>The estimate's version is not the one the request was based on, so nothing was written (ADR 0026, section 6).</summary>
     public const string StaleEstimate = "urn:snapfix:problem:stale-estimate";
+
+    /// <summary>The SKU is already used by another part of this shop, ignoring case (ADR 0027, decision 1).</summary>
+    public const string SkuTaken = "urn:snapfix:problem:sku-taken";
+
+    /// <summary>The part is archived, so it takes no new stock (ADR 0027, R8).</summary>
+    public const string PartArchived = "urn:snapfix:problem:part-archived";
+
+    /// <summary>The quantity is more than the stock that can leave: on hand less what is reserved (ADR 0027, AC-C).</summary>
+    public const string InsufficientStock = "urn:snapfix:problem:insufficient-stock";
 }
