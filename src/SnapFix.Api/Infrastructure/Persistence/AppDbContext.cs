@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Estimates.Domain;
 using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Modules.Inventory.Domain;
 using SnapFix.Api.Modules.Shops.Domain;
 
 namespace SnapFix.Api.Infrastructure.Persistence;
@@ -45,6 +46,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<CounterApprovalSession> CounterApprovalSessions => Set<CounterApprovalSession>();
 
     public DbSet<EstimateDecision> EstimateDecisions => Set<EstimateDecision>();
+
+    public DbSet<Part> Parts => Set<Part>();
+
+    public DbSet<StockBalance> StockBalances => Set<StockBalance>();
+
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
         options

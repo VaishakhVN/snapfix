@@ -1842,6 +1842,187 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.Part", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<int?>("ReorderLevel")
+                        .HasColumnType("integer")
+                        .HasColumnName("reorder_level");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("sku");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_parts");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_parts_tenant_id_id");
+
+                    b.ToTable("parts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_parts_name", "char_length(name) BETWEEN 1 AND 120");
+
+                            t.HasCheckConstraint("ck_parts_reorder", "reorder_level IS NULL OR reorder_level >= 0");
+
+                            t.HasCheckConstraint("ck_parts_sku", "sku ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,39}$'");
+
+                            t.HasCheckConstraint("ck_parts_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.StockBalance", b =>
+                {
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<int>("OnHand")
+                        .HasColumnType("integer")
+                        .HasColumnName("on_hand");
+
+                    b.Property<int>("Reserved")
+                        .HasColumnType("integer")
+                        .HasColumnName("reserved");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("value");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("PartId")
+                        .HasName("pk_stock_balances");
+
+                    b.HasIndex("TenantId", "PartId")
+                        .HasDatabaseName("ix_stock_balances_tenant_id_part_id");
+
+                    b.ToTable("stock_balances", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_balances_on_hand", "on_hand >= 0");
+
+                            t.HasCheckConstraint("ck_stock_balances_reserved", "reserved >= 0 AND reserved <= on_hand");
+
+                            t.HasCheckConstraint("ck_stock_balances_value", "value >= 0 AND (on_hand > 0 OR value = 0)");
+
+                            t.HasCheckConstraint("ck_stock_balances_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.StockMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<int>("OnHandAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("on_hand_after");
+
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("unit_cost");
+
+                    b.Property<decimal>("ValueAfter")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("value_after");
+
+                    b.Property<decimal>("ValueDelta")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("value_delta");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_movements");
+
+                    b.HasIndex("TenantId", "PartId")
+                        .HasDatabaseName("ix_stock_movements_tenant_id_part_id");
+
+                    b.ToTable("stock_movements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_movements_after", "on_hand_after >= 0 AND value_after >= 0");
+
+                            t.HasCheckConstraint("ck_stock_movements_cost", "(kind = 'Receipt' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NULL) OR (kind = 'AdjustIn' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NOT NULL) OR (kind IN ('AdjustOut', 'WriteOff') AND unit_cost IS NULL AND value_delta <= 0 AND reason IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_stock_movements_kind", "kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff')");
+
+                            t.HasCheckConstraint("ck_stock_movements_quantity", "quantity > 0");
+
+                            t.HasCheckConstraint("ck_stock_movements_reason", "reason IS NULL OR char_length(reason) BETWEEN 1 AND 200");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Scheduling.Domain.Appointment", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -3250,6 +3431,28 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_users_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.StockBalance", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_balances_parts_tenant_id_part_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.StockMovement", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_movements_parts_tenant_id_part_id");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Scheduling.Domain.Appointment", b =>
