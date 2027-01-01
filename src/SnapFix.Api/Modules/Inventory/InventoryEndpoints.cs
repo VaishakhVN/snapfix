@@ -277,7 +277,9 @@ public static class InventoryEndpoints
             .Select(g => new
             {
                 PartId = g.Key,
-                OnHand = g.Sum(m => m.Kind == StockMovementKind.Receipt || m.Kind == StockMovementKind.AdjustIn ? m.Quantity : -m.Quantity),
+                OnHand = g.Sum(m => m.Kind == StockMovementKind.Receipt || m.Kind == StockMovementKind.AdjustIn ? m.Quantity
+                    : m.Kind == StockMovementKind.AdjustOut || m.Kind == StockMovementKind.WriteOff ? -m.Quantity : 0),
+                Reserved = g.Sum(m => m.Kind == StockMovementKind.Reserve ? m.Quantity : m.Kind == StockMovementKind.Release ? -m.Quantity : 0),
                 Value = g.Sum(m => m.ValueDelta),
             })
             .ToDictionaryAsync(x => x.PartId, ct);
@@ -290,6 +292,11 @@ public static class InventoryEndpoints
             if (balance.OnHand != (recorded?.OnHand ?? 0))
             {
                 findings.Add(new ReconciliationFinding(balance.PartId, sku, $"on hand is {balance.OnHand}; the ledger says {recorded?.OnHand ?? 0}"));
+            }
+
+            if (balance.Reserved != (recorded?.Reserved ?? 0))
+            {
+                findings.Add(new ReconciliationFinding(balance.PartId, sku, $"reserved is {balance.Reserved}; the ledger says {recorded?.Reserved ?? 0}"));
             }
 
             if (balance.Value != (recorded?.Value ?? 0m))

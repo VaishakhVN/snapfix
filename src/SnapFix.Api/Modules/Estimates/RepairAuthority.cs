@@ -11,7 +11,8 @@ namespace SnapFix.Api.Modules.Estimates;
 /// own lock. The two reads take no lock of their own. <see cref="EndAuthorityAsync"/> changes the approved estimate in the caller's
 /// transaction, and the caller saves it with the work order's change.
 /// </summary>
-internal sealed class RepairAuthority(AppDbContext db, ITenantContext tenant, TimeProvider time) : IRepairAuthority
+internal sealed class RepairAuthority(AppDbContext db, ITenantContext tenant, PartReservations reservations, TimeProvider time)
+    : IRepairAuthority
 {
     /// <summary>The withdrawal reason an unrepaired return records (ADR 0026, section 6).</summary>
     internal const string ReturnedUnrepairedReason = "ReturnedUnrepaired";
@@ -45,6 +46,9 @@ internal sealed class RepairAuthority(AppDbContext db, ITenantContext tenant, Ti
         }
 
         var now = time.GetUtcNow();
+
+        // Ending the authority ends the approved estimate's reservations too (ADR 0027, F3). The work order's lock is held.
+        await reservations.ReleaseAsync(approved.Id, actorUserId: null, now, cancellationToken);
         if (reason == AuthorityEnd.ReturnedUnrepaired)
         {
             approved.Withdraw(ReturnedUnrepairedReason, now);

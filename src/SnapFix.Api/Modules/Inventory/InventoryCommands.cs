@@ -1,8 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
+using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.Api.Modules.Inventory.Domain;
+using SnapFix.Api.Modules.Inventory.Persistence;
 
 namespace SnapFix.Api.Modules.Inventory;
 
@@ -35,7 +38,7 @@ public static class InventoryResult
 /// The stock rules (ADR 0027). Every change to a part's stock first locks its balance row (FOR UPDATE), then re-reads the part
 /// under that lock, so that an archive and a receipt cannot interleave. The database backs each rule with a CHECK or a trigger.
 /// </summary>
-public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, TimeProvider time)
+public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, TimeProvider time, JobEnqueuer jobs)
 {
     /// <summary>Adds a part. Owners only, enforced by the route. The count of active parts is checked under a list lock.</summary>
     public async Task<InventoryResult<Part>> CreatePartAsync(string sku, string name, int? reorderLevel, CancellationToken ct)
@@ -98,7 +101,7 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
             return InventoryResult.Refused<Part>(InventoryRefusal.NotFound);
         }
 
-        await LockBalanceAsync(id, ct);
+        await StockBalanceLock.LockAsync(db, tenant.TenantId, id, ct);
         var part = await db.Parts.SingleAsync(p => p.Id == id, ct);
         if (!part.IsArchived)
         {
@@ -118,7 +121,7 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
             return InventoryResult.Refused<(Part, StockBalance)>(InventoryRefusal.NotFound);
         }
 
-        var balance = await LockBalanceAsync(partId, ct);
+        var balance = await StockBalanceLock.LockAsync(db, tenant.TenantId, partId, ct);
         var part = await db.Parts.SingleAsync(p => p.Id == partId, ct);
         if (part.IsArchived)
         {
@@ -127,6 +130,9 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
 
         db.StockMovements.Add(StockMovement.Receipt(balance, partId, quantity, unitCost, actorUserId, time.GetUtcNow()));
         await db.SaveChangesAsync(ct);
+
+        // New stock may cover a shortfall of an approved estimate. The fill runs in a job of this transaction (ADR 0027, D14).
+        await jobs.EnqueueAsync(StockFill.Kind, partId, orderingKey: null, delay: TimeSpan.Zero, ct);
         return InventoryResult.Success((part, balance));
     }
 
@@ -154,7 +160,7 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
             return InventoryResult.Refused<StockBalance>(InventoryRefusal.NotFound);
         }
 
-        var balance = await LockBalanceAsync(partId, ct);
+        var balance = await StockBalanceLock.LockAsync(db, tenant.TenantId, partId, ct);
         if (leaving is { } quantity && balance.OnHand - balance.Reserved < quantity)
         {
             return InventoryResult.Refused<StockBalance>(InventoryRefusal.InsufficientStock);
@@ -162,22 +168,12 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
 
         db.StockMovements.Add(change(balance));
         await db.SaveChangesAsync(ct);
+        if (leaving is null)
+        {
+            // An upward count frees the shortfalls of approved estimates, as a receipt does.
+            await jobs.EnqueueAsync(StockFill.Kind, partId, orderingKey: null, delay: TimeSpan.Zero, ct);
+        }
         return InventoryResult.Success(balance);
-    }
-
-    /// <summary>
-    /// Creates the balance row if it is missing, then locks it. The insert is a no-op for a part that already has one, so two
-    /// first receipts cannot both fail. The row is locked for the rest of the transaction.
-    /// </summary>
-    private async Task<StockBalance> LockBalanceAsync(Guid partId, CancellationToken ct)
-    {
-        var tenantId = tenant.TenantId;
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO stock_balances (tenant_id, part_id, on_hand, reserved, value, version) VALUES ({tenantId}, {partId}, 0, 0, 0, 1) ON CONFLICT DO NOTHING",
-            ct);
-        return await db.StockBalances
-            .FromSql($"SELECT * FROM stock_balances WHERE tenant_id = {tenantId} AND part_id = {partId} FOR UPDATE")
-            .SingleAsync(ct);
     }
 
     private static bool IsUniqueViolation(DbUpdateException error, string constraint) =>

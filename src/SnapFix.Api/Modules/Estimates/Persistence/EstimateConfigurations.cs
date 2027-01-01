@@ -165,10 +165,6 @@ internal sealed class EstimateLineConfiguration : IEntityTypeConfiguration<Estim
 
         // A part line names a part of its own shop. The key is skipped when the part is absent (a labour or other line).
         builder.Property(l => l.PartSku).HasMaxLength(40);
-        builder.HasOne<SnapFix.Api.Modules.Inventory.Domain.Part>().WithMany()
-            .HasPrincipalKey(p => new { p.TenantId, p.Id })
-            .HasForeignKey(l => new { l.TenantId, l.PartId })
-            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 

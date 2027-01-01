@@ -43,6 +43,9 @@ internal enum ApprovalOutcome
 
     /// <summary>The digest the device sent, or the one stored, no longer matches the estimate's rows.</summary>
     DigestChanged,
+
+    /// <summary>A part on the estimate is archived: it cannot be reserved, so the estimate cannot be approved (ADR 0027, R8).</summary>
+    PartArchived,
 }
 
 /// <summary>The outcome of an approval step, with what the endpoint returns for it.</summary>
@@ -66,6 +69,7 @@ internal sealed class ApprovalCommands(
     ICounterIntakeCloser intakes,
     IShopCurrencyReader shopCurrency,
     IOptions<CounterOptions> counter,
+    PartReservations reservations,
     TimeProvider time)
 {
     /// <summary>Staff start a session for a confirmed, unexpired estimate on a counter device (ADR 0026, section 9).</summary>
@@ -315,17 +319,28 @@ internal sealed class ApprovalCommands(
         int? supersededNumber = null;
         if (decision == DecisionKind.Approve)
         {
-            // The approval this one replaces is ended and saved first, so that the one-approved index holds when this one is approved.
+            // An archived part refuses the approval, before anything is superseded: the answer must hold for the whole change (ADR 0027, R8).
+            if (!await reservations.AllPartsAvailableAsync(lines, cancellationToken))
+            {
+                return new ApprovalResult(ApprovalOutcome.PartArchived);
+            }
+
+            // The approval this one replaces is ended, its stock given back, and saved first, so that the one-approved index holds
+            // when this one is approved.
             var previous = await db.Estimates.SingleOrDefaultAsync(
                 e => e.TenantId == tenantId && e.WorkOrderId == work.Id && e.Status == EstimateStatus.Approved, cancellationToken);
             if (previous is not null)
             {
                 previous.Supersede(estimate.Id, now);
+                await reservations.ReleaseAsync(previous.Id, counterDeviceUserId, now, cancellationToken);
                 supersededNumber = previous.Number;
                 await db.SaveChangesAsync(cancellationToken);
             }
 
             estimate.Approve();
+
+            // The shortfall, if any, is recorded: the approval stands and the fill runs later (ADR 0027, decision 5).
+            await reservations.ReserveAsync(work.Id, estimate.Id, lines, counterDeviceUserId, now, cancellationToken);
         }
         else
         {
@@ -493,7 +508,7 @@ internal sealed class ApprovalCommands(
             estimate.ValidUntil!.Value,
             estimate.Digest!,
             [.. lines.Select(l => new CounterApprovalLine(
-                l.Kind.ToString(), l.Description, l.Quantity, l.UnitMin, l.UnitMax, l.LineMin, l.LineMax))]);
+                l.Kind.ToString(), l.Description, l.Quantity, l.UnitMin, l.UnitMax, l.LineMin, l.LineMax, l.PartSku))]);
 
     private static string Wire(DecisionKind decision) => decision == DecisionKind.Approve ? "approve" : "decline";
 }

@@ -557,6 +557,10 @@ public static class EstimateEndpoints
             StatusCodes.Status409Conflict,
             "The estimate changed since the device showed it.",
             ProblemTypes.EstimateChanged),
+        ApprovalOutcome.PartArchived => Problem(
+            StatusCodes.Status409Conflict,
+            "A part on the estimate is archived, so it cannot be approved.",
+            ProblemTypes.PartArchived),
         _ => Problem(StatusCodes.Status500InternalServerError, "The approval could not be completed.", null),
     };
 

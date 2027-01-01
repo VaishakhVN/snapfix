@@ -4,8 +4,7 @@ namespace SnapFix.Api.Modules.Inventory.Domain;
 
 /// <summary>
 /// The stock of one part: what is on the shelf, what is reserved for approved work, and its value (ADR 0027, decisions 3 and 4). The
-/// row is locked before any change to it. The database refuses a negative stock and a reservation above the stock on hand. The
-/// reservation column is used from PR 3; until then it stays zero.
+/// row is locked before any change to it. The database refuses a negative stock and a reservation above the stock on hand.
 /// </summary>
 public sealed class StockBalance : ITenantOwned
 {
@@ -55,5 +54,31 @@ public sealed class StockBalance : ITenantOwned
 
         Version++;
         return removed;
+    }
+
+    /// <summary>Reserves up to the requested units, never more than is available. Returns the number reserved (ADR 0027, R3).</summary>
+    public int Reserve(int requested)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(requested, 1);
+        var quantity = Math.Min(requested, Available);
+        if (quantity > 0)
+        {
+            Reserved += quantity;
+            Version++;
+        }
+
+        return Math.Max(quantity, 0);
+    }
+
+    /// <summary>Releases reserved units. Only reserved units can be released.</summary>
+    public void Release(int quantity)
+    {
+        if (quantity < 1 || quantity > Reserved)
+        {
+            throw new InvalidOperationException("Only reserved stock can be released.");
+        }
+
+        Reserved -= quantity;
+        Version++;
     }
 }

@@ -4,6 +4,7 @@ using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Estimates.Contracts;
 using SnapFix.Api.Modules.Estimates.Domain;
+using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.Api.Modules.WorkOrders.Contracts;
 
@@ -74,6 +75,7 @@ internal sealed class EstimateCommands(
     IWorkOrderTimeline timeline,
     IShopConfigurationReader shopConfiguration,
     IShopCurrencyReader shopCurrency,
+    IStockLedger stock,
     TimeProvider time,
     IOptions<EstimateOptions> options)
 {
@@ -589,14 +591,14 @@ internal sealed class EstimateCommands(
                     continue;
                 }
 
-                var part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == partId, cancellationToken);
-                if (part is null || part.IsArchived)
+                var part = await stock.FindPartAsync(partId, cancellationToken);
+                if (part is null || part.Archived)
                 {
                     errors[$"{prefix}.partId"] = ["Choose a part SnapFix knows, which is not archived."];
                     continue;
                 }
 
-                var partLine = new LineDraft(kind, part.Name, null, quantity, request.UnitMin, request.UnitMax, part.Id, part.Sku);
+                var partLine = new LineDraft(kind, part.Name, null, quantity, request.UnitMin, request.UnitMax, part.PartId, part.Sku);
                 lines.Add(partLine);
                 MergeErrors(errors, EstimateRules.LineErrors(partLine, index));
                 continue;

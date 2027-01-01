@@ -1645,6 +1645,70 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimatePartDemand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<int>("ApprovedTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_total");
+
+                    b.Property<Guid>("EstimateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estimate_id");
+
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<int>("ReservedTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("reserved_total");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_estimate_part_demands");
+
+                    b.HasIndex("TenantId", "EstimateId", "WorkOrderId")
+                        .HasDatabaseName("ix_estimate_part_demands_tenant_id_estimate_id_work_order_id");
+
+                    b.HasIndex("TenantId", "PartId", "ApprovedAt")
+                        .HasDatabaseName("ix_estimate_part_demands_part_open")
+                        .HasFilter("released_at IS NULL");
+
+                    b.HasIndex("TenantId", "WorkOrderId", "PartId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_estimate_part_demands_open")
+                        .HasFilter("released_at IS NULL");
+
+                    b.ToTable("estimate_part_demands", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_estimate_part_demands_approved", "approved_total >= 1");
+
+                            t.HasCheckConstraint("ck_estimate_part_demands_released", "released_at IS NULL OR reserved_total = 0");
+
+                            t.HasCheckConstraint("ck_estimate_part_demands_reserved", "reserved_total >= 0 AND reserved_total <= approved_total");
+                        });
+                });
+
             modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.PricingTerms", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -1975,9 +2039,13 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("ActorUserId")
+                    b.Property<Guid?>("ActorUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("actor_user_id");
+
+                    b.Property<Guid?>("EstimateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estimate_id");
 
                     b.Property<string>("Kind")
                         .IsRequired()
@@ -2025,6 +2093,10 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,4)")
                         .HasColumnName("value_delta");
 
+                    b.Property<Guid?>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
                     b.HasKey("Id")
                         .HasName("pk_stock_movements");
 
@@ -2035,9 +2107,11 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_stock_movements_after", "on_hand_after >= 0 AND value_after >= 0");
 
-                            t.HasCheckConstraint("ck_stock_movements_cost", "(kind = 'Receipt' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NULL) OR (kind = 'AdjustIn' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NOT NULL) OR (kind IN ('AdjustOut', 'WriteOff') AND unit_cost IS NULL AND value_delta <= 0 AND reason IS NOT NULL)");
+                            t.HasCheckConstraint("ck_stock_movements_cost", "(kind = 'Receipt' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NULL) OR (kind = 'AdjustIn' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NOT NULL) OR (kind IN ('AdjustOut', 'WriteOff') AND unit_cost IS NULL AND value_delta <= 0 AND reason IS NOT NULL) OR (kind IN ('Reserve', 'Release') AND unit_cost IS NULL AND value_delta = 0 AND reason IS NULL)");
 
-                            t.HasCheckConstraint("ck_stock_movements_kind", "kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff')");
+                            t.HasCheckConstraint("ck_stock_movements_kind", "kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff', 'Reserve', 'Release')");
+
+                            t.HasCheckConstraint("ck_stock_movements_link", "(kind IN ('Reserve', 'Release') AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL) OR (kind NOT IN ('Reserve', 'Release') AND work_order_id IS NULL AND estimate_id IS NULL)");
 
                             t.HasCheckConstraint("ck_stock_movements_quantity", "quantity > 0");
 
@@ -3440,6 +3514,25 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TenantId", "ServiceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_estimate_lines_services_tenant_id_service_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimatePartDemand", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_part_demands_parts_tenant_id_part_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.Estimate", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EstimateId", "WorkOrderId")
+                        .HasPrincipalKey("TenantId", "Id", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_part_demands_estimates_tenant_id_estimate_id_work_");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.PricingTermsChange", b =>

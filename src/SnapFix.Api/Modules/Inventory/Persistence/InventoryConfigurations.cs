@@ -59,13 +59,20 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
     {
         builder.ToTable("stock_movements", table =>
         {
-            table.HasCheckConstraint("ck_stock_movements_kind", "kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff')");
+            table.HasCheckConstraint(
+                "ck_stock_movements_kind",
+                "kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff', 'Reserve', 'Release')");
             table.HasCheckConstraint("ck_stock_movements_quantity", "quantity > 0");
+            table.HasCheckConstraint(
+                "ck_stock_movements_link",
+                "(kind IN ('Reserve', 'Release') AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL)"
+                + " OR (kind NOT IN ('Reserve', 'Release') AND work_order_id IS NULL AND estimate_id IS NULL)");
             table.HasCheckConstraint(
                 "ck_stock_movements_cost",
                 "(kind = 'Receipt' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NULL)"
                 + " OR (kind = 'AdjustIn' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NOT NULL)"
-                + " OR (kind IN ('AdjustOut', 'WriteOff') AND unit_cost IS NULL AND value_delta <= 0 AND reason IS NOT NULL)");
+                + " OR (kind IN ('AdjustOut', 'WriteOff') AND unit_cost IS NULL AND value_delta <= 0 AND reason IS NOT NULL)"
+                + " OR (kind IN ('Reserve', 'Release') AND unit_cost IS NULL AND value_delta = 0 AND reason IS NULL)");
             table.HasCheckConstraint(
                 "ck_stock_movements_reason",
                 "reason IS NULL OR char_length(reason) BETWEEN 1 AND 200");

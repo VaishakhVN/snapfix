@@ -1642,6 +1642,7 @@ export interface components {
             lineMin: null | number | string;
             /** Format: double */
             lineMax: null | number | string;
+            partSku?: null | string;
         };
         /** @description The one estimate a counter device shows, with the digest its decision sends back (ADR 0026, sections 10 and 11). It carries the estimate's terms and lines, and no customer data. */
         CounterApprovalResponse: {
@@ -1925,6 +1926,8 @@ export interface components {
             unitMin: null | number | string;
             /** Format: double */
             unitMax: null | number | string;
+            /** Format: uuid */
+            partId?: null | string;
         };
         EstimateLineResponse: {
             /** Format: int32 */
@@ -1943,6 +1946,9 @@ export interface components {
             lineMin: null | number | string;
             /** Format: double */
             lineMax: null | number | string;
+            /** Format: uuid */
+            partId?: null | string;
+            partSku?: null | string;
         };
         /** @description A work order's estimates, newest first. */
         EstimateList: {

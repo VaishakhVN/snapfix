@@ -6698,6 +6698,12 @@
               "string"
             ],
             "format": "double"
+          },
+          "partSku": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "description": "One line of the estimate a counter device shows."
@@ -7492,6 +7498,13 @@
               "string"
             ],
             "format": "double"
+          },
+          "partId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         },
         "description": "One line of a draft. A labour line names a service and copies its name and price; an other line is typed. An unpriced service's labour line takes the amounts staff enter here."
@@ -7574,6 +7587,19 @@
               "string"
             ],
             "format": "double"
+          },
+          "partId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "partSku": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

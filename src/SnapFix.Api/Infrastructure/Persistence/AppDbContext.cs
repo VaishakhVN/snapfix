@@ -39,6 +39,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
 
     public DbSet<EstimateLine> EstimateLines => Set<EstimateLine>();
 
+    public DbSet<EstimatePartDemand> EstimatePartDemands => Set<EstimatePartDemand>();
+
     public DbSet<PricingTerms> ShopPricingTerms => Set<PricingTerms>();
 
     public DbSet<PricingTermsChange> ShopPricingTermsChanges => Set<PricingTermsChange>();
@@ -62,6 +64,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+        // Part references are wired here, the persistence composition root, so that no module's configuration names another module's
+        // types (ArchitectureTests). A part line and an estimate demand name a part of their own shop (ADR 0027, decision 14).
+        builder.Entity<EstimateLine>().HasOne<Part>().WithMany()
+            .HasPrincipalKey(p => new { p.TenantId, p.Id })
+            .HasForeignKey(l => new { l.TenantId, l.PartId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<EstimatePartDemand>().HasOne<Part>().WithMany()
+            .HasPrincipalKey(p => new { p.TenantId, p.Id })
+            .HasForeignKey(d => new { d.TenantId, d.PartId })
+            .OnDelete(DeleteBehavior.Restrict);
 
         // Users are platform-level rows (login happens before a tenant is known), but each one
         // belongs to exactly one shop.

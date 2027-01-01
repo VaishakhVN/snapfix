@@ -1,4 +1,6 @@
+using SnapFix.Api.Infrastructure.Jobs;
 using SnapFix.Api.Modules.Conversations.Contracts;
+using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.Api.Modules.WorkOrders.Contracts;
 
 namespace SnapFix.Api.Modules.Estimates;
@@ -14,6 +16,8 @@ public static class EstimatesModule
         services.AddScoped<IOpenEstimates, OpenEstimates>();
         services.AddScoped<ApprovalCommands>();
         services.AddScoped<IApprovalSessionCloser, ApprovalSessionCloser>();
+        services.AddScoped<PartReservations>();
+        services.AddJobHandler<StockFillJob>(StockFill.Kind, label: "Stock fill");
         return services;
     }
 }
