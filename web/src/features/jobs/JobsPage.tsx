@@ -11,7 +11,7 @@ function when(value: string) {
 
 /**
  * The shop's background tasks that need the owner (ADR 0020): tasks that failed for good, a shop that is behind, and a stuck
- * runner. Only metadata is shown. A failed photo clean-up can be retried; any other failed task, such as a reply that could
+ * runner. Only metadata is shown. A failed photo clean-up or stock fill can be retried; any other failed task, such as a reply that could
  * not be delivered, is only marked handled: it is never sent again from here.
  */
 export function JobsPage() {
@@ -91,8 +91,8 @@ function DeadJobList({
     <>
       <h2>Failed tasks</h2>
       <p className="hint">
-        These failed after every attempt. A photo clean-up can be tried again. Anything else, such as a reply that could
-        not be delivered, is never sent again from here: deal with it yourself, for example by replying in the{" "}
+        These failed after every attempt. A photo clean-up or a stock fill can be tried again. Anything else, such as a
+        reply that could not be delivered, is never sent again from here: deal with it yourself, for example by replying in the{" "}
         <Link to="/inbox">inbox</Link>, then mark it handled.
       </p>
       <ul aria-label="Failed tasks" className="list">

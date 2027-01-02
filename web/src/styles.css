@@ -588,3 +588,26 @@ label.check,
   font-size: 0.85rem;
   padding: 4px 10px;
 }
+
+.table-scroll {
+  margin-top: 16px;
+  overflow-x: auto;
+}
+
+.stock-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-table th,
+.stock-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.stock-table button {
+  padding: 6px 10px;
+}
