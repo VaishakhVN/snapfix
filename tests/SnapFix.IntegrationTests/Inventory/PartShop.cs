@@ -82,6 +82,11 @@ internal sealed class PartShop : IAsyncDisposable
         await ApprovalScenario.ExpectOkAsync<StockLevelResponse>(
             await who.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, quantity, unitCost), Ct));
 
+    /// <summary>The owner finds units that the stock did not have.</summary>
+    public async Task CountedUpAsync(Guid part, int quantity, decimal unitCost) =>
+        await ApprovalScenario.ExpectOkAsync<OwnerStockLevelResponse>(await Owner.Http.PostAsJsonAsync(
+            $"/api/inventory/parts/{part}/count-up", new AdjustStockRequest(quantity, "Found on another shelf", unitCost), Ct));
+
     /// <summary>
     /// Receives stock and takes back the fill it asked for, in one transaction. This is the state between a receipt and its fill, for as
     /// long as a test needs it: no runner can fill the part until something else asks for it.
@@ -112,11 +117,13 @@ internal sealed class PartShop : IAsyncDisposable
         await ApprovalScenario.ExpectOkAsync<List<OwnerMovementResponse>>(
             await Owner.Http.GetAsync($"/api/inventory/parts/{part}/movements", Ct));
 
+    public async Task<ReconciliationResponse> ReconcileAsync() =>
+        await ApprovalScenario.ExpectOkAsync<ReconciliationResponse>(await Owner.Http.GetAsync("/api/inventory/reconciliation", Ct));
+
     /// <summary>Every stored figure agrees with the movements that explain it (ADR 0027, R9).</summary>
     public async Task AssertBalancedAsync()
     {
-        var report = await ApprovalScenario.ExpectOkAsync<ReconciliationResponse>(
-            await Owner.Http.GetAsync("/api/inventory/reconciliation", Ct));
+        var report = await ReconcileAsync();
         Assert.True(report.Balanced, string.Join("; ", report.Findings.Select(f => $"{f.Sku}: {f.Problem}")));
     }
 
@@ -276,14 +283,17 @@ internal sealed class PartShop : IAsyncDisposable
 
     /// <summary>
     /// Waits until the shop has no fill left, and helps to run them. Every test host has a background runner that claims any shop's
-    /// jobs, so an empty queue alone does not say that the last fill has finished.
+    /// jobs, so an empty queue alone does not say that the last fill has finished. Fills that ask for one another without end fail the
+    /// test here, instead of keeping it running.
     /// </summary>
     public async Task SettleFillsAsync()
     {
+        var jobs = 0;
         for (var attempt = 0; attempt < 600; attempt++)
         {
             while (await Shop.InScopeAsync(s => s.GetRequiredService<JobRunner>().RunNextAsync(JobLane.Delivery, Ct)))
             {
+                Assert.True(++jobs < 500, "The shop's fills ask for one another without end.");
             }
 
             if (await CountAsync("jobs", $"tenant_id = '{TenantId}' AND kind = '{StockFill.Kind}' AND status IN ('Pending', 'Running')") == 0)

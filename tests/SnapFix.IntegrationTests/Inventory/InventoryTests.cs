@@ -85,7 +85,7 @@ public sealed class InventoryTests(IntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Staff_cannot_count_down_write_off_archive_or_read_any_cost()
+    public async Task Staff_cannot_count_stock_write_it_off_archive_a_part_or_read_any_cost()
     {
         await using var shop = await BookingTests.StartAsync(fixture);
         using var owner = await SignedInAsync(shop, shop.Account.OwnerEmail);
@@ -93,13 +93,18 @@ public sealed class InventoryTests(IntegrationFixture fixture)
         var part = await CreatePartAsync(owner, "CAB-2", null);
         Assert.Equal(HttpStatusCode.OK, (await staff.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, 4, 1m), Ct)).StatusCode);
 
+        var up = new AdjustStockRequest(1, "Found", 1m);
         var down = new AdjustStockRequest(1, "Damaged", null);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/count-up", up, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/count-down", down, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/write-off", down, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/archive", new { }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.Http.GetAsync("/api/inventory/stock/costs", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.Http.GetAsync($"/api/inventory/parts/{part}/movements", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.Http.GetAsync("/api/inventory/reconciliation", Ct)).StatusCode);
+
+        // Only the receipt changed the stock.
+        Assert.Equal("Receipt", Assert.Single((await owner.Http.GetFromJsonAsync<List<OwnerMovementResponse>>($"/api/inventory/parts/{part}/movements", Ct))!).Kind);
     }
 
     [Fact]

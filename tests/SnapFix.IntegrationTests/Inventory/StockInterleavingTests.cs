@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Web;
+using SnapFix.Api.Modules.Estimates.Contracts;
 using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
 using static SnapFix.IntegrationTests.WorkOrders.RepairScenario;
@@ -94,10 +95,10 @@ public sealed class StockInterleavingTests(IntegrationFixture fixture)
         var decideFirst = await shop.CounterDecisionAsync(first, await shop.ConfirmLinesAsync(first, (parts[0], 1)));
         var decideSecond = await shop.CounterDecisionAsync(second, await shop.ConfirmLinesAsync(second, (parts[1], 1)));
 
-        // The first drops the later part and adds the earlier one, and the second does the reverse. Releasing first and reserving after,
-        // each would hold the part that the other needs next.
+        // The first drops the later part and adds the earlier one, and the second does the reverse. The second is first in the queue for
+        // the earlier part. If the first had taken the part it drops before it waited there, each would now hold what the other needs.
         var responses = await MeetAsync(
-            shop, "stock_balances", $"part_id = '{parts[0]}'", () => decideFirst("approve"), () => decideSecond("approve"));
+            shop, "stock_balances", $"part_id = '{parts[0]}'", () => decideSecond("approve"), () => decideFirst("approve"));
 
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         await shop.SettleFillsAsync();
@@ -190,6 +191,26 @@ public sealed class StockInterleavingTests(IntegrationFixture fixture)
         Assert.Equal(ProblemTypes.PartArchived, await ProblemTypeAsync(responses[1]));
         Assert.Equal(0, await shop.CountAsync("estimate_part_demands", "true"));
         Assert.DoesNotContain(await shop.MovementsAsync(part), m => m.Kind == "Reserve");
+    }
+
+    [Fact]
+    public async Task A_confirmation_waits_for_an_archive_of_its_part_and_is_then_refused()
+    {
+        await using var shop = await PartShop.StartAsync(fixture);
+        var part = await shop.PartAsync("RACE-10", (5, 8m));
+        var work = await shop.DiagnosedAsync();
+        var draft = await shop.DraftLinesAsync(work, [new EstimateLineRequest("Part", null, null, 1, 10m, 10m, part)]);
+        var request = new ConfirmRequest(await shop.VersionAsync(work), draft.Version, DateTimeOffset.UtcNow.AddDays(7));
+
+        // A confirmation changes no stock, yet it takes the part's lock, so it cannot confirm a part that is just being archived (F7).
+        var responses = await MeetAsync(
+            shop, "stock_balances", $"part_id = '{part}'",
+            () => shop.Owner.Http.PostAsync($"/api/inventory/parts/{part}/archive", null, Ct),
+            () => shop.Owner.Http.PostAsJsonAsync($"/api/estimates/{draft.Id}/confirm", request, Ct));
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], responses.Select(r => r.StatusCode));
+        Assert.Equal(ProblemTypes.PartArchived, await ProblemTypeAsync(responses[1]));
+        Assert.Equal("Draft", await shop.ReadAsync($"SELECT status FROM estimates WHERE id = '{draft.Id}'"));
     }
 
     [Fact]

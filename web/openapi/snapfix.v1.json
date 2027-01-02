@@ -3612,12 +3612,369 @@
         }
       }
     },
+    "/api/work-orders/{id}/parts": {
+      "get": {
+        "tags": [
+          "WorkOrderParts"
+        ],
+        "summary": "What the work order needs of each part, what is missing, and each use with what can still come back.",
+        "operationId": "GetWorkOrderParts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderPartsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work-orders/{id}/parts/consumptions": {
+      "post": {
+        "tags": [
+          "WorkOrderParts"
+        ],
+        "summary": "Uses reserved parts. Only while the work is InRepair, and never more than the customer approved.",
+        "operationId": "UseWorkOrderParts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsePartsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderPartsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work-orders/{id}/parts/consumptions/{consumptionId}/returns": {
+      "post": {
+        "tags": [
+          "WorkOrderParts"
+        ],
+        "summary": "Puts units of one use back into stock, at the cost they left with. Owners only, in any status.",
+        "operationId": "ReturnWorkOrderParts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "consumptionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnPartsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderPartsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work-orders/{id}/parts/waivers": {
+      "post": {
+        "tags": [
+          "WorkOrderParts"
+        ],
+        "summary": "Waives units that are missing, so that the repair does not wait for them. Owners only. It adds no stock.",
+        "operationId": "WaiveWorkOrderShortfall",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaiveShortfallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderPartsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inventory/parts": {
       "get": {
         "tags": [
           "Inventory"
         ],
+        "summary": "The shop's active parts or, with archived, its archived ones, by SKU. It never has a cost.",
         "operationId": "GetParts",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "401": {
             "description": "Unauthorized",
@@ -4040,6 +4397,88 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/parts/{id}/unarchive": {
+      "post": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "Restores the normal rules for an archived part (ADR 0027, R8). Owners only.",
+        "operationId": "UnarchivePart",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -4114,6 +4553,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4312,7 +4761,7 @@
         "tags": [
           "Inventory"
         ],
-        "summary": "The movement history of one part, newest first, with cost. Owner only.",
+        "summary": "The movement history of one part, newest first, with cost and with who made each change. Owner only.",
         "operationId": "GetStockMovements",
         "parameters": [
           {
@@ -4421,7 +4870,7 @@
         "tags": [
           "Inventory"
         ],
-        "summary": "Checks each balance against its ledger (ADR 0027, R9): on hand must equal the signed sum of its movements, and the value must equal the sum of the movements' value changes. Owner only.",
+        "summary": "Checks each balance, and each work order's record of what it needs, against the movements (ADR 0027, R9). Owner only.",
         "operationId": "ReconcileStock",
         "responses": {
           "401": {
@@ -8324,19 +8773,25 @@
           "valueAfter",
           "onHandAfter",
           "reason",
-          "occurredAt"
+          "occurredAt",
+          "actorEmail",
+          "workOrderId",
+          "consumptionId"
         ],
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
+            "description": "The movement.",
             "format": "uuid"
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "description": "Receipt, AdjustIn, AdjustOut, WriteOff, Reserve, Release, Consume, Return or Waive. A Waive is the record of the owner's decision and changes no stock."
           },
           "quantity": {
             "type": "integer",
+            "description": "Always positive: the kind gives the direction.",
             "format": "int32"
           },
           "unitCost": {
@@ -8346,6 +8801,7 @@
               "number",
               "string"
             ],
+            "description": "The cost entered, or for a use and its return the average cost the units left at.",
             "format": "double"
           },
           "valueDelta": {
@@ -8354,6 +8810,7 @@
               "number",
               "string"
             ],
+            "description": "The change in the stock's value.",
             "format": "double"
           },
           "valueAfter": {
@@ -8362,24 +8819,51 @@
               "number",
               "string"
             ],
+            "description": "The stock's value after it.",
             "format": "double"
           },
           "onHandAfter": {
             "type": "integer",
+            "description": "The stock on hand after it.",
             "format": "int32"
           },
           "reason": {
             "type": [
               "null",
               "string"
-            ]
+            ],
+            "description": "Why, where a person must say so."
           },
           "occurredAt": {
             "type": "string",
+            "description": "When.",
             "format": "date-time"
+          },
+          "actorEmail": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Who made it. Null when SnapFix filled a shortfall by itself."
+          },
+          "workOrderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The work order it was for, if it was for one.",
+            "format": "uuid"
+          },
+          "consumptionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "For a return: the use it reverses.",
+            "format": "uuid"
           }
         },
-        "description": "One movement as the owner sees it, with its cost and the value it moved."
+        "description": "One movement as the owner sees it, with its cost, the value it moved and who made it. Owner only (ADR 0027, F5)."
       },
       "OwnerStockLevelResponse": {
         "required": [
@@ -8488,6 +8972,80 @@
           }
         },
         "description": "A part as the shop sees it. Carries no cost to anyone: a part has no price and no cost of its own."
+      },
+      "PartUseResponse": {
+        "required": [
+          "id",
+          "partId",
+          "sku",
+          "name",
+          "quantity",
+          "returned",
+          "outstanding",
+          "usedByEmail",
+          "usedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The use.",
+            "format": "uuid"
+          },
+          "partId": {
+            "type": "string",
+            "description": "The part.",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string",
+            "description": "Its SKU."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The units used.",
+            "format": "int32"
+          },
+          "returned": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The units that came back.",
+            "format": "int32"
+          },
+          "outstanding": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The units that can still come back.",
+            "format": "int32"
+          },
+          "usedByEmail": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Who recorded it."
+          },
+          "usedAt": {
+            "type": "string",
+            "description": "When.",
+            "format": "date-time"
+          }
+        },
+        "description": "One use of a part, with what came back of it. A return names it."
       },
       "PhotoResponse": {
         "required": [
@@ -8760,6 +9318,7 @@
         "required": [
           "partId",
           "sku",
+          "workOrderId",
           "problem"
         ],
         "type": "object",
@@ -8770,6 +9329,13 @@
           },
           "sku": {
             "type": "string"
+          },
+          "workOrderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           },
           "problem": {
             "type": "string"
@@ -8793,7 +9359,7 @@
             }
           }
         },
-        "description": "The result of the reconciliation check (ADR 0027, R9). Each finding names a part whose balance disagrees with its ledger."
+        "description": "The result of the reconciliation check (ADR 0027, R9). Each finding names a stored figure that its movements do not explain: a part's balance or, when it names a work order, what that work order needs of the part."
       },
       "ReplyRequest": {
         "required": [
@@ -8839,6 +9405,30 @@
             "description": "The new password. A staff member must change it at their next sign-in; a counter device keeps it."
           }
         }
+      },
+      "ReturnPartsRequest": {
+        "required": [
+          "quantity",
+          "reason",
+          "expectedVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "description": "Whole units, 1 or more.",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "description": "1-200 characters."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "Puts units of one use back into stock (ADR 0027, decision 7). Owners only, with a reason."
       },
       "ServiceResponse": {
         "required": [
@@ -9518,6 +10108,30 @@
           }
         }
       },
+      "UsePartsRequest": {
+        "required": [
+          "partId",
+          "quantity",
+          "expectedVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Whole units, 1 or more.",
+            "format": "int32"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "Uses approved parts on a repair (ADR 0027, decision 6). The assigned technician, or an owner. ExpectedVersion is the work order's version the person saw."
+      },
       "VersionRequest": {
         "required": [
           "expectedVersion",
@@ -9543,6 +10157,35 @@
           }
         },
         "description": "Discards a draft, or names the versions the caller saw for any other estimate action without a body of its own."
+      },
+      "WaiveShortfallRequest": {
+        "required": [
+          "partId",
+          "quantity",
+          "reason",
+          "expectedVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Whole units, 1 or more.",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "description": "1-200 characters."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "Waives units that are missing, so that the repair does not wait for them (ADR 0027, D16). Owners only, with a reason."
       },
       "WeeklyHoursResponse": {
         "required": [
@@ -9801,7 +10444,8 @@
           "estimateCurrency",
           "estimatePayableMax",
           "estimateSupersededNumber",
-          "closedReason"
+          "closedReason",
+          "part"
         ],
         "type": "object",
         "properties": {
@@ -9910,9 +10554,56 @@
               "null",
               "string"
             ]
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkOrderEventPart"
+              }
+            ]
           }
         },
-        "description": "One change in a work order's timeline. It holds no note text: Guid? WorkOrderEventItem.NoteId refers to the note."
+        "description": "One change in a work order's timeline. It holds no note text: Guid? WorkOrderEventItem.NoteId refers to the note. WorkOrderEventPart? WorkOrderEventItem.Part is set for the kinds PartsUsed, PartsReturned and ShortfallWaived."
+      },
+      "WorkOrderEventPart": {
+        "required": [
+          "partId",
+          "sku",
+          "name",
+          "quantity",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "What a part event was about: which part, how many units and, for a return or a waiver, the owner's reason. It has no cost (ADR 0027, F5)."
       },
       "WorkOrderList": {
         "required": [
@@ -9980,6 +10671,126 @@
           }
         },
         "description": "A note on a work order."
+      },
+      "WorkOrderPartResponse": {
+        "required": [
+          "partId",
+          "sku",
+          "name",
+          "archived",
+          "open",
+          "approved",
+          "reserved",
+          "used",
+          "waived",
+          "shortfall"
+        ],
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "string",
+            "description": "The part.",
+            "format": "uuid"
+          },
+          "sku": {
+            "type": "string",
+            "description": "Its SKU."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Whether it is archived, so that a shortfall is not filled until an owner restores it."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether an approval holds the part now. When not, only what was used still counts."
+          },
+          "approved": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The quantity the customer approved.",
+            "format": "int32"
+          },
+          "reserved": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The quantity reserved and not yet used.",
+            "format": "int32"
+          },
+          "used": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The quantity used, less what came back.",
+            "format": "int32"
+          },
+          "waived": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The quantity the owner waived.",
+            "format": "int32"
+          },
+          "shortfall": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "What is approved but is none of these. The repair cannot start while it is above zero.",
+            "format": "int32"
+          }
+        },
+        "description": "What a work order needs of one part, and how much of it is covered. Never a cost (ADR 0027, F5)."
+      },
+      "WorkOrderPartsResponse": {
+        "required": [
+          "workOrderId",
+          "version",
+          "parts",
+          "uses"
+        ],
+        "type": "object",
+        "properties": {
+          "workOrderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkOrderPartResponse"
+            }
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartUseResponse"
+            }
+          }
+        },
+        "description": "A work order's parts, at the version the next change must name. Staff and owners see the same, and neither sees a cost."
       },
       "WorkOrderState": {
         "required": [
@@ -10137,6 +10948,9 @@
     },
     {
       "name": "Counter"
+    },
+    {
+      "name": "WorkOrderParts"
     },
     {
       "name": "Inventory"

@@ -249,7 +249,7 @@ public sealed class StockFillTests(IntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task A_device_that_is_collected_while_its_fill_waits_gets_nothing()
+    public async Task A_device_that_is_collected_while_its_fill_waits_gets_nothing_and_the_next_repair_is_served()
     {
         await using var shop = await PartShop.StartAsync(fixture);
         var part = await shop.PartAsync("FILL-10", (1, 2m));
@@ -258,6 +258,7 @@ public sealed class StockFillTests(IntegrationFixture fixture)
         await shop.ReviseAsync(work, (part, 2));
         await shop.RepairedAsync(work);
         var version = await shop.VersionAsync(work);
+        var next = await shop.ApprovedAsync((part, 1));
         await shop.ReceiveWithoutFillAsync(part, 1);
 
         // The fill chose this work order while the device was still in the shop.
@@ -265,8 +266,11 @@ public sealed class StockFillTests(IntegrationFixture fixture)
             shop, work, part, fillFirst: false, () => TransitionAsync(shop.Owner, work, "Collected", version, collectorName: "Ana"));
 
         Assert.Equal(HttpStatusCode.OK, collected.StatusCode);
-        Assert.Equal(1, (await shop.NeedAsync(work, part)).Shortfall);
-        Assert.Equal((1, 0), ((await shop.StockAsync(part)).OnHand, (await shop.StockAsync(part)).Reserved));
+        Assert.Equal((0, 1), ((await shop.NeedAsync(work, part)).Reserved, (await shop.NeedAsync(work, part)).Shortfall));
+
+        // That one fill came too late for it, and still passed the unit on to the repair that waits next.
+        Assert.Equal(1, (await shop.NeedAsync(next, part)).Reserved);
+        Assert.Equal((1, 1), ((await shop.StockAsync(part)).OnHand, (await shop.StockAsync(part)).Reserved));
         await shop.AssertBalancedAsync();
     }
 

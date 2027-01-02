@@ -164,7 +164,7 @@ internal sealed class EstimateLineConfiguration : IEntityTypeConfiguration<Estim
             .HasForeignKey(l => new { l.TenantId, l.EstimateId })
             .OnDelete(DeleteBehavior.Restrict);
 
-        // A part line names a part of its own shop. The key is skipped when the part is absent (a labour or other line).
+        // The part's foreign key is in AppDbContext: this module may not name the Inventory types (ArchitectureTests).
         builder.Property(l => l.PartSku).HasMaxLength(40);
     }
 }

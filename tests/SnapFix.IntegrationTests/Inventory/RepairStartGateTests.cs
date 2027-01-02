@@ -84,6 +84,10 @@ public sealed class RepairStartGateTests(IntegrationFixture fixture)
         var use = await shop.UsedAsync(work, part, 1);
         await shop.RepairedAsync(work);
 
+        // What was used is covered, so nothing is missing and the repair may resume.
+        await shop.MovedAsync(work, "InRepair");
+        await shop.RepairedAsync(work);
+
         // An archived part is not reserved again, so the unit that came back leaves the work order short.
         await shop.ArchiveAsync(part);
         await shop.ReturnedAsync(work, use.Id, 1);
@@ -110,6 +114,10 @@ public sealed class RepairStartGateTests(IntegrationFixture fixture)
         await shop.ExpectNothingWrittenAsync(
             () => shop.UseAsync(shop.Technician, work, part, 2), HttpStatusCode.Conflict, ProblemTypes.PartsNotReserved);
         await shop.UsedAsync(work, part, 1);
+
+        // The gate is at the start. A repair that runs may also be finished without the unit that never came.
+        await shop.RepairedAsync(work);
+        Assert.Equal("ReadyForCollection", (await DetailAsync(shop.Owner, work)).Status);
         await shop.AssertBalancedAsync();
     }
 }

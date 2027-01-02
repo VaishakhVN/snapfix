@@ -49,20 +49,31 @@ public sealed class ReservationTests(IntegrationFixture fixture)
     {
         await using var shop = await PartShop.StartAsync(fixture);
         var part = await shop.PartAsync("RES-3", (1, 2m));
-        var older = await shop.ApprovedAsync((part, 3));
-        var newer = await shop.ApprovedAsync((part, 1));
+        Guid[] approved = [await shop.ApprovedAsync((part, 3)), await shop.ApprovedAsync((part, 1)), await shop.ApprovedAsync((part, 1))];
 
-        // Two more units: the older approval takes both, and the newer one waits.
+        // Two more units: the oldest approval takes both, and the newer ones wait.
         await PartShop.ReceiveAsync(shop.Owner, part, 2, 2m);
         await shop.SettleFillsAsync();
-        Assert.Equal((3, 0), ((await shop.NeedAsync(older, part)).Reserved, (await shop.NeedAsync(newer, part)).Reserved));
+        await ExpectReservedAsync(3, 0, 0);
 
-        // The next unit goes to the newer one, and the one after that to nobody.
-        await PartShop.ReceiveAsync(shop.Owner, part, 2, 2m);
+        // Units that a count finds serve repairs as a receipt does, and one change may serve several: two of the three units go to the
+        // newer approvals, and the last one to nobody.
+        await shop.CountedUpAsync(part, 3, 2m);
         await shop.SettleFillsAsync();
-        Assert.Equal((3, 1), ((await shop.NeedAsync(older, part)).Reserved, (await shop.NeedAsync(newer, part)).Reserved));
+        await ExpectReservedAsync(3, 1, 1);
         Assert.Equal(1, (await shop.StockAsync(part)).Available);
         await shop.AssertBalancedAsync();
+
+        async Task ExpectReservedAsync(params int[] expected)
+        {
+            var reserved = new List<int>();
+            foreach (var work in approved)
+            {
+                reserved.Add((await shop.NeedAsync(work, part)).Reserved);
+            }
+
+            Assert.Equal(expected, reserved);
+        }
     }
 
     [Fact]
@@ -84,6 +95,9 @@ public sealed class ReservationTests(IntegrationFixture fixture)
         Assert.Equal(3, (await shop.NeedAsync(waiting, dropped)).Reserved);
         Assert.False((await shop.NeedAsync(work, dropped)).Open);
         await shop.AssertBalancedAsync();
+
+        // The part it dropped was never used, and the repair no longer waits for it.
+        await shop.MovedAsync(work, "InRepair");
     }
 
     [Fact]

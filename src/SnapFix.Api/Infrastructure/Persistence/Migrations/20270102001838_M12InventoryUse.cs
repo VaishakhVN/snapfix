@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 {
     /// <summary>
-    /// Uses, returns and waivers of parts (ADR 0027). every change is a new column, key or constraint: no row is rewritten, and the
+    /// Uses, returns and waivers of parts (ADR 0027). Every change is a new column, key or constraint: no row is rewritten, and the
     /// constraints are checked against the rows that exist. The undo restores the narrower checks, so it is refused while a shop has used,
     /// returned or waived anything.
     /// </summary>
