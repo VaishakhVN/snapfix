@@ -1,4 +1,4 @@
-# SnapFix: session handoff (M7 and M8 closed; M9 merged; M6 pilot readiness open)
+# SnapFix: session handoff (M7 and M8 closed; M9 merged; M12 in draft PRs; M6 pilot readiness open)
 
 Written 2026-12-10, after M6 Part B PR 12 and #86 were merged; M7 closed the same day. **Live state beats this file:** check Git, CI and open PRs
 first. Part B's PR-by-PR history, with each review's findings, is in the PRs and in this file's Git history (at
@@ -246,6 +246,49 @@ of the counter procedure (ADR 0026, decision 6).
   the code fix only, because the integration tests use the real clock.
 - No E2E test covers a return with no repair, or a revised estimate after a decline, beyond the decline-then-approve story.
 
+**Decisions of 2026-12-23 (ADR 0026, last section).** Declined estimates are immutable records. Internal estimate IDs and
+versions come off the counter screen, and staff see a device's display name rather than its login email. Both are **not yet
+on `main`**: follow-up PRs make them. Outstanding before the pilot: a deterministic expiry test, including expiry while a
+request waits for a lock (the API's `TimeProvider` makes it possible), and a database guard on declined estimates.
+
+**Technical debt, separate from M9.** `taxRateBasisPoints` is typed `number | string` in the client. The server's
+`JsonSerializerDefaults.Web` reads numbers from strings, globally, and 23 integer properties already opt out with
+`[JsonNumberHandling(Strict)]`. Normalising it is its own change.
+
+## M12: inventory and spare parts (backend in draft PRs; nothing merged)
+
+**Status, 2027-01-01.** ADR [0027](adr/0027-inventory-and-spare-parts.md) is accepted (D1 to D17). Its section "As built in PR 3"
+(B1 to B13) is the authority on current behaviour. Plan: [`m12-inventory-and-spare-parts.md`](m12-inventory-and-spare-parts.md).
+
+| PR | Branch | State | Content |
+|---|---|---|---|
+| [#125](https://github.com/VaishakhVN/snapfix/pull/125) | `docs/m12-inventory-proposal` | Draft | The ADR, the plan and this handoff (docs only) |
+| [#127](https://github.com/VaishakhVN/snapfix/pull/127) (PR 2) | `m12-pr2-inventory-core` | Draft, CI green | Parts, balances, the append-only ledger |
+| [#128](https://github.com/VaishakhVN/snapfix/pull/128) (PR 3) | `m12-pr3-estimate-parts` | Draft, CI green | Reserving, fills, uses, returns, waivers, the repair gate |
+| [#129](https://github.com/VaishakhVN/snapfix/pull/129) (PR 4a) | `m12-pr4a-stock-screens` | Draft, waiting for the owner's review; CI is on the PR | One-time IDs for stock changes, retry of a failed fill, the Stock pages |
+| PR 4b, PR 5 | none | Not started | Repair flow screens; stories, property test, margins. PR 4b waits for the owner's review of 4a |
+
+**How it works, in short.** An approval reserves what is in stock and records the rest as a shortfall. Anything that adds or frees
+stock also writes a fill job in the same transaction, and the job later reserves for the oldest approval that waits. A repair does not
+start or resume while an approved unit is not reserved, used or waived.
+
+**Four choices approved by the owner, 2027-01-01 (B1 to B4).** A `Repaired` return straight from diagnosis needs its parts, but a running
+repair may finish without them. Unused reservations go back on `NotRepaired` or at closing, not at ready for collection. A returned unit
+may be reserved again for the same repair if it is next in line. The limits are 1,000,000 units on hand per part and 1,000,000 per
+unit cost.
+
+**Before M12 merges.**
+- The counter screen must show each part line's SKU, which the digest binds. Only the API returns it today (PR 4b).
+- The estimate editor must keep a part line a part line, and the timeline must name the part events (PR 4b).
+- A receipt, count or write-off must be recorded once even if its answer is lost (ADR 0027, C1, PR 4a).
+- An approval that is refused, for example because a part was archived, leaves the counter device on the same estimate (PR 4b).
+- PR 2 alone lacks fixes that only PR 3 has: limits on receipts and counts, refusal of text the database cannot store, and restoring an
+  archived part. Do not merge PR 2 without PR 3.
+- #125 and #127 both add a section at the end of ADR 0026, so the second to merge has a conflict there. Keep both sections.
+
+**Known limits.** A fill job that fails 5 times is dead, and its shortfall waits for the next change of that part's stock, or from PR 4a on for
+the owner to retry it. Staff learn that a revision omits used parts at the approval, not at the confirmation.
+
 ## Remaining roadmap (plan section 7)
 | Milestone | State | What remains |
 |---|---|---|
@@ -256,7 +299,7 @@ of the counter procedure (ADR 0026, decision 6).
 | Hosted deployment | Optional, not numbered | It has a recurring cost, so it waits for the owner |
 | M8, repair lifecycle and technicians | Closed (merged) | Nothing |
 | M9, estimates and customer approval | Merged to `main` in #115, #116, #118 | The pilot gates above, and the owner decisions listed under M9 |
-| M10 to M15 | Not started | Each needs its own approval. M10 needs the owner's approval first: a real messaging channel costs the shop money. M12 (inventory): no implementation yet, per the owner. Its docs-only proposal is the next step the owner's plan names once M9 completes |
+| M10 to M15 | Not started, except M12 | Each needs its own approval. M10 needs the owner's approval first: a real messaging channel costs the shop money. M12 (inventory) is in draft PRs: see its section above |
 
 ## Next action
 **Recommended:**
