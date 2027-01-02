@@ -198,7 +198,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Makes a dead photo clean-up due again. The runner then runs it under a lease like any job. Only a dead job that needs attention changes, once: repeating it, or two owners at once, is refused with 409 and runs nothing more. */
+        /** Makes a dead photo clean-up or stock fill due again. The runner then runs it under a lease like any job. Only a dead job that needs attention changes, once: repeating it, or two owners at once, is refused with 409 and runs nothing more. */
         post: operations["RetryJob"];
         delete?: never;
         options?: never;
