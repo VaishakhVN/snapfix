@@ -387,3 +387,40 @@ show it. Undoing a migration is refused while the shop's history needs what it w
 - The estimate editor would save a part line as an `Other` line, and the timeline shows the new part events by their raw names. PR 4
   fixes both. No screen can create a part line until then.
 - Margins (F5), and the random-sequence property test over the whole flow (AC-I), are in PR 5.
+
+## PR 4: the approved plan, 2027-01-01
+
+The owner approved the screen plan, its split into two PRs and the two backend fixes below on 2027-01-01. Each PR stops for the
+owner's review. Nothing of M12 merges before the final review.
+
+| PR | Content |
+|---|---|
+| 4a | C1 and C2 below, and the Stock pages: parts, receipts, counts, write-offs, low stock, and for the owner costs, history and the stock check |
+| 4b | The part picker in the estimate editor, each part's SKU on the counter screen, the parts panel and the gate's reason on the work order, the timeline wording, the counter's way out of a refused approval, and one E2E story from delivery to closing |
+
+**C1. A receipt, a count or a write-off is recorded once (adds to decision 3).** These four changes had no protection against a
+repeat. *Example: staff receive 10 screens, the connection drops before the answer arrives, and they press the button again. The
+stock then says 20.* Uses, returns and waivers are already safe, because each names the work order's version.
+- The browser makes a random ID, `submissionId`, when a form opens, and sends it with the change. The movement stores it.
+- The server takes the part's lock, then looks the ID up **before it judges any rule**. The same change again returns the stock as it is
+  now and adds nothing, also when the part was archived in between. The same change means the same kind, part, quantity, cost, reason
+  and person.
+- The same ID with anything different is refused with `submission-reused` (409), and nothing is written. This catches someone who
+  corrects an entry whose first version was in fact saved.
+- `ux_stock_movements_submission` makes the ID unique in the shop. It settles the one case that the part's lock cannot: two requests
+  with one ID for two parts. Another shop may use the same ID.
+- The column is nullable, because a movement from before this change has none, and because only these four kinds may have one
+  (`ck_stock_movements_submission`). The API requires it on every new request.
+- An undo drops the column. That loses no stock history, only the protection of requests that were still being repeated.
+
+*Trade-off: the ID lives as long as the open form. Someone who reloads the page after a lost answer gets a new ID, so the screen tells
+them to look at the stock first. Keeping the ID for longer would be worse: a second, real delivery of the same amount would silently
+be taken for a repeat.*
+
+**C2. The owner may retry a failed fill (amends ADR 0020, decision 4).** A fill that failed 5 times could only be marked handled, and
+the repair then waited until that part's stock next changed. A fill is as safe to repeat as a photo clean-up: everything it writes is in
+one transaction, and it reads the shortfall again under the locks. Like a clean-up, a failed fill can now only be retried, never put
+aside, because its shortfall is still there.
+
+**Not in PR 4.** Margins, the random-sequence property test and the E2E story of a shortage that blocks a repair are in PR 5. A "waiting
+for parts" filter on the work order list needs a new API and is not planned for M12.

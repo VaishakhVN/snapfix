@@ -1,8 +1,9 @@
 # M12: inventory and spare parts
 
-Status: **accepted** by the owner on 2026-12-30 (D1 to D17). PR 2 and PR 3, the backend, are implemented and not merged. PR 4 and PR 5
-have not started. The decisions are in [ADR 0027](adr/0027-inventory-and-spare-parts.md), whose "As built in PR 3" section (B1 to B13)
-is the authority on current behaviour. This document gives the workflows, the acceptance criteria, the tests and the PR plan.
+Status: **accepted** by the owner on 2026-12-30 (D1 to D17). PR 2 and PR 3, the backend, are implemented and not merged. PR 4 is
+split into 4a and 4b: its plan was approved on 2027-01-01. PR 5 has not started. The decisions are in
+[ADR 0027](adr/0027-inventory-and-spare-parts.md), whose "As built in PR 3" section (B1 to B13) is the authority on current behaviour.
+This document gives the workflows, the acceptance criteria, the tests and the PR plan.
 
 ## Scope
 
@@ -131,11 +132,12 @@ depends on.
 | 1 | This proposal and ADR 0027 (docs only) | none |
 | 2 | Backend core: parts catalogue, receipts, movement ledger, balances, adjustments, low-stock query, RLS and guard tests, OpenAPI | PR 1 |
 | 3 | Backend integration: `Part` estimate lines, reservation at approval, release on end, consumption and returns on work orders, the repair-start gate, lock-order amendment, interleaving tests, mutation checks | PR 2 |
-| 4 | Web: catalogue, receipts, stock and low-stock screens, part lines on the estimate, consumption on the work order, refusals with their reasons | PR 2, PR 3 |
-| 5 | E2E stories, property test, hardening, and the handoff update | PR 4 |
+| 4a | One-time IDs for receipts, counts and write-offs; the owner can retry a failed fill; web: catalogue, receipts, stock and low stock, and for the owner counts, write-offs, costs, history and the stock check | PR 3 |
+| 4b | Web: part lines on the estimate, SKUs on the counter screen, the parts panel and its refusals on the work order, the timeline wording, the counter's way out of a refused approval; one E2E story from delivery to closing | PR 4a |
+| 5 | The E2E story of a shortage that blocks a repair, property test, margins, hardening, and the handoff update | PR 4b |
 
-PR 4 must also show each part line's SKU on the counter screen, keep a part line a part line in the estimate editor, and name the new
-timeline events (ADR 0027, "Not in PR 3").
+PR 4b must also show each part line's SKU on the counter screen, keep a part line a part line in the estimate editor, and name the new
+timeline events (ADR 0027, "Not in PR 3"). The approved plan is in ADR 0027, "PR 4: the approved plan".
 
 PR 2 and PR 3 are expected to be merged together, as M9 was, if the intermediate state cannot keep the E2E stories green.
 
@@ -146,4 +148,4 @@ reach, when reservations go back, returned units, and the limits) were approved 
 
 ## Not started
 
-PR 4 starts only once PR 3's CI is green. Nothing of M12 merges before the owner's final review. M13 is not started.
+PR 4b starts only after the owner has reviewed PR 4a. Nothing of M12 merges before the owner's final review. M13 is not started.

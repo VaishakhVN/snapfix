@@ -264,8 +264,9 @@ request waits for a lock (the API's `TimeProvider` makes it possible), and a dat
 |---|---|---|---|
 | [#125](https://github.com/VaishakhVN/snapfix/pull/125) | `docs/m12-inventory-proposal` | Draft | The ADR, the plan and this handoff (docs only) |
 | [#127](https://github.com/VaishakhVN/snapfix/pull/127) (PR 2) | `m12-pr2-inventory-core` | Draft, CI green | Parts, balances, the append-only ledger |
-| [#128](https://github.com/VaishakhVN/snapfix/pull/128) (PR 3) | `m12-pr3-estimate-parts` | Draft; its CI status is on the PR | Reserving, fills, uses, returns, waivers, the repair gate |
-| PR 4, PR 5 | none | Not started | Web screens; stories, property test, margins. PR 4 waits for PR 3's CI to be green |
+| [#128](https://github.com/VaishakhVN/snapfix/pull/128) (PR 3) | `m12-pr3-estimate-parts` | Draft, CI green | Reserving, fills, uses, returns, waivers, the repair gate |
+| PR 4a | `m12-pr4a-stock-screens` | Approved on 2027-01-01; its state is on the PR | One-time IDs for stock changes, retry of a failed fill, the Stock pages |
+| PR 4b, PR 5 | none | Not started | Repair flow screens; stories, property test, margins. PR 4b waits for the owner's review of 4a |
 
 **How it works, in short.** An approval reserves what is in stock and records the rest as a shortfall. Anything that adds or frees
 stock also writes a fill job in the same transaction, and the job later reserves for the oldest approval that waits. A repair does not
@@ -277,14 +278,16 @@ may be reserved again for the same repair if it is next in line. The limits are 
 unit cost.
 
 **Before M12 merges.**
-- The counter screen must show each part line's SKU, which the digest binds. Only the API returns it today (PR 4).
-- The estimate editor must keep a part line a part line, and the timeline must name the part events (PR 4).
+- The counter screen must show each part line's SKU, which the digest binds. Only the API returns it today (PR 4b).
+- The estimate editor must keep a part line a part line, and the timeline must name the part events (PR 4b).
+- A receipt, count or write-off must be recorded once even if its answer is lost (ADR 0027, C1, PR 4a).
+- An approval that is refused, for example because a part was archived, leaves the counter device on the same estimate (PR 4b).
 - PR 2 alone lacks fixes that only PR 3 has: limits on receipts and counts, refusal of text the database cannot store, and restoring an
   archived part. Do not merge PR 2 without PR 3.
 - #125 and #127 both add a section at the end of ADR 0026, so the second to merge has a conflict there. Keep both sections.
 
-**Known limits.** A fill job that fails 5 times is dead, and its shortfall waits for the next change of that part's stock. Staff learn that a
-revision omits used parts at the approval, not at the confirmation.
+**Known limits.** A fill job that fails 5 times is dead, and its shortfall waits for the next change of that part's stock, or from PR 4a on for
+the owner to retry it. Staff learn that a revision omits used parts at the approval, not at the confirmation.
 
 ## Remaining roadmap (plan section 7)
 | Milestone | State | What remains |

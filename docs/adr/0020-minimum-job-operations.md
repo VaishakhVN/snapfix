@@ -1,6 +1,7 @@
 # ADR 0020: Minimum job operations
 
-Status: Accepted (2026-12-07). Part of M6 Part B (PR 7). Builds on ADR 0005 (jobs) and ADR 0007 (lanes).
+Status: Accepted (2026-12-07). Part of M6 Part B (PR 7). Builds on ADR 0005 (jobs) and ADR 0007 (lanes). Amended on 2027-01-01
+by ADR 0027, C2: a failed stock fill may be retried too.
 
 ## Context
 
@@ -17,7 +18,8 @@ and act safely, without SnapFix ever repeating a customer-facing action by accid
    Pending with every attempt available; the runner then claims it under a lease like any job.
 4. **Any other dead job is only marked handled, never resent by hand.** A delivery may have reached the customer before
    it failed. The owner deals with it (for example, by replying in the inbox) and records that. A kind this process does
-   not know is treated the same way.
+   not know is treated the same way. **Amendment, 2027-01-01 (ADR 0027, C2):** a failed stock fill may also be retried. It reaches
+   no customer and is safe to repeat. Everything else stays as decided here.
 5. **A stuck runner is reported, not failed.** `JobRunnerHeartbeat` marks a lane stuck when one loop has been on a job for
    more than twice the handler's timeout plus 30 seconds. Readiness stays healthy: failing it would make Docker and the
    upgrade script restart SnapFix, which would abandon a handler whose effects might then run twice.
