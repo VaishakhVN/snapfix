@@ -40,7 +40,7 @@ public sealed record DeadJobResponse(
 public sealed record JobLaneResponse(string Lane, bool IsStuck, DateTimeOffset? BusySince);
 
 /// <summary>
-/// Minimum job operations for the owner (ADR 0020): what needs attention, retrying a dead photo clean-up, and marking any other
+/// Minimum job operations for the owner (ADR 0020): what needs attention, retrying a dead photo clean-up or stock fill, and marking any other
 /// dead job handled. <c>jobs</c> has no row-level security, so these are platform endpoints like the password change: no
 /// tenant transaction, every statement names the shop from the cookie, and each action is one UPDATE that has committed
 /// before it is logged.
@@ -114,7 +114,7 @@ public static class JobOperationsEndpoints
     }
 
     /// <summary>
-    /// Makes a dead photo clean-up due again. The runner then runs it under a lease like any job. Only a dead job that needs
+    /// Makes a dead photo clean-up or stock fill due again. The runner then runs it under a lease like any job. Only a dead job that needs
     /// attention changes, once: repeating it, or two owners at once, is refused with 409 and runs nothing more.
     /// </summary>
     internal static Task<Results<NoContent, ProblemHttpResult>> RetryJob(

@@ -23,6 +23,7 @@ function event(kind: string, overrides: Partial<WorkOrderEvent> = {}): WorkOrder
     estimateCurrency: "USD",
     estimatePayableMax: 80,
     estimateSupersededNumber: null,
+    part: null,
     ...overrides,
   };
 }

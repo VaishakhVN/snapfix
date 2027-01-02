@@ -246,6 +246,15 @@ public sealed class EstimateTests(IntegrationFixture fixture)
         var line = await Assert.ThrowsAsync<PostgresException>(
             () => shop.SqlAsync($"UPDATE estimate_lines SET description = 'Changed' WHERE estimate_id = '{quoted.Id}'"));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, line.SqlState);
+
+        // The version of the digest is bound too, also by a change of status that would be allowed without it (ADR 0027, R6).
+        foreach (var change in new[] { "", "status = 'Withdrawn', withdrawn_reason = 'x', ended_at = now(), " })
+        {
+            var version = await Assert.ThrowsAsync<PostgresException>(
+                () => shop.SqlAsync($"UPDATE estimates SET {change}digest_version = 1 WHERE id = '{quoted.Id}'"));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, version.SqlState);
+            Assert.Contains("digest version", version.MessageText, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

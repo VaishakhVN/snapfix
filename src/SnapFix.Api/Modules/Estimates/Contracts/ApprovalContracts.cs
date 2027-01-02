@@ -28,7 +28,8 @@ public sealed record CounterApprovalLine(
     decimal? UnitMin,
     decimal? UnitMax,
     decimal? LineMin,
-    decimal? LineMax);
+    decimal? LineMax,
+    string? PartSku = null);
 
 /// <summary>
 /// The one estimate a counter device shows, with the digest its decision sends back (ADR 0026, sections 10 and 11). It carries the

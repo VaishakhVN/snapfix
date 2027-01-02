@@ -5,7 +5,13 @@ namespace SnapFix.Api.Modules.WorkOrders.Contracts;
 /// <param name="Version">The version a caller must name to change it.</param>
 /// <param name="AcceptsEstimateChanges">Whether drafting, editing, discarding, confirming and withdrawing are allowed now (Diagnosing or InRepair).</param>
 /// <param name="TechnicianUserId">The assignee, or none.</param>
-public sealed record LockedWorkOrder(Guid Id, long Version, bool AcceptsEstimateChanges, Guid? TechnicianUserId);
+/// <param name="AcceptsPartUse">Whether parts may be used now: only while the work is InRepair (ADR 0027, decision 6).</param>
+/// <param name="AwaitsParts">
+/// Whether the device is still in the shop, so that its repair may need the parts that are missing. Once it is collected, no part can be
+/// used any more: nothing is reserved for it, and no shortfall is waived (ADR 0027, R2 and D16).
+/// </param>
+public sealed record LockedWorkOrder(
+    Guid Id, long Version, bool AcceptsEstimateChanges, Guid? TechnicianUserId, bool AcceptsPartUse, bool AwaitsParts);
 
 /// <summary>The kinds of estimate change that appear on a work order's timeline (ADR 0026, section 15).</summary>
 public enum EstimateTimelineKind
@@ -63,6 +69,19 @@ public sealed record EstimateTimelineEntry(
     Guid? CounterDeviceUserId = null,
     ApprovalClosedReason? ClosedReason = null);
 
+/// <summary>The kinds of change to a work order's parts that appear on its timeline (ADR 0027, decisions 6 and 7, and D16).</summary>
+public enum PartTimelineKind
+{
+    /// <summary>Parts were used.</summary>
+    Used,
+
+    /// <summary>Used parts came back to stock.</summary>
+    Returned,
+
+    /// <summary>The owner waived a shortfall.</summary>
+    ShortfallWaived,
+}
+
 /// <summary>
 /// What the Estimates module asks of a work order: its lock, and the timeline. The work order's rules stay with WorkOrders, so
 /// it locks and records through this interface.
@@ -78,10 +97,26 @@ public interface IWorkOrderTimeline
     /// <summary>Whether the tenant has the work order. Reads without a lock.</summary>
     Task<bool> ExistsAsync(Guid workOrderId, CancellationToken cancellationToken);
 
+    /// <summary>The work order's version, which the next change must name, or null when the tenant has none. Reads without a lock.</summary>
+    Task<long?> ReadVersionAsync(Guid workOrderId, CancellationToken cancellationToken);
+
     /// <summary>
     /// Adds one estimate entry to the timeline and advances the work order's version by one. The caller holds the lock and saves.
     /// </summary>
     Task RecordEstimateAsync(Guid workOrderId, EstimateTimelineEntry entry, Guid actorUserId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Adds one part entry to the timeline and advances the work order's version by one. The entry only names the stock movement,
+    /// which holds the part, the quantity and the reason, as a note's entry only names the note. The caller holds the lock and saves.
+    /// </summary>
+    Task RecordPartAsync(
+        Guid workOrderId, PartTimelineKind kind, Guid movementId, Guid actorUserId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Those of the work orders that still wait for parts (<see cref="LockedWorkOrder.AwaitsParts"/>). It reads without a lock, to
+    /// choose which one to lock; the caller checks the flag again under the lock.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ReadAwaitingPartsAsync(IReadOnlyCollection<Guid> workOrderIds, CancellationToken cancellationToken);
 }
 
 /// <summary>Why a work order's approved estimate ends (ADR 0026, section 12).</summary>
@@ -128,9 +163,18 @@ public interface IRepairAuthority
     Task<bool> HasAuthorityAsync(Guid workOrderId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Ends the work order's approved estimate, if it has one, in the caller's transaction: it becomes Withdrawn for an unrepaired
-    /// return, or Completed when the work order closes. Returns the estimate it ended, or null when there was none. The caller
-    /// holds the work order's lock and records the event that names the estimate.
+    /// Whether the approved estimate still waits for parts: some approved quantity is not reserved, used or waived (ADR 0027,
+    /// decision 12). Repair may not start, and a repaired return may not be made without one, while this is true. The caller holds the
+    /// work order's lock, which every change to its parts takes first.
     /// </summary>
-    Task<EndedEstimate?> EndAuthorityAsync(Guid workOrderId, AuthorityEnd reason, CancellationToken cancellationToken);
+    Task<bool> HasShortfallAsync(Guid workOrderId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Ends the work order's approved estimate, if it has one, in the caller's transaction: it becomes Withdrawn for an unrepaired
+    /// return, or Completed when the work order closes. Its parts that were reserved and not used go back to stock, recorded as
+    /// <paramref name="actorUserId"/>'s change. Returns the estimate it ended, or null when there was none. The caller holds the work
+    /// order's lock and records the event that names the estimate.
+    /// </summary>
+    Task<EndedEstimate?> EndAuthorityAsync(
+        Guid workOrderId, AuthorityEnd reason, Guid actorUserId, CancellationToken cancellationToken);
 }

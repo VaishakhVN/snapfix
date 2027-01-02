@@ -43,6 +43,12 @@ internal enum ApprovalOutcome
 
     /// <summary>The digest the device sent, or the one stored, no longer matches the estimate's rows.</summary>
     DigestChanged,
+
+    /// <summary>A part on the estimate is archived: it cannot be reserved, so the estimate cannot be approved (ADR 0027, R8).</summary>
+    PartArchived,
+
+    /// <summary>The estimate lists less of a part than the work order has already used (ADR 0027, R4).</summary>
+    OmitsConsumedPart,
 }
 
 /// <summary>The outcome of an approval step, with what the endpoint returns for it.</summary>
@@ -56,7 +62,8 @@ internal sealed record ApprovalResult(
 /// Approval sessions (ADR 0026, sections 9 to 11). Staff start and cancel a session on a confirmed estimate; a counter device reads its
 /// own open session, records the customer's decision, or closes the session without one.
 /// Lock order (ADR 0026, section 10): the work order, then the device's start lock, then the session rows, then the estimate row, then
-/// the shop profile and the pricing terms, both shared. A decision takes no device start lock.
+/// the shop profile and the pricing terms, both shared, and last the estimate's parts in <see cref="Inventory.Contracts.PartOrder"/> (ADR
+/// 0027, R7 and F16). A decision takes no device start lock.
 /// </summary>
 internal sealed class ApprovalCommands(
     AppDbContext db,
@@ -66,6 +73,7 @@ internal sealed class ApprovalCommands(
     ICounterIntakeCloser intakes,
     IShopCurrencyReader shopCurrency,
     IOptions<CounterOptions> counter,
+    PartReservations reservations,
     TimeProvider time)
 {
     /// <summary>Staff start a session for a confirmed, unexpired estimate on a counter device (ADR 0026, section 9).</summary>
@@ -315,6 +323,15 @@ internal sealed class ApprovalCommands(
         int? supersededNumber = null;
         if (decision == DecisionKind.Approve)
         {
+            // Every part this approval touches, old and new, is locked in one sort and checked before anything changes, so the answer
+            // holds for the whole change (ADR 0027, R4, R8 and F3).
+            var parts = await reservations.PrepareAsync(work.Id, lines, cancellationToken);
+            if (parts.Refusal is { } refusal)
+            {
+                return new ApprovalResult(
+                    refusal == PartRefusal.Archived ? ApprovalOutcome.PartArchived : ApprovalOutcome.OmitsConsumedPart);
+            }
+
             // The approval this one replaces is ended and saved first, so that the one-approved index holds when this one is approved.
             var previous = await db.Estimates.SingleOrDefaultAsync(
                 e => e.TenantId == tenantId && e.WorkOrderId == work.Id && e.Status == EstimateStatus.Approved, cancellationToken);
@@ -326,6 +343,10 @@ internal sealed class ApprovalCommands(
             }
 
             estimate.Approve();
+
+            // The earlier approval's stock goes back and this one's is reserved. A shortfall is recorded: the approval stands, and a
+            // fill runs later (ADR 0027, decision 5).
+            await reservations.ApplyAsync(parts, work.Id, estimate.Id, counterDeviceUserId, now, cancellationToken);
         }
         else
         {
@@ -493,7 +514,7 @@ internal sealed class ApprovalCommands(
             estimate.ValidUntil!.Value,
             estimate.Digest!,
             [.. lines.Select(l => new CounterApprovalLine(
-                l.Kind.ToString(), l.Description, l.Quantity, l.UnitMin, l.UnitMax, l.LineMin, l.LineMax))]);
+                l.Kind.ToString(), l.Description, l.Quantity, l.UnitMin, l.UnitMax, l.LineMin, l.LineMax, l.PartSku))]);
 
     private static string Wire(DecisionKind decision) => decision == DecisionKind.Approve ? "approve" : "decline";
 }
@@ -515,9 +536,11 @@ internal static class StoredDigest
         estimate.NoChargeReason,
         estimate.NoChargeNote,
         [.. lines.Select(l => new DigestLine(
-            l.Position, l.Kind, l.Description, l.Quantity, l.UnitMin!.Value, l.UnitMax!.Value, l.LineMin!.Value, l.LineMax!.Value))],
+            l.Position, l.Kind, l.Description, l.Quantity, l.UnitMin!.Value, l.UnitMax!.Value, l.LineMin!.Value, l.LineMax!.Value,
+            l.PartId, l.PartSku))],
         new EstimateTotals(
             new AmountRange(estimate.SubtotalMin!.Value, estimate.SubtotalMax!.Value),
             new AmountRange(estimate.TaxMin!.Value, estimate.TaxMax!.Value),
-            new AmountRange(estimate.PayableMin!.Value, estimate.PayableMax!.Value)));
+            new AmountRange(estimate.PayableMin!.Value, estimate.PayableMax!.Value)),
+        estimate.DigestVersion);
 }

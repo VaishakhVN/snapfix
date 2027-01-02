@@ -1,3 +1,4 @@
+using SnapFix.Api.Modules.Estimates;
 using SnapFix.Api.Modules.Estimates.Domain;
 
 namespace SnapFix.UnitTests.Estimates;
@@ -143,5 +144,84 @@ public sealed class EstimateDigestTests
         };
 
         Assert.NotEqual(EstimateDigest.Compute(Golden()), EstimateDigest.Compute(changed));
+    }
+
+    /// <summary>
+    /// The same estimate in version 2, where the second line is a part (ADR 0027, F4). Only the format line and the end of each line
+    /// differ. The hash was computed independently with sha256sum, as for version 1.
+    /// </summary>
+    private static readonly string GoldenCanonical2 = GoldenCanonical
+        .Replace("digest/1", "digest/2", StringComparison.Ordinal)
+        .Replace("\"40.00\",\"60.00\",\"40.00\",\"60.00\"", "\"40.00\",\"60.00\",\"40.00\",\"60.00\",-,-", StringComparison.Ordinal)
+        .Replace("line=2,\"Other\"", "line=2,\"Part\"", StringComparison.Ordinal)
+        .Replace("\"11.00\",\"11.00\"", "\"11.00\",\"11.00\",\"89abcdef-0123-4567-89ab-cdef01234567\",\"CBL-2\"", StringComparison.Ordinal);
+
+    private const string GoldenDigest2 = "26528441984f0e94783425245eb03ac4983bf6ba915c30b019614994ce8ecbb7";
+
+    private static EstimateBinding Golden2() => Golden() with
+    {
+        DigestVersion = 2,
+        Lines =
+        [
+            Golden().Lines[0],
+            Golden().Lines[1] with { Kind = LineKind.Part, PartId = Guid.Parse("89abcdef-0123-4567-89ab-cdef01234567"), PartSku = "CBL-2" },
+        ],
+    };
+
+    [Fact]
+    public void Version_2_is_pinned_by_a_golden_text_and_hash_of_its_own()
+    {
+        Assert.Equal(GoldenCanonical2, EstimateDigest.Canonical(Golden2()));
+        Assert.Equal(GoldenDigest2, EstimateDigest.Compute(Golden2()));
+    }
+
+    [Theory]
+    [InlineData(1, GoldenDigest)]
+    [InlineData(2, null)]
+    public void A_stored_estimate_is_verified_in_the_version_it_was_confirmed_in(int version, string? golden)
+    {
+        // The golden estimate as the database holds it: a draft edited twice, then confirmed.
+        var binding = Golden();
+        var estimate = new Estimate(GoldenId, Guid.NewGuid(), Guid.NewGuid(), binding.Number, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        estimate.EditDraft(ChargeMode.Charge, null, null);
+        estimate.EditDraft(ChargeMode.Charge, null, null);
+        estimate.Confirm(
+            Guid.NewGuid(), DateTimeOffset.UnixEpoch, binding.ValidUntil, binding.Currency,
+            new TaxTerms(binding.PricingVersion, binding.TaxMode, binding.TaxRateBasisPoints, binding.TaxLabel), binding.Totals, "stored", version);
+        var lines = binding.Lines
+            .Select(l => new EstimateLine(Guid.NewGuid(), estimate.TenantId, estimate.Id, l.Position, new LineDraft(l.Kind, l.Description, null, l.Quantity, l.UnitMin, l.UnitMax)))
+            .ToList();
+
+        Assert.Equal(golden ?? EstimateDigest.Compute(binding with { DigestVersion = 2 }), EstimateDigest.Compute(StoredDigest.Binding(estimate, lines)));
+    }
+
+    /// <summary>A version 2 binding with one part line, which binds the part's identity and SKU (ADR 0027, F4).</summary>
+    private static EstimateBinding PartBinding(string sku, Guid partId) => Golden() with
+    {
+        DigestVersion = 2,
+        Lines =
+        [
+            new DigestLine(1, LineKind.Part, "Brake pad", 2, 15m, 15m, 30m, 30m, partId, sku),
+        ],
+    };
+
+    [Fact]
+    public void Version_2_binds_the_part_sku_so_a_different_part_changes_the_digest() =>
+        Assert.NotEqual(
+            EstimateDigest.Compute(PartBinding("BRK-1", Guid.Parse("11111111-1111-1111-1111-111111111111"))),
+            EstimateDigest.Compute(PartBinding("BRK-2", Guid.Parse("11111111-1111-1111-1111-111111111111"))));
+
+    [Fact]
+    public void Version_2_binds_the_part_identity_so_the_same_sku_on_another_part_changes_the_digest() =>
+        Assert.NotEqual(
+            EstimateDigest.Compute(PartBinding("BRK-1", Guid.Parse("11111111-1111-1111-1111-111111111111"))),
+            EstimateDigest.Compute(PartBinding("BRK-1", Guid.Parse("22222222-2222-2222-2222-222222222222"))));
+
+    [Fact]
+    public void The_format_line_names_the_version_so_version_1_and_2_never_collide()
+    {
+        var two = EstimateDigest.Canonical(PartBinding("BRK-1", Guid.Parse("11111111-1111-1111-1111-111111111111")));
+        Assert.StartsWith("format=\"snapfix-estimate-digest/2\"", two);
+        Assert.StartsWith("format=\"snapfix-estimate-digest/1\"", EstimateDigest.Canonical(Golden()));
     }
 }

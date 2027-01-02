@@ -74,6 +74,17 @@ export type ApprovalDecisionRequest = components["schemas"]["ApprovalDecisionReq
 export type ApprovalDecisionResult = components["schemas"]["ApprovalDecisionResponse"];
 export type PricingTerms = components["schemas"]["PricingTermsResponse"];
 export type PricingTermsRequest = components["schemas"]["PricingTermsRequest"];
+export type Part = components["schemas"]["PartResponse"];
+export type CreatePartRequest = components["schemas"]["CreatePartRequest"];
+export type UpdatePartRequest = components["schemas"]["UpdatePartRequest"];
+/** Stock without any cost: all that staff are ever sent. */
+export type StockLevel = components["schemas"]["StockLevelResponse"];
+/** Stock with its value and average cost. Owners only. */
+export type OwnerStockLevel = components["schemas"]["OwnerStockLevelResponse"];
+export type StockMovement = components["schemas"]["OwnerMovementResponse"];
+export type StockCheck = components["schemas"]["ReconciliationResponse"];
+export type ReceiveStockRequest = components["schemas"]["ReceiveStockRequest"];
+export type AdjustStockRequest = components["schemas"]["AdjustStockRequest"];
 export type Handling = components["schemas"]["ConversationHandling"];
 export type AssistantSettings = components["schemas"]["AssistantSettingsResponse"];
 export type Intake = components["schemas"]["IntakeResponse"];

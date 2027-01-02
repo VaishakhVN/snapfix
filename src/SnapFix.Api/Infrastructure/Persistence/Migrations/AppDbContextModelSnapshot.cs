@@ -1293,6 +1293,12 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("character(64)")
                         .HasColumnName("digest");
 
+                    b.Property<int>("DigestVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("digest_version");
+
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ended_at");
@@ -1419,6 +1425,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_estimates_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'");
 
                             t.HasCheckConstraint("ck_estimates_digest", "digest IS NULL OR digest ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_estimates_digest_version", "digest_version IN (1, 2)");
 
                             t.HasCheckConstraint("ck_estimates_draft_has_no_terms", "status NOT IN ('Draft', 'Discarded') OR (currency IS NULL AND pricing_version IS NULL AND tax_mode IS NULL AND tax_rate_basis_points IS NULL AND tax_label IS NULL AND subtotal_min IS NULL AND subtotal_max IS NULL AND tax_min IS NULL AND tax_max IS NULL AND payable_min IS NULL AND payable_max IS NULL AND valid_until IS NULL AND digest IS NULL AND confirmed_by_user_id IS NULL AND confirmed_at IS NULL)");
 
@@ -1575,6 +1583,15 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("line_min");
 
+                    b.Property<Guid?>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<string>("PartSku")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("part_sku");
+
                     b.Property<int>("Position")
                         .HasColumnType("integer")
                         .HasColumnName("position");
@@ -1598,6 +1615,12 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.HasKey("TenantId", "Id")
                         .HasName("pk_estimate_lines");
 
+                    b.HasAlternateKey("TenantId", "Id", "EstimateId")
+                        .HasName("ak_estimate_lines_tenant_id_id_estimate_id");
+
+                    b.HasIndex("TenantId", "PartId")
+                        .HasDatabaseName("ix_estimate_lines_tenant_id_part_id");
+
                     b.HasIndex("TenantId", "ServiceId")
                         .HasDatabaseName("ix_estimate_lines_tenant_id_service_id");
 
@@ -1611,7 +1634,9 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_estimate_lines_description", "char_length(description) BETWEEN 1 AND 200");
 
-                            t.HasCheckConstraint("ck_estimate_lines_kind", "kind IN ('Labour', 'Other')");
+                            t.HasCheckConstraint("ck_estimate_lines_kind", "kind IN ('Labour', 'Other', 'Part')");
+
+                            t.HasCheckConstraint("ck_estimate_lines_part", "(kind = 'Part') = (part_id IS NOT NULL) AND (kind = 'Part') = (part_sku IS NOT NULL) AND (part_sku IS NULL OR part_sku ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,39}$')");
 
                             t.HasCheckConstraint("ck_estimate_lines_position", "position BETWEEN 1 AND 50");
 
@@ -1620,6 +1645,86 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_estimate_lines_service", "(kind = 'Labour') = (service_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_estimate_lines_totals", "(line_min IS NULL) = (unit_min IS NULL) AND (line_max IS NULL) = (unit_max IS NULL) AND (line_min IS NULL OR (line_min = quantity * unit_min AND line_max = quantity * unit_max AND line_max <= 999999999999.99))");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimatePartDemand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<int>("ApprovedTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_total");
+
+                    b.Property<int>("ConsumedTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("consumed_total");
+
+                    b.Property<Guid>("EstimateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estimate_id");
+
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<int>("ReservedTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("reserved_total");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.Property<int>("WaivedTotal")
+                        .HasColumnType("integer")
+                        .HasColumnName("waived_total");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_estimate_part_demands");
+
+                    b.HasIndex("TenantId", "EstimateId", "WorkOrderId")
+                        .HasDatabaseName("ix_estimate_part_demands_tenant_id_estimate_id_work_order_id");
+
+                    b.HasIndex("TenantId", "PartId", "ApprovedAt")
+                        .HasDatabaseName("ix_estimate_part_demands_part_open")
+                        .HasFilter("released_at IS NULL");
+
+                    b.HasIndex("TenantId", "WorkOrderId", "PartId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_estimate_part_demands_work_order_part");
+
+                    b.ToTable("estimate_part_demands", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_estimate_part_demands_approved", "approved_total >= 1");
+
+                            t.HasCheckConstraint("ck_estimate_part_demands_released", "released_at IS NULL OR (reserved_total = 0 AND waived_total = 0)");
+
+                            t.HasCheckConstraint("ck_estimate_part_demands_totals", "reserved_total >= 0 AND consumed_total >= 0 AND waived_total >= 0 AND reserved_total + consumed_total + waived_total <= approved_total");
+
+                            t.HasCheckConstraint("ck_estimate_part_demands_version", "version >= 1");
                         });
                 });
 
@@ -1840,6 +1945,237 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_users_tenant_id");
 
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.Part", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<int?>("ReorderLevel")
+                        .HasColumnType("integer")
+                        .HasColumnName("reorder_level");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("sku");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_parts");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_parts_tenant_id_id");
+
+                    b.ToTable("parts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_parts_name", "char_length(name) BETWEEN 1 AND 120");
+
+                            t.HasCheckConstraint("ck_parts_reorder", "reorder_level IS NULL OR reorder_level >= 0");
+
+                            t.HasCheckConstraint("ck_parts_sku", "sku ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,39}$'");
+
+                            t.HasCheckConstraint("ck_parts_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.StockBalance", b =>
+                {
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<int>("OnHand")
+                        .HasColumnType("integer")
+                        .HasColumnName("on_hand");
+
+                    b.Property<int>("Reserved")
+                        .HasColumnType("integer")
+                        .HasColumnName("reserved");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("value");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("PartId")
+                        .HasName("pk_stock_balances");
+
+                    b.HasIndex("TenantId", "PartId")
+                        .HasDatabaseName("ix_stock_balances_tenant_id_part_id");
+
+                    b.ToTable("stock_balances", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_balances_on_hand", "on_hand >= 0");
+
+                            t.HasCheckConstraint("ck_stock_balances_reserved", "reserved >= 0 AND reserved <= on_hand");
+
+                            t.HasCheckConstraint("ck_stock_balances_value", "value >= 0 AND (on_hand > 0 OR value = 0)");
+
+                            t.HasCheckConstraint("ck_stock_balances_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.StockMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid?>("ConsumptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consumption_id");
+
+                    b.Property<Guid?>("EstimateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estimate_id");
+
+                    b.Property<Guid?>("EstimateLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("estimate_line_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<int>("OnHandAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("on_hand_after");
+
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submission_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("unit_cost");
+
+                    b.Property<decimal>("ValueAfter")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("value_after");
+
+                    b.Property<decimal>("ValueDelta")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("value_delta");
+
+                    b.Property<Guid?>("WorkOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_order_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_movements");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("ak_stock_movements_tenant_id_id");
+
+                    b.HasAlternateKey("TenantId", "Id", "PartId")
+                        .HasName("ak_stock_movements_tenant_id_id_part_id");
+
+                    b.HasIndex("TenantId", "PartId")
+                        .HasDatabaseName("ix_stock_movements_tenant_id_part_id");
+
+                    b.HasIndex("TenantId", "SubmissionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_movements_submission")
+                        .HasFilter("submission_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "ConsumptionId", "PartId")
+                        .HasDatabaseName("ix_stock_movements_tenant_id_consumption_id_part_id");
+
+                    b.HasIndex("TenantId", "EstimateId", "WorkOrderId")
+                        .HasDatabaseName("ix_stock_movements_tenant_id_estimate_id_work_order_id");
+
+                    b.HasIndex("TenantId", "EstimateLineId", "EstimateId")
+                        .HasDatabaseName("ix_stock_movements_tenant_id_estimate_line_id_estimate_id");
+
+                    b.HasIndex("TenantId", "WorkOrderId", "OccurredAt")
+                        .HasDatabaseName("ix_stock_movements_work_order")
+                        .HasFilter("work_order_id IS NOT NULL");
+
+                    b.ToTable("stock_movements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_movements_actor", "kind = 'Reserve' OR actor_user_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_stock_movements_after", "on_hand_after >= 0 AND value_after >= 0");
+
+                            t.HasCheckConstraint("ck_stock_movements_cost", "(kind = 'Receipt' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NULL) OR (kind = 'AdjustIn' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NOT NULL) OR (kind IN ('AdjustOut', 'WriteOff') AND unit_cost IS NULL AND value_delta <= 0 AND reason IS NOT NULL) OR (kind IN ('Reserve', 'Release') AND unit_cost IS NULL AND value_delta = 0 AND reason IS NULL) OR (kind = 'Consume' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta <= 0 AND reason IS NULL) OR (kind = 'Return' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NOT NULL) OR (kind = 'Waive' AND unit_cost IS NULL AND value_delta = 0 AND reason IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_stock_movements_kind", "kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff', 'Reserve', 'Release', 'Waive', 'Consume', 'Return')");
+
+                            t.HasCheckConstraint("ck_stock_movements_link", "(kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff') AND work_order_id IS NULL AND estimate_id IS NULL AND estimate_line_id IS NULL AND consumption_id IS NULL) OR (kind IN ('Reserve', 'Release', 'Waive') AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL AND estimate_line_id IS NULL AND consumption_id IS NULL) OR (kind = 'Consume' AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL AND estimate_line_id IS NOT NULL AND consumption_id IS NULL) OR (kind = 'Return' AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL AND estimate_line_id IS NOT NULL AND consumption_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_stock_movements_quantity", "quantity > 0");
+
+                            t.HasCheckConstraint("ck_stock_movements_reason", "reason IS NULL OR char_length(reason) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("ck_stock_movements_submission", "submission_id IS NULL OR kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff')");
+                        });
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Scheduling.Domain.Appointment", b =>
@@ -2741,6 +3077,10 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("outcome");
 
+                    b.Property<Guid?>("PartMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_movement_id");
+
                     b.Property<Guid?>("TechnicianAfter")
                         .HasColumnType("uuid")
                         .HasColumnName("technician_after");
@@ -2763,6 +3103,9 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("CounterDeviceUserId")
                         .HasDatabaseName("ix_work_order_events_counter_device_user_id");
 
+                    b.HasIndex("TenantId", "PartMovementId")
+                        .HasDatabaseName("ix_work_order_events_tenant_id_part_movement_id");
+
                     b.ToTable("work_order_events", null, t =>
                         {
                             t.HasCheckConstraint("ck_work_order_events_closed_reason", "(kind = 'ApprovalClosed' AND closed_reason IS NOT NULL AND closed_reason IN ('Closed', 'Cancelled')) OR (kind <> 'ApprovalClosed' AND closed_reason IS NULL)");
@@ -2775,11 +3118,13 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_work_order_events_estimate_version", "estimate_version IS NULL OR estimate_version >= 1");
 
-                            t.HasCheckConstraint("ck_work_order_events_kind", "kind IN ('CheckedIn', 'TechnicianAssigned', 'NoteAdded', 'StatusChanged', 'EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded', 'EstimateConfirmed', 'EstimateApproved', 'EstimateDeclined', 'EstimateWithdrawn', 'ApprovalSent', 'ApprovalClosed')");
+                            t.HasCheckConstraint("ck_work_order_events_kind", "kind IN ('CheckedIn', 'TechnicianAssigned', 'NoteAdded', 'StatusChanged', 'EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded', 'EstimateConfirmed', 'EstimateApproved', 'EstimateDeclined', 'EstimateWithdrawn', 'ApprovalSent', 'ApprovalClosed', 'PartsUsed', 'PartsReturned', 'ShortfallWaived')");
 
                             t.HasCheckConstraint("ck_work_order_events_outcome", "outcome IS NULL OR outcome IN ('Repaired', 'NotRepaired')");
 
-                            t.HasCheckConstraint("ck_work_order_events_shape", "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake' AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL AND from_status <> to_status AND (estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL OR estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND (to_status = 'Closed' OR (to_status = 'ReadyForCollection' AND outcome = 'NotRepaired')))) OR (kind IN ('EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateConfirmed' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateWithdrawn' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateApproved' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind IN ('EstimateDeclined', 'ApprovalSent', 'ApprovalClosed') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL)");
+                            t.HasCheckConstraint("ck_work_order_events_part_movement", "(kind IN ('PartsUsed', 'PartsReturned', 'ShortfallWaived')) = (part_movement_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_work_order_events_shape", "(kind = 'CheckedIn' AND version = 1 AND from_status IS NULL AND to_status = 'Intake' AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'TechnicianAssigned' AND version >= 2 AND technician_before IS DISTINCT FROM technician_after AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'NoteAdded' AND version >= 2 AND note_id IS NOT NULL AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL) OR (kind = 'StatusChanged' AND version >= 2 AND from_status IS NOT NULL AND to_status IS NOT NULL AND from_status <> to_status AND (estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL OR estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND (to_status = 'Closed' OR (to_status = 'ReadyForCollection' AND outcome = 'NotRepaired')))) OR (kind IN ('EstimateDrafted', 'EstimateChanged', 'EstimateDiscarded') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateConfirmed' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateWithdrawn' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind = 'EstimateApproved' AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind IN ('EstimateDeclined', 'ApprovalSent', 'ApprovalClosed') AND version >= 2 AND estimate_number IS NOT NULL AND estimate_version IS NOT NULL AND estimate_currency IS NOT NULL AND estimate_payable_max IS NOT NULL AND counter_device_user_id IS NOT NULL AND estimate_superseded_number IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL) OR (kind IN ('PartsUsed', 'PartsReturned', 'ShortfallWaived') AND version >= 2 AND estimate_number IS NULL AND estimate_version IS NULL AND estimate_currency IS NULL AND estimate_payable_max IS NULL AND estimate_superseded_number IS NULL AND counter_device_user_id IS NULL AND from_status IS NULL AND to_status IS NULL AND technician_before IS NULL AND technician_after IS NULL AND outcome IS NULL AND note_id IS NULL)");
 
                             t.HasCheckConstraint("ck_work_order_events_statuses", "(from_status IS NULL OR from_status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed')) AND (to_status IS NULL OR to_status IN ('Intake', 'Diagnosing', 'InRepair', 'ReadyForCollection', 'Collected', 'Closed'))");
 
@@ -3225,11 +3570,37 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_estimate_lines_estimates_tenant_id_estimate_id");
 
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_estimate_lines_parts_tenant_id_part_id");
+
                     b.HasOne("SnapFix.Api.Modules.Shops.Domain.ShopService", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "ServiceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_estimate_lines_services_tenant_id_service_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.EstimatePartDemand", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_part_demands_parts_tenant_id_part_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.Estimate", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EstimateId", "WorkOrderId")
+                        .HasPrincipalKey("TenantId", "Id", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_estimate_part_demands_estimates_tenant_id_estimate_id_work_");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Estimates.Domain.PricingTermsChange", b =>
@@ -3250,6 +3621,49 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_users_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.StockBalance", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_balances_parts_tenant_id_part_id");
+                });
+
+            modelBuilder.Entity("SnapFix.Api.Modules.Inventory.Domain.StockMovement", b =>
+                {
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_movements_parts_tenant_id_part_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ConsumptionId", "PartId")
+                        .HasPrincipalKey("TenantId", "Id", "PartId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_stock_movements_stock_movements_tenant_id_consumption_id_pa");
+
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.Estimate", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EstimateId", "WorkOrderId")
+                        .HasPrincipalKey("TenantId", "Id", "WorkOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_stock_movements_estimates_tenant_id_estimate_id_work_order_");
+
+                    b.HasOne("SnapFix.Api.Modules.Estimates.Domain.EstimateLine", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EstimateLineId", "EstimateId")
+                        .HasPrincipalKey("TenantId", "Id", "EstimateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_stock_movements_estimate_lines_tenant_id_estimate_line_id_e");
                 });
 
             modelBuilder.Entity("SnapFix.Api.Modules.Scheduling.Domain.Appointment", b =>
@@ -3402,6 +3816,13 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CounterDeviceUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_work_order_events_asp_net_users_counter_device_user_id");
+
+                    b.HasOne("SnapFix.Api.Modules.Inventory.Domain.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "PartMovementId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_work_order_events_stock_movements_tenant_id_part_movement_id");
 
                     b.HasOne("SnapFix.Api.Modules.WorkOrders.Domain.WorkOrder", null)
                         .WithMany()

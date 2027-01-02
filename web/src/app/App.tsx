@@ -17,6 +17,8 @@ import { HoursPage } from "../features/hours/HoursPage";
 import { ServicesPage } from "../features/services/ServicesPage";
 import { ProfilePage } from "../features/shop/ProfilePage";
 import { SimulatorRoute } from "../features/simulator/SimulatorPage";
+import { PartPage } from "../features/stock/PartPage";
+import { StockPage } from "../features/stock/StockPage";
 import { ShopHomePage } from "../features/shop/ShopHomePage";
 
 export function App() {
@@ -32,6 +34,8 @@ export function App() {
         <Route path="/bookings" element={<BookingsPage />} />
         <Route path="/work-orders" element={<WorkOrdersPage />} />
         <Route path="/work-orders/:id" element={<WorkOrderPage />} />
+        <Route path="/stock" element={<StockPage />} />
+        <Route path="/stock/:id" element={<PartPage />} />
         <Route path="/availability" element={<AvailabilityPage />} />
         <Route path="/settings/profile" element={<ProfilePage />} />
         <Route path="/settings/hours" element={<HoursPage />} />
