@@ -26,12 +26,14 @@ public sealed record PartResponse(
 
 /// <summary>A receipt. Staff enter the quantity and the unit cost; the response never returns the cost to staff (ADR 0027, R11).</summary>
 public sealed record ReceiveStockRequest(
+    [property: JsonRequired, Description("The form's one-time ID. The same change sent again with it is recorded once.")] Guid SubmissionId,
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] Guid PartId,
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity,
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] decimal UnitCost);
 
 /// <summary>A count correction or write-off. Owner only. Adjustments that add stock carry the unit cost the owner enters.</summary>
 public sealed record AdjustStockRequest(
+    [property: JsonRequired, Description("The form's one-time ID. The same change sent again with it is recorded once.")] Guid SubmissionId,
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity,
     [property: JsonRequired] string Reason,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? UnitCost);

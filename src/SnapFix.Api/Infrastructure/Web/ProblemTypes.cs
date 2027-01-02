@@ -126,6 +126,9 @@ public static class ProblemTypes
     /// <summary>The quantity is more than the stock that can leave: on hand less what is reserved (ADR 0027, AC-C).</summary>
     public const string InsufficientStock = "urn:snapfix:problem:insufficient-stock";
 
+    /// <summary>The stock change's one-time ID was already used for a different change, so nothing was written (ADR 0027, C1).</summary>
+    public const string SubmissionReused = "urn:snapfix:problem:submission-reused";
+
     /// <summary>
     /// Approved parts are missing. The repair cannot start until each is reserved, used or waived, and a part can be used only once it is
     /// reserved (ADR 0027, decisions 6 and 12).

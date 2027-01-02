@@ -186,6 +186,27 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Only_a_shelf_change_carries_a_submission_and_each_one_is_recorded_once()
+    {
+        await using var shop = await PartShop.StartAsync(fixture);
+        var row = await MovementAsync(shop);
+
+        foreach (var kind in new[] { "Receipt", "AdjustIn", "AdjustOut", "WriteOff" })
+        {
+            // The shop's rows from before the ID existed have none, and any number of them may.
+            await shop.Shop.SqlAsync(row.Of(kind).Insert());
+            var submitted = row.Of(kind) with { Submission = Guid.NewGuid() };
+            await shop.Shop.SqlAsync(submitted.Insert());
+            await ExpectAsync(shop, "ux_stock_movements_submission", (submitted with { Quantity = 2 }).Insert());
+        }
+
+        foreach (var kind in new[] { "Reserve", "Release", "Waive", "Consume", "Return" })
+        {
+            await ExpectAsync(shop, "ck_stock_movements_submission", (row.Of(kind) with { Submission = Guid.NewGuid() }).Insert());
+        }
+    }
+
+    [Fact]
     public async Task A_movement_refers_to_one_shop_one_work_order_and_one_part_throughout()
     {
         await using var shop = await PartShop.StartAsync(fixture);
@@ -328,6 +349,8 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
 
         public string[] Links { get; init; } = [];
 
+        public Guid? Submission { get; init; }
+
         /// <summary>A valid row of the kind.</summary>
         public Movement Of(string kind) => this with
         {
@@ -354,11 +377,11 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
             string Link(string column, Guid id) => Links.Contains(column) ? $"'{id}'" : "NULL";
             return $"""
                 INSERT INTO stock_movements (id, tenant_id, part_id, kind, quantity, unit_cost, value_delta, value_after, on_hand_after,
-                    reason, actor_user_id, occurred_at, work_order_id, estimate_id, estimate_line_id, consumption_id)
+                    reason, actor_user_id, occurred_at, work_order_id, estimate_id, estimate_line_id, consumption_id, submission_id)
                 VALUES (gen_random_uuid(), '{Tenant}', '{Part}', '{Kind}', {Quantity}, {UnitCost ?? "NULL"}, {ValueDelta}, {After},
                     {(Reason is null ? "NULL" : $"'{Reason}'")}, {(Actor is null ? "NULL" : $"'{Actor}'")}, now(),
                     {Link("work_order_id", WorkOrder)}, {Link("estimate_id", Estimate)}, {Link("estimate_line_id", Line)},
-                    {Link("consumption_id", Consumption)})
+                    {Link("consumption_id", Consumption)}, {(Submission is null ? "NULL" : $"'{Submission}'")})
                 """;
         }
     }

@@ -22,8 +22,9 @@ internal sealed class StockFillJob(AppDbContext db, ITenantContext tenant, IWork
         Task.FromResult<JobCompletion>(ct => FillAsync(job.SubjectId, ct));
 
     /// <summary>
-    /// Nothing to record: the shortfall is still stored, and it still blocks its repair. The owner sees the dead job and can only mark it
-    /// handled (ADR 0020); the next receipt, count, return or release of the part asks for a new fill.
+    /// Nothing to record: the shortfall is still stored, and it still blocks its repair. The owner sees the dead job and may retry it,
+    /// which is safe because a fill may always be repeated (ADR 0027, C2). The next receipt, count, return or release of the part also asks
+    /// for a new fill.
     /// </summary>
     public Task<JobCompletion> DeadLetterAsync(JobContext job, CancellationToken cancellationToken) =>
         Task.FromResult<JobCompletion>(_ => Task.CompletedTask);

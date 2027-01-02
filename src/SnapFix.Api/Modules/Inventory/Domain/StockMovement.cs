@@ -44,7 +44,7 @@ public sealed class StockMovement : ITenantOwned
     private StockMovement(
         Guid id, Guid tenantId, Guid partId, StockMovementKind kind, int quantity, decimal? unitCost, decimal valueDelta,
         decimal valueAfter, int onHandAfter, string? reason, Guid? actorUserId, DateTimeOffset occurredAt,
-        Guid? workOrderId, Guid? estimateId, Guid? estimateLineId, Guid? consumptionId)
+        Guid? workOrderId, Guid? estimateId, Guid? estimateLineId, Guid? consumptionId, Guid? submissionId)
     {
         Id = id;
         TenantId = tenantId;
@@ -62,6 +62,7 @@ public sealed class StockMovement : ITenantOwned
         EstimateId = estimateId;
         EstimateLineId = estimateLineId;
         ConsumptionId = consumptionId;
+        SubmissionId = submissionId;
     }
 
     public Guid Id { get; private set; }
@@ -107,17 +108,38 @@ public sealed class StockMovement : ITenantOwned
     /// <summary>The consumption a return reverses (ADR 0027, F14). Null for every other kind.</summary>
     public Guid? ConsumptionId { get; private set; }
 
-    public static StockMovement Receipt(StockBalance before, Guid partId, int quantity, decimal unitCost, Guid actor, DateTimeOffset now) =>
-        Create(before, partId, StockMovementKind.Receipt, quantity, unitCost, reason: null, actor, now);
+    /// <summary>
+    /// The one-time ID of the form that asked for a change to the shelf, unique in the shop (ADR 0027, C1). Null for every other kind, and
+    /// for a change recorded before the ID existed.
+    /// </summary>
+    public Guid? SubmissionId { get; private set; }
 
-    public static StockMovement AdjustIn(StockBalance before, Guid partId, int quantity, decimal unitCost, string reason, Guid actor, DateTimeOffset now) =>
-        Create(before, partId, StockMovementKind.AdjustIn, quantity, unitCost, reason, actor, now);
+    /// <summary>
+    /// Applies a change to the shelf to the balance and records it. The caller holds the balance's lock, and the change has passed the
+    /// stock rules (the database refuses anything that would break them).
+    /// </summary>
+    public static StockMovement Shelf(StockBalance balance, ShelfChange change, DateTimeOffset now)
+    {
+        var before = balance.Value;
+        if (change.AddsStock)
+        {
+            balance.Receive(change.Quantity, change.UnitCost!.Value);
+        }
+        else
+        {
+            balance.Remove(change.Quantity);
+        }
 
-    public static StockMovement AdjustOut(StockBalance before, Guid partId, int quantity, string reason, Guid actor, DateTimeOffset now) =>
-        Create(before, partId, StockMovementKind.AdjustOut, quantity, unitCost: null, reason, actor, now);
+        return new StockMovement(
+            Guid.CreateVersion7(), balance.TenantId, change.PartId, change.Kind, change.Quantity, change.UnitCost, balance.Value - before,
+            balance.Value, balance.OnHand, change.Reason, change.ActorUserId, now, workOrderId: null, estimateId: null,
+            estimateLineId: null, consumptionId: null, change.SubmissionId);
+    }
 
-    public static StockMovement WriteOff(StockBalance before, Guid partId, int quantity, string reason, Guid actor, DateTimeOffset now) =>
-        Create(before, partId, StockMovementKind.WriteOff, quantity, unitCost: null, reason, actor, now);
+    /// <summary>Whether this movement is the record of exactly this change, so that asking for it again is a repeat.</summary>
+    public bool Records(ShelfChange change) =>
+        (SubmissionId, Kind, PartId, Quantity, UnitCost, Reason, ActorUserId)
+        == (change.SubmissionId, change.Kind, change.PartId, change.Quantity, change.UnitCost, change.Reason, change.ActorUserId);
 
     /// <summary>A reservation the balance has already made (<see cref="StockBalance.Reserve"/>). The quantity is the amount reserved.</summary>
     public static StockMovement Reserved(
@@ -142,7 +164,7 @@ public sealed class StockMovement : ITenantOwned
         var removed = balance.Consume(quantity);
         return new StockMovement(
             Guid.CreateVersion7(), balance.TenantId, partId, StockMovementKind.Consume, quantity, unitCost, -removed, balance.Value,
-            balance.OnHand, reason: null, actor, now, workOrderId, estimateId, estimateLineId, consumptionId: null);
+            balance.OnHand, reason: null, actor, now, workOrderId, estimateId, estimateLineId, consumptionId: null, submissionId: null);
     }
 
     /// <summary>
@@ -171,7 +193,7 @@ public sealed class StockMovement : ITenantOwned
         return new StockMovement(
             Guid.CreateVersion7(), balance.TenantId, consumption.PartId, StockMovementKind.Return, quantity, consumption.UnitCost, value,
             balance.Value, balance.OnHand, reason, actor, now, consumption.WorkOrderId, consumption.EstimateId,
-            consumption.EstimateLineId, consumption.Id);
+            consumption.EstimateLineId, consumption.Id, submissionId: null);
     }
 
     private static StockMovement Linked(
@@ -179,27 +201,5 @@ public sealed class StockMovement : ITenantOwned
         Guid? actor, DateTimeOffset now) =>
         new(
             Guid.CreateVersion7(), balance.TenantId, partId, kind, quantity, unitCost: null, valueDelta: 0m, balance.Value,
-            balance.OnHand, reason, actor, now, workOrderId, estimateId, estimateLineId: null, consumptionId: null);
-
-    /// <summary>
-    /// Applies the change to the balance and records it. The balance must be locked by the caller, and the change must already have
-    /// passed the stock rules (the database refuses anything that would break them).
-    /// </summary>
-    private static StockMovement Create(
-        StockBalance balance, Guid partId, StockMovementKind kind, int quantity, decimal? unitCost, string? reason, Guid? actor, DateTimeOffset now)
-    {
-        var before = balance.Value;
-        if (kind is StockMovementKind.Receipt or StockMovementKind.AdjustIn)
-        {
-            balance.Receive(quantity, unitCost!.Value);
-        }
-        else
-        {
-            balance.Remove(quantity);
-        }
-
-        return new StockMovement(
-            Guid.CreateVersion7(), balance.TenantId, partId, kind, quantity, unitCost, balance.Value - before, balance.Value,
-            balance.OnHand, reason, actor, now, workOrderId: null, estimateId: null, estimateLineId: null, consumptionId: null);
-    }
+            balance.OnHand, reason, actor, now, workOrderId, estimateId, estimateLineId: null, consumptionId: null, submissionId: null);
 }

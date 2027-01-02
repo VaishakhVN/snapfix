@@ -241,7 +241,7 @@ public sealed class StockInterleavingTests(IntegrationFixture fixture)
     }
 
     private static Task<HttpResponseMessage> CountDownAsync(PartShop shop, Guid part, int quantity) =>
-        shop.Owner.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/count-down", new AdjustStockRequest(quantity, "Counted", null), Ct);
+        shop.Owner.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/count-down", new AdjustStockRequest(Guid.NewGuid(), quantity, "Counted", null), Ct);
 
     /// <summary>
     /// Holds the row until each request has queued behind it, in the given order, and then lets them go. PostgreSQL grants a row to its

@@ -18,6 +18,7 @@ public enum InventoryRefusal
     PartArchived,
     InsufficientStock,
     TooMuchStock,
+    SubmissionReused,
     ListFull,
 }
 
@@ -162,78 +163,65 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
         }
     }
 
-    /// <summary>Receives goods: on hand rises and the average is recomputed (ADR 0027, decisions 2 and 8). Refused for an archived part.</summary>
-    public async Task<InventoryResult<(Part Part, StockBalance Balance)>> ReceiveAsync(
-        Guid partId, int quantity, decimal unitCost, Guid actorUserId, CancellationToken ct)
-    {
-        if (!await db.Parts.AnyAsync(p => p.Id == partId, ct))
-        {
-            return InventoryResult.Refused<(Part, StockBalance)>(InventoryRefusal.NotFound);
-        }
-
-        var balance = await StockBalanceLock.LockAsync(db, tenant.TenantId, partId, ct);
-        var part = await db.Parts.SingleAsync(p => p.Id == partId, ct);
-        if (part.IsArchived)
-        {
-            return InventoryResult.Refused<(Part, StockBalance)>(InventoryRefusal.PartArchived);
-        }
-
-        if (balance.OnHand > StockLimits.MaxOnHand - quantity)
-        {
-            return InventoryResult.Refused<(Part, StockBalance)>(InventoryRefusal.TooMuchStock);
-        }
-
-        db.StockMovements.Add(StockMovement.Receipt(balance, partId, quantity, unitCost, actorUserId, time.GetUtcNow()));
-        await db.SaveChangesAsync(ct);
-
-        // New stock may cover a shortfall of an approved estimate. The fill runs in a job of this transaction (ADR 0027, D14).
-        await jobs.EnqueueAsync(StockFill.Kind, partId, orderingKey: null, delay: TimeSpan.Zero, ct);
-        return InventoryResult.Success((part, balance));
-    }
-
-    /// <summary>A count correction upward. The owner enters the unit cost of the units found (ADR 0027, F6).</summary>
-    public Task<InventoryResult<StockBalance>> AdjustUpAsync(Guid partId, int quantity, decimal unitCost, string reason, Guid actorUserId, CancellationToken ct) =>
-        ChangeAsync(partId, quantity, takesOut: false, balance => StockMovement.AdjustIn(balance, partId, quantity, unitCost, reason, actorUserId, time.GetUtcNow()), ct);
-
-    /// <summary>A count correction downward, or a write-off. Refused if it would take on hand below what is reserved (AC-C).</summary>
-    public Task<InventoryResult<StockBalance>> AdjustDownAsync(Guid partId, int quantity, string reason, Guid actorUserId, CancellationToken ct) =>
-        ChangeAsync(partId, quantity, takesOut: true, balance => StockMovement.AdjustOut(balance, partId, quantity, reason, actorUserId, time.GetUtcNow()), ct);
-
-    public Task<InventoryResult<StockBalance>> WriteOffAsync(Guid partId, int quantity, string reason, Guid actorUserId, CancellationToken ct) =>
-        ChangeAsync(partId, quantity, takesOut: true, balance => StockMovement.WriteOff(balance, partId, quantity, reason, actorUserId, time.GetUtcNow()), ct);
-
     /// <summary>
-    /// Shared path for every change that takes stock out or puts it in. The quantity check runs under the balance lock. A
-    /// downward change must leave on hand at or above what is reserved; the database refuses the rest.
+    /// Records a receipt, a count correction or a write-off once, and returns the stock as it is now (ADR 0027, decisions 2, 3 and 8, and
+    /// C1). Only a receipt is refused for an archived part. Stock that goes out must leave on hand at or above what is reserved (AC-C).
     /// </summary>
-    private async Task<InventoryResult<StockBalance>> ChangeAsync(
-        Guid partId, int quantity, bool takesOut, Func<StockBalance, StockMovement> change, CancellationToken ct)
+    public async Task<InventoryResult<(Part Part, StockBalance Balance)>> RecordAsync(ShelfChange change, CancellationToken ct)
     {
-        if (!await db.Parts.AnyAsync(p => p.Id == partId, ct))
+        if (!await db.Parts.AnyAsync(p => p.Id == change.PartId, ct))
         {
-            return InventoryResult.Refused<StockBalance>(InventoryRefusal.NotFound);
+            return Refused(InventoryRefusal.NotFound);
         }
 
-        var balance = await StockBalanceLock.LockAsync(db, tenant.TenantId, partId, ct);
-        if (takesOut && quantity > balance.Available)
+        var balance = await StockBalanceLock.LockAsync(db, tenant.TenantId, change.PartId, ct);
+        var part = await db.Parts.SingleAsync(p => p.Id == change.PartId, ct);
+
+        // A repeat is answered before any rule is judged. The first request was accepted, and the stock or the part may have changed
+        // since, for example because that very change used the room that was left.
+        var recorded = await db.StockMovements.AsNoTracking()
+            .SingleOrDefaultAsync(m => m.TenantId == tenant.TenantId && m.SubmissionId == change.SubmissionId, ct);
+        if (recorded is not null)
         {
-            return InventoryResult.Refused<StockBalance>(InventoryRefusal.InsufficientStock);
+            return recorded.Records(change) ? InventoryResult.Success((part, balance)) : Refused(InventoryRefusal.SubmissionReused);
         }
 
-        if (!takesOut && balance.OnHand > StockLimits.MaxOnHand - quantity)
+        if (change.Kind == StockMovementKind.Receipt && part.IsArchived)
         {
-            return InventoryResult.Refused<StockBalance>(InventoryRefusal.TooMuchStock);
+            return Refused(InventoryRefusal.PartArchived);
         }
 
-        db.StockMovements.Add(change(balance));
-        await db.SaveChangesAsync(ct);
-        if (!takesOut)
+        if (!change.AddsStock && change.Quantity > balance.Available)
         {
-            // An upward count frees the shortfalls of approved estimates, as a receipt does.
-            await jobs.EnqueueAsync(StockFill.Kind, partId, orderingKey: null, delay: TimeSpan.Zero, ct);
+            return Refused(InventoryRefusal.InsufficientStock);
         }
 
-        return InventoryResult.Success(balance);
+        if (change.AddsStock && balance.OnHand > StockLimits.MaxOnHand - change.Quantity)
+        {
+            return Refused(InventoryRefusal.TooMuchStock);
+        }
+
+        db.StockMovements.Add(StockMovement.Shelf(balance, change, time.GetUtcNow()));
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException error) when (IsUniqueViolation(error, "ux_stock_movements_submission"))
+        {
+            // The ID was used for another part at the same moment. That request held another part's lock, so only the index sees both.
+            return Refused(InventoryRefusal.SubmissionReused);
+        }
+
+        if (change.AddsStock)
+        {
+            // New stock may cover a shortfall of an approved estimate. The fill runs in a job of this transaction (ADR 0027, D14).
+            await jobs.EnqueueAsync(StockFill.Kind, change.PartId, orderingKey: null, delay: TimeSpan.Zero, ct);
+        }
+
+        return InventoryResult.Success((part, balance));
+
+        static InventoryResult<(Part, StockBalance)> Refused(InventoryRefusal refusal) =>
+            InventoryResult.Refused<(Part, StockBalance)>(refusal);
     }
 
     private static bool IsUniqueViolation(DbUpdateException error, string constraint) =>

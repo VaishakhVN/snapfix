@@ -6309,12 +6309,18 @@
       },
       "AdjustStockRequest": {
         "required": [
+          "submissionId",
           "quantity",
           "reason",
           "unitCost"
         ],
         "type": "object",
         "properties": {
+          "submissionId": {
+            "type": "string",
+            "description": "The form's one-time ID. The same change sent again with it is recorded once.",
+            "format": "uuid"
+          },
           "quantity": {
             "type": "integer",
             "format": "int32"
@@ -9293,12 +9299,18 @@
       },
       "ReceiveStockRequest": {
         "required": [
+          "submissionId",
           "partId",
           "quantity",
           "unitCost"
         ],
         "type": "object",
         "properties": {
+          "submissionId": {
+            "type": "string",
+            "description": "The form's one-time ID. The same change sent again with it is recorded once.",
+            "format": "uuid"
+          },
           "partId": {
             "type": "string",
             "format": "uuid"

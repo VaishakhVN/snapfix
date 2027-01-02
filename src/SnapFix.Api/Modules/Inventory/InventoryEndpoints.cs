@@ -124,19 +124,20 @@ public static class InventoryEndpoints
     internal static async Task<Results<Ok<StockLevelResponse>, ValidationProblem, ProblemHttpResult>> Receive(
         ReceiveStockRequest request, InventoryCommands commands, ClaimsPrincipal user, CancellationToken ct)
     {
-        var errors = StockErrors(request.Quantity, request.UnitCost);
+        var errors = StockErrors(request.SubmissionId, request.Quantity, request.UnitCost);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        var result = await commands.ReceiveAsync(request.PartId, request.Quantity, request.UnitCost, UserId(user), ct);
+        var result = await commands.RecordAsync(
+            ShelfChange.Receipt(request.SubmissionId, request.PartId, request.Quantity, request.UnitCost, UserId(user)), ct);
         if (!result.Succeeded)
         {
             return Refusal(result.Refusal!.Value);
         }
 
-        var (part, balance) = result.Value!;
+        var (part, balance) = result.Value;
         return TypedResults.Ok(ToStaffLevel(part, balance));
     }
 
@@ -208,58 +209,42 @@ public static class InventoryEndpoints
         return TypedResults.Ok(ToPart(result.Value!));
     }
 
-    internal static async Task<Results<Ok<OwnerStockLevelResponse>, ValidationProblem, ProblemHttpResult>> CountUp(
-        Guid id, AdjustStockRequest request, InventoryCommands commands, AppDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    internal static Task<Results<Ok<OwnerStockLevelResponse>, ValidationProblem, ProblemHttpResult>> CountUp(
+        Guid id, AdjustStockRequest request, InventoryCommands commands, ClaimsPrincipal user, CancellationToken ct) =>
+        AdjustAsync(
+            request, requireCost: true,
+            reason => ShelfChange.CountUp(request.SubmissionId, id, request.Quantity, request.UnitCost!.Value, reason, UserId(user)), commands, ct);
+
+    internal static Task<Results<Ok<OwnerStockLevelResponse>, ValidationProblem, ProblemHttpResult>> CountDown(
+        Guid id, AdjustStockRequest request, InventoryCommands commands, ClaimsPrincipal user, CancellationToken ct) =>
+        AdjustAsync(
+            request, requireCost: false,
+            reason => ShelfChange.CountDown(request.SubmissionId, id, request.Quantity, reason, UserId(user)), commands, ct);
+
+    internal static Task<Results<Ok<OwnerStockLevelResponse>, ValidationProblem, ProblemHttpResult>> WriteOff(
+        Guid id, AdjustStockRequest request, InventoryCommands commands, ClaimsPrincipal user, CancellationToken ct) =>
+        AdjustAsync(
+            request, requireCost: false,
+            reason => ShelfChange.WriteOff(request.SubmissionId, id, request.Quantity, reason, UserId(user)), commands, ct);
+
+    /// <summary>Checks the owner's entry, then records the change that <paramref name="change"/> makes of it and its trimmed reason.</summary>
+    private static async Task<Results<Ok<OwnerStockLevelResponse>, ValidationProblem, ProblemHttpResult>> AdjustAsync(
+        AdjustStockRequest request, bool requireCost, Func<string, ShelfChange> change, InventoryCommands commands, CancellationToken ct)
     {
-        var errors = AdjustErrors(request, requireCost: true);
+        var errors = AdjustErrors(request, requireCost);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        var result = await commands.AdjustUpAsync(id, request.Quantity, request.UnitCost!.Value, request.Reason.Trim(), UserId(user), ct);
+        var result = await commands.RecordAsync(change(request.Reason.Trim()), ct);
         if (!result.Succeeded)
         {
             return Refusal(result.Refusal!.Value);
         }
 
-        return await OwnerLevelAsync(db, id, result.Value!, ct);
-    }
-
-    internal static async Task<Results<Ok<OwnerStockLevelResponse>, ValidationProblem, ProblemHttpResult>> CountDown(
-        Guid id, AdjustStockRequest request, InventoryCommands commands, AppDbContext db, ClaimsPrincipal user, CancellationToken ct)
-    {
-        var errors = AdjustErrors(request, requireCost: false);
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-
-        var result = await commands.AdjustDownAsync(id, request.Quantity, request.Reason.Trim(), UserId(user), ct);
-        if (!result.Succeeded)
-        {
-            return Refusal(result.Refusal!.Value);
-        }
-
-        return await OwnerLevelAsync(db, id, result.Value!, ct);
-    }
-
-    internal static async Task<Results<Ok<OwnerStockLevelResponse>, ValidationProblem, ProblemHttpResult>> WriteOff(
-        Guid id, AdjustStockRequest request, InventoryCommands commands, AppDbContext db, ClaimsPrincipal user, CancellationToken ct)
-    {
-        var errors = AdjustErrors(request, requireCost: false);
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-
-        var result = await commands.WriteOffAsync(id, request.Quantity, request.Reason.Trim(), UserId(user), ct);
-        if (!result.Succeeded)
-        {
-            return Refusal(result.Refusal!.Value);
-        }
-
-        return await OwnerLevelAsync(db, id, result.Value!, ct);
+        var (part, balance) = result.Value;
+        return TypedResults.Ok(ToOwnerLevel(part, balance));
     }
 
     /// <summary>The movement history of one part, newest first, with cost and with who made each change. Owner only.</summary>
@@ -312,13 +297,6 @@ public static class InventoryEndpoints
         new(part.Id, part.Sku, part.Name, balance?.OnHand ?? 0, balance?.Reserved ?? 0, balance?.Available ?? 0, part.ReorderLevel,
             IsLow(part, balance), balance?.Value ?? 0m, balance?.AverageCost ?? 0m);
 
-    private static async Task<Ok<OwnerStockLevelResponse>> OwnerLevelAsync(AppDbContext db, Guid id, StockBalance balance, CancellationToken ct)
-    {
-        // The part is read again so the response carries its current name and reorder level.
-        var part = await db.Parts.AsNoTracking().SingleAsync(p => p.Id == id, ct);
-        return TypedResults.Ok(ToOwnerLevel(part, balance));
-    }
-
     private static PartResponse ToPart(Part part) =>
         new(part.Id, part.Sku, part.Name, part.ReorderLevel, part.Version, part.IsArchived);
 
@@ -339,9 +317,14 @@ public static class InventoryEndpoints
     }
 
     /// <summary>What is wrong with a quantity and, where there is one, a unit cost. The problem names the limits, never the amounts.</summary>
-    private static Dictionary<string, string[]> StockErrors(int quantity, decimal? unitCost)
+    private static Dictionary<string, string[]> StockErrors(Guid submissionId, int quantity, decimal? unitCost)
     {
         var errors = new Dictionary<string, string[]>();
+        if (submissionId == Guid.Empty)
+        {
+            errors["submissionId"] = ["A submission ID is required."];
+        }
+
         if (!StockLimits.IsQuantity(quantity))
         {
             errors["quantity"] = [$"Enter a quantity from 1 to {StockLimits.MaxOnHand}."];
@@ -357,7 +340,7 @@ public static class InventoryEndpoints
 
     private static Dictionary<string, string[]> AdjustErrors(AdjustStockRequest request, bool requireCost)
     {
-        var errors = StockErrors(request.Quantity, request.UnitCost);
+        var errors = StockErrors(request.SubmissionId, request.Quantity, request.UnitCost);
         if (!StockReason.IsValid(request.Reason))
         {
             errors["reason"] = [$"Enter a reason of 1-{StockReason.MaxLength} characters, on one line."];
@@ -393,6 +376,10 @@ public static class InventoryEndpoints
         InventoryRefusal.TooMuchStock => TypedResults.Problem(
             statusCode: StatusCodes.Status409Conflict,
             title: $"A part can have at most {StockLimits.MaxOnHand} units on hand."),
+        InventoryRefusal.SubmissionReused => TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "This entry was already saved with other details. Check the stock before you enter it again.",
+            type: ProblemTypes.SubmissionReused),
         InventoryRefusal.ListFull => ListLimits.Reached("active parts", ListLimits.ActiveParts),
         _ => throw new ArgumentOutOfRangeException(nameof(refusal)),
     };

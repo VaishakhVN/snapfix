@@ -72,12 +72,12 @@ public sealed class StockValuationTests
             {
                 // Odd unit costs, so the per-receipt rounding actually happens.
                 var cost = Math.Round((decimal)random.NextDouble() * 9.9999m, 4, MidpointRounding.ToEven) + 0.0001m;
-                movements.Add(StockMovement.Receipt(balance, partId, random.Next(1, 40), cost, actor, now));
+                movements.Add(StockMovement.Shelf(balance, ShelfChange.Receipt(Guid.NewGuid(), partId, random.Next(1, 40), cost, actor), now));
             }
             else
             {
                 var quantity = random.Next(1, balance.OnHand + 1);
-                movements.Add(StockMovement.WriteOff(balance, partId, quantity, "Test", actor, now));
+                movements.Add(StockMovement.Shelf(balance, ShelfChange.WriteOff(Guid.NewGuid(), partId, quantity, "Test", actor), now));
             }
         }
 
@@ -92,7 +92,8 @@ public sealed class StockValuationTests
     public void A_receipt_movement_records_the_cost_its_value_and_the_stock_after_it()
     {
         var balance = StockBalance.Empty(Guid.NewGuid(), Guid.NewGuid());
-        var movement = StockMovement.Receipt(balance, Guid.NewGuid(), 4, 1.25m, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        var movement = StockMovement.Shelf(
+            balance, ShelfChange.Receipt(Guid.NewGuid(), Guid.NewGuid(), 4, 1.25m, Guid.NewGuid()), DateTimeOffset.UnixEpoch);
 
         Assert.Equal(StockMovementKind.Receipt, movement.Kind);
         Assert.Equal(1.25m, movement.UnitCost);
@@ -106,7 +107,8 @@ public sealed class StockValuationTests
     {
         var balance = StockBalance.Empty(Guid.NewGuid(), Guid.NewGuid());
         balance.Receive(4, 2m);
-        var movement = StockMovement.WriteOff(balance, Guid.NewGuid(), 1, "Dropped", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        var movement = StockMovement.Shelf(
+            balance, ShelfChange.WriteOff(Guid.NewGuid(), Guid.NewGuid(), 1, "Dropped", Guid.NewGuid()), DateTimeOffset.UnixEpoch);
 
         Assert.Null(movement.UnitCost);
         Assert.Equal(-2m, movement.ValueDelta);

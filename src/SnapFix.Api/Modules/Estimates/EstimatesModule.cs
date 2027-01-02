@@ -20,7 +20,7 @@ public static class EstimatesModule
         services.AddScoped<PartUseCommands>();
         services.AddScoped<WorkOrderPartsView>();
         services.AddScoped<IPartDemands, PartDemands>();
-        services.AddJobHandler<StockFillJob>(StockFill.Kind, label: "Stock fill");
+        services.AddJobHandler<StockFillJob>(StockFill.Kind, manualAction: JobManualAction.Retry, label: "Stock fill");
         return services;
     }
 }

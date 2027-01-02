@@ -106,7 +106,7 @@ Requirements: docs/plan.md.
   on every request (`ShopSignInManager`); a temporary staff password admits only the session and the password change. The security stamp is checked on every request (`ValidationInterval` zero): do not cache it. Password
   changes are rate limited per account, never per address. Security events log IDs only.
 - Jobs (ADR 0020): `/api/jobs` is owner-only and platform-scoped: name the shop from the cookie in every statement. Only a
-  photo clean-up is retried by hand; any other dead job is only marked handled, never resent. Each action is one conditional
+  photo clean-up or a stock fill is retried by hand; any other dead job is only marked handled, never resent. Each action is one conditional
   UPDATE, logged after it commits. Retention never touches unfinished, leased or unresolved dead jobs. A stuck runner never
   fails readiness.
 - Shops (ADR 0021): only `admin deactivate-shop`/`activate-shop` change `is_active`. Deactivating replaces every stamp and
@@ -120,6 +120,8 @@ Requirements: docs/plan.md.
   reserved for its work order, within what was approved over all its revisions; a return names the use it reverses; an owner's waiver
   opens the repair gate and nothing else: no stock, and nothing is used against it. Repair does not start with a shortfall. Costs are
   for owners: never in a work order, estimate, counter or other staff response. Keep four decimals; round only what is shown.
+  A receipt, count or write-off carries its form's one-time `submissionId`: under the part's lock a repeat is answered before any
+  rule, and the same ID with anything different is refused. The web form keeps the ID and its fields until an answer arrives.
 - Sign-in keys and limits (ADR 0023): in production the Data Protection keys are encrypted with their own certificate
   (`signin-keys.pfx`, never the HTTPS one); at start the API removes any key not encrypted to it. Never log, back up or
   commit the certificate or `SNAPFIX_SIGNIN_KEY_PASSWORD`. Sign-ins are limited per normalised account (bounded, keyed

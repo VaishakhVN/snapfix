@@ -10,6 +10,7 @@ using SnapFix.Api.Modules.Estimates;
 using SnapFix.Api.Modules.Estimates.Contracts;
 using SnapFix.Api.Modules.Inventory;
 using SnapFix.Api.Modules.Inventory.Contracts;
+using SnapFix.Api.Modules.Inventory.Domain;
 using SnapFix.IntegrationTests.Estimates;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Scheduling;
@@ -80,12 +81,12 @@ internal sealed class PartShop : IAsyncDisposable
 
     public static async Task ReceiveAsync(ApiClient who, Guid part, int quantity, decimal unitCost) =>
         await ApprovalScenario.ExpectOkAsync<StockLevelResponse>(
-            await who.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, quantity, unitCost), Ct));
+            await who.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(Guid.NewGuid(), part, quantity, unitCost), Ct));
 
     /// <summary>The owner finds units that the stock did not have.</summary>
     public async Task CountedUpAsync(Guid part, int quantity, decimal unitCost) =>
         await ApprovalScenario.ExpectOkAsync<OwnerStockLevelResponse>(await Owner.Http.PostAsJsonAsync(
-            $"/api/inventory/parts/{part}/count-up", new AdjustStockRequest(quantity, "Found on another shelf", unitCost), Ct));
+            $"/api/inventory/parts/{part}/count-up", new AdjustStockRequest(Guid.NewGuid(), quantity, "Found on another shelf", unitCost), Ct));
 
     /// <summary>
     /// Receives stock and takes back the fill it asked for, in one transaction. This is the state between a receipt and its fill, for as
@@ -96,7 +97,8 @@ internal sealed class PartShop : IAsyncDisposable
         var owner = await IdOfAsync(_fixture, Shop.Account.OwnerEmail);
         await Shop.RunAsync(async services =>
         {
-            Assert.True((await services.GetRequiredService<InventoryCommands>().ReceiveAsync(part, quantity, 2m, owner, Ct)).Succeeded);
+            Assert.True((await services.GetRequiredService<InventoryCommands>()
+                .RecordAsync(ShelfChange.Receipt(Guid.NewGuid(), part, quantity, 2m, owner), Ct)).Succeeded);
             await services.GetRequiredService<AppDbContext>().Database.ExecuteSqlAsync(
                 $"DELETE FROM jobs WHERE tenant_id = {TenantId} AND kind = {StockFill.Kind} AND status = 'Pending'", Ct);
             return true;

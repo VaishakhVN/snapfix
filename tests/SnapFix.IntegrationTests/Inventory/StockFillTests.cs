@@ -6,6 +6,7 @@ using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Estimates;
 using SnapFix.Api.Modules.Inventory;
 using SnapFix.Api.Modules.Inventory.Contracts;
+using SnapFix.Api.Modules.Inventory.Domain;
 using SnapFix.IntegrationTests.Fixtures;
 using static SnapFix.IntegrationTests.WorkOrders.RepairScenario;
 
@@ -31,7 +32,8 @@ public sealed class StockFillTests(IntegrationFixture fixture)
 
         await using (var receipt = await shop.Shop.BeginAsync())
         {
-            var received = await receipt.Scope.ServiceProvider.GetRequiredService<InventoryCommands>().ReceiveAsync(part, 1, 2m, owner, Ct);
+            var received = await receipt.Scope.ServiceProvider.GetRequiredService<InventoryCommands>()
+                .RecordAsync(ShelfChange.Receipt(Guid.NewGuid(), part, 1, 2m, owner), Ct);
             Assert.True(received.Succeeded);
             await receipt.EndAsync(committed);
         }
@@ -52,7 +54,7 @@ public sealed class StockFillTests(IntegrationFixture fixture)
 
         // A counter device brings in no stock, so it causes no fill either.
         await shop.ExpectNothingWrittenAsync(
-            () => device.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, 1, 2m), Ct), HttpStatusCode.Forbidden);
+            () => device.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(Guid.NewGuid(), part, 1, 2m), Ct), HttpStatusCode.Forbidden);
 
         await PartShop.ReceiveAsync(shop.Technician, part, 1, 2m);
         await shop.SettleFillsAsync();
@@ -91,6 +93,36 @@ public sealed class StockFillTests(IntegrationFixture fixture)
 
         await shop.FillAsync(part);
         Assert.Equal(2, (await shop.NeedAsync(work, part)).Reserved);
+        await shop.AssertBalancedAsync();
+    }
+
+    [Fact]
+    public async Task An_owner_may_retry_a_fill_that_failed_for_good_and_it_reserves_what_is_missing_once()
+    {
+        await using var shop = await PartShop.StartAsync(fixture);
+        var part = await shop.PartAsync("FILL-DEAD");
+        var work = await shop.ApprovedAsync((part, 2));
+        await shop.ReceiveWithoutFillAsync(part, 5);
+        var job = Guid.NewGuid();
+        await shop.Shop.SqlAsync($"""
+            INSERT INTO jobs (id, tenant_id, kind, subject_id, status, attempts, created_at, available_at, finished_at)
+            VALUES ('{job}', '{shop.TenantId}', '{StockFill.Kind}', '{part}', 'Dead', 5, now() - interval '1 hour', now() - interval '1 hour', now() - interval '1 minute')
+            """);
+        Task<HttpResponseMessage> ActAsync(ApiClient who, string action) => who.Http.PostAsync($"/api/jobs/{job}/{action}", null, Ct);
+
+        // It is the owner's to retry, and it cannot be put aside: its shortfall is still there (ADR 0027, C2).
+        await shop.ExpectNothingWrittenAsync(() => ActAsync(shop.Technician, "retry"), HttpStatusCode.Forbidden);
+        await shop.ExpectNothingWrittenAsync(() => ActAsync(shop.Owner, "handled"), HttpStatusCode.Conflict);
+        var status = await shop.Owner.Http.GetStringAsync("/api/jobs/status", Ct);
+        Assert.Contains("\"action\":\"Retry\"", status, StringComparison.Ordinal);
+        Assert.Contains("\"label\":\"Stock fill\"", status, StringComparison.Ordinal);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ActAsync(shop.Owner, "retry")).StatusCode);
+        await shop.SettleFillsAsync();
+        Assert.Equal((2, 0), ((await shop.NeedAsync(work, part)).Reserved, (await shop.NeedAsync(work, part)).Shortfall));
+
+        await shop.ExpectNothingWrittenAsync(() => ActAsync(shop.Owner, "retry"), HttpStatusCode.Conflict);
+        Assert.Equal(2, Assert.Single(await shop.MovementsAsync(part), m => m.Kind == "Reserve").Quantity);
         await shop.AssertBalancedAsync();
     }
 

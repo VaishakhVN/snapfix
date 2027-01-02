@@ -2101,6 +2101,10 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("reason");
 
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submission_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -2136,6 +2140,11 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "PartId")
                         .HasDatabaseName("ix_stock_movements_tenant_id_part_id");
 
+                    b.HasIndex("TenantId", "SubmissionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_movements_submission")
+                        .HasFilter("submission_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "ConsumptionId", "PartId")
                         .HasDatabaseName("ix_stock_movements_tenant_id_consumption_id_part_id");
 
@@ -2164,6 +2173,8 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_stock_movements_quantity", "quantity > 0");
 
                             t.HasCheckConstraint("ck_stock_movements_reason", "reason IS NULL OR char_length(reason) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("ck_stock_movements_submission", "submission_id IS NULL OR kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff')");
                         });
                 });
 

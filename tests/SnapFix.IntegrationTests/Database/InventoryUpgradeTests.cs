@@ -20,6 +20,7 @@ public sealed class InventoryUpgradeTests(IntegrationFixture fixture)
     private const string InventoryCore = "20261231000344_M12InventoryCore";
     private const string PartLines = "20261231011044_M12EstimatePartLines";
     private const string Reservations = "20261231015551_M12InventoryReservations";
+    private const string Use = "20270102001838_M12InventoryUse";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -94,6 +95,27 @@ public sealed class InventoryUpgradeTests(IntegrationFixture fixture)
         // The database can go forward again, and has what it had.
         await MigrateAsync(migrator, target: null);
         Assert.Equal(before, await ScalarAsync(app, shop.TenantId, "SELECT string_agg(kind, ',' ORDER BY kind) FROM stock_movements"));
+    }
+
+    [Fact]
+    public async Task The_submission_id_is_added_to_a_stock_history_without_changing_it()
+    {
+        await using var shop = await PartShop.StartAsync(fixture);
+        var part = await shop.PartAsync("ONCE", (3, 2m), (2, 4m));
+        await shop.UsedAsync(await shop.InRepairAsync((part, 2)), part, 1);
+        var (migrator, app) = await CopyAsync(shop.TenantId);
+        const string history = "SELECT jsonb_agg(to_jsonb(m) - 'submission_id' ORDER BY id)::text FROM stock_movements m";
+        const string submissions = "SELECT count(submission_id)::text FROM stock_movements";
+        var before = await ScalarAsync(app, shop.TenantId, history);
+        Assert.Equal("2", await ScalarAsync(app, shop.TenantId, submissions));
+
+        // Back to the version before the ID and forward again. The undo loses only the IDs, and the upgrade invents none.
+        await MigrateAsync(migrator, Use);
+        Assert.Equal(before, await ScalarAsync(app, shop.TenantId, history));
+        await MigrateAsync(migrator, target: null);
+
+        Assert.Equal(before, await ScalarAsync(app, shop.TenantId, history));
+        Assert.Equal("0", await ScalarAsync(app, shop.TenantId, submissions));
     }
 
     private static EstimateLineRequest Work(decimal min, decimal max) => new("Other", null, "Clean the port", 1, min, max, null);

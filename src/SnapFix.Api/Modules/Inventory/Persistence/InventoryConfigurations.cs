@@ -98,6 +98,9 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
             // Only a fill, which a background job makes, has no person behind it, and a fill only reserves.
             table.HasCheckConstraint("ck_stock_movements_actor", "kind = 'Reserve' OR actor_user_id IS NOT NULL");
             table.HasCheckConstraint("ck_stock_movements_after", "on_hand_after >= 0 AND value_after >= 0");
+
+            // Only a change to the shelf comes from a form with a one-time ID. One recorded before the ID existed has none (C1).
+            table.HasCheckConstraint("ck_stock_movements_submission", $"submission_id IS NULL OR kind IN ({ShelfKinds})");
         });
         builder.HasKey(m => m.Id);
         builder.HasOne<Part>().WithMany()
@@ -115,6 +118,12 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
         builder.HasIndex(m => new { m.TenantId, m.WorkOrderId, m.OccurredAt })
             .HasFilter("work_order_id IS NOT NULL")
             .HasDatabaseName("ix_stock_movements_work_order");
+
+        // One form is one change, whichever part it names (ADR 0027, C1).
+        builder.HasIndex(m => new { m.TenantId, m.SubmissionId })
+            .IsUnique()
+            .HasFilter("submission_id IS NOT NULL")
+            .HasDatabaseName("ux_stock_movements_submission");
         builder.Property(m => m.UnitCost).HasPrecision(18, 4);
         builder.Property(m => m.ValueDelta).HasPrecision(18, 4);
         builder.Property(m => m.ValueAfter).HasPrecision(18, 4);

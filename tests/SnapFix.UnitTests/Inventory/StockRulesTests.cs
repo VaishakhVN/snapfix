@@ -75,6 +75,28 @@ public sealed class StockRulesTests
         Assert.Throws<ArgumentOutOfRangeException>(() => StockMovement.Returned(balance, use, 1, 10m, 2, "Too many", Actor, Now));
     }
 
+    [Fact]
+    public void A_shelf_change_is_a_repeat_only_when_nothing_about_it_differs()
+    {
+        var change = ShelfChange.CountUp(Guid.NewGuid(), PartId, 2, 1.5m, "Found", Actor);
+        var recorded = StockMovement.Shelf(Stocked(1, 2m), change, Now);
+
+        // An amount is the same however many decimals it was written with.
+        Assert.True(recorded.Records(change with { UnitCost = 1.50m }));
+        Assert.All(
+            new[]
+            {
+                change with { SubmissionId = Guid.NewGuid() },
+                change with { Kind = StockMovementKind.Receipt },
+                change with { PartId = Guid.NewGuid() },
+                change with { Quantity = 3 },
+                change with { UnitCost = 1.51m },
+                change with { Reason = "found" },
+                change with { ActorUserId = Guid.NewGuid() },
+            },
+            other => Assert.False(recorded.Records(other)));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(7)]
@@ -94,7 +116,7 @@ public sealed class StockRulesTests
             if (draw < 3 || balance.OnHand == 0)
             {
                 var (quantity, cost) = (random.Next(1, 20), random.Next(1, 50_000) / 100m);
-                recorded += StockMovement.Receipt(balance, PartId, quantity, cost, Actor, Now).ValueDelta;
+                recorded += StockMovement.Shelf(balance, ShelfChange.Receipt(Guid.NewGuid(), PartId, quantity, cost, Actor), Now).ValueDelta;
                 exact += quantity * cost;
             }
             else if (draw < 8 || uses.Count == 0)

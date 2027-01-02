@@ -1385,6 +1385,11 @@ export interface components {
         };
         /** @description A count correction or write-off. Owner only. Adjustments that add stock carry the unit cost the owner enters. */
         AdjustStockRequest: {
+            /**
+             * Format: uuid
+             * @description The form's one-time ID. The same change sent again with it is recorded once.
+             */
+            submissionId: string;
             /** Format: int32 */
             quantity: number;
             reason: string;
@@ -2455,6 +2460,11 @@ export interface components {
         };
         /** @description A receipt. Staff enter the quantity and the unit cost; the response never returns the cost to staff (ADR 0027, R11). */
         ReceiveStockRequest: {
+            /**
+             * Format: uuid
+             * @description The form's one-time ID. The same change sent again with it is recorded once.
+             */
+            submissionId: string;
             /** Format: uuid */
             partId: string;
             /** Format: int32 */
