@@ -24,19 +24,21 @@ export function StockPage() {
 
   return (
     <PageLayout>
-      {(stock.isPending || shop.isPending) && <p role="status">Loading the stock…</p>}
-      {((stock.isError && !stock.data) || (shop.isError && !shop.data)) && (
-        <p role="alert">The stock could not be loaded. Reload the page to try again.</p>
-      )}
-      {stock.data && shop.data && (
-        <section className="card" aria-labelledby="stock-title">
-          <h1 id="stock-title">Stock</h1>
-          {stock.isError && <p role="alert">The stock could not be refreshed, so these figures may be old.</p>}
-          <StockList rows={stock.data} isOwner={isOwner} shop={shop.data} />
-        </section>
-      )}
-      {isOwner && <ArchivedParts />}
-      {isOwner && <StockCheckSection />}
+      <div className="stock-page">
+        {(stock.isPending || shop.isPending) && <p role="status">Loading the stock…</p>}
+        {((stock.isError && !stock.data) || (shop.isError && !shop.data)) && (
+          <p role="alert">The stock could not be loaded. Reload the page to try again.</p>
+        )}
+        {stock.data && shop.data && (
+          <section className="card" aria-labelledby="stock-title">
+            <h1 id="stock-title">Stock</h1>
+            {stock.isError && <p role="alert">The stock could not be refreshed, so these figures may be old.</p>}
+            <StockList rows={stock.data} isOwner={isOwner} shop={shop.data} />
+          </section>
+        )}
+        {isOwner && <ArchivedParts />}
+        {isOwner && <StockCheckSection />}
+      </div>
     </PageLayout>
   );
 }
@@ -100,7 +102,7 @@ function StockList({ rows, isOwner, shop }: StockListProps) {
         </section>
       )}
 
-      <div className="stack">
+      <div className="stack stock-search">
         <label htmlFor="stock-search">Find a part by SKU or name</label>
         <input
           id="stock-search"
@@ -129,7 +131,9 @@ function StockList({ rows, isOwner, shop }: StockListProps) {
                 <th scope="col">Low at</th>
                 {isOwner && <th scope="col">Average cost</th>}
                 {isOwner && <th scope="col">Value</th>}
-                <th scope="col">Delivery</th>
+                <th scope="col" className="stock-action">
+                  Delivery
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -147,7 +151,7 @@ function StockList({ rows, isOwner, shop }: StockListProps) {
                   <td>{row.reorderLevel ?? "–"}</td>
                   {isOwner && <td>{amountText(row.averageCost ?? 0, shop.currency, shop.locale)}</td>}
                   {isOwner && <td>{amountText(row.value ?? 0, shop.currency, shop.locale)}</td>}
-                  <td>
+                  <td className="stock-action">
                     <button
                       type="button"
                       className="secondary"

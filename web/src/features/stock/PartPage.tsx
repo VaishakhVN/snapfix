@@ -23,10 +23,12 @@ export function PartPage() {
   const isOwner = useIsOwner();
   return (
     <PageLayout>
-      <p>
-        <Link to="/stock">All stock</Link>
-      </p>
-      {isOwner ? <PartView key={id} id={id} /> : <p className="hint">Only the shop owner can open a part.</p>}
+      <div className="stock-page">
+        <p>
+          <Link to="/stock">All stock</Link>
+        </p>
+        {isOwner ? <PartView key={id} id={id} /> : <p className="hint">Only the shop owner can open a part.</p>}
+      </div>
     </PageLayout>
   );
 }

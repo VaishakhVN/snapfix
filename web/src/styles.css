@@ -611,3 +611,27 @@ label.check,
 .stock-table button {
   padding: 6px 10px;
 }
+
+/* On a phone the figures scroll sideways, and the button to receive a delivery stays in sight. */
+.stock-table .stock-action {
+  position: sticky;
+  right: 0;
+  background: var(--surface);
+}
+
+.stock-table tbody th {
+  min-width: 120px;
+}
+
+.stock-page a {
+  color: var(--accent);
+}
+
+.stock-page .stock-search {
+  margin-top: 16px;
+}
+
+/* An entry that is locked until its answer comes must look locked. */
+.stock-page fieldset:disabled :is(input, select, textarea) {
+  opacity: 0.6;
+}
