@@ -45,6 +45,9 @@ public enum LineKind
 {
     Labour,
     Other,
+
+    /// <summary>A spare part from the shop's catalogue, with its SKU as it stood when the line was written (ADR 0027).</summary>
+    Part,
 }
 
 /// <summary>The status changes ADR 0026 section 6 permits. Anything else is refused, in the domain and in the database.</summary>
@@ -150,6 +153,9 @@ public sealed class Estimate : ITenantOwned
     /// <summary>SHA-256 of the canonical rendering of what was shown (ADR 0026, section 11), lower-case hex.</summary>
     public string? Digest { get; private set; }
 
+    /// <summary>The digest version (ADR 0027, F4). 1 for estimates confirmed before part lines existed; 2 for every new one.</summary>
+    public int DigestVersion { get; private set; } = 1;
+
     public Guid CreatedByUserId { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -189,7 +195,7 @@ public sealed class Estimate : ITenantOwned
     /// </summary>
     public void Confirm(
         Guid confirmedByUserId, DateTimeOffset at, DateTimeOffset validUntil, string currency, TaxTerms terms,
-        EstimateTotals totals, string digest)
+        EstimateTotals totals, string digest, int digestVersion = 1)
     {
         Transition(EstimateStatus.Confirmed);
         ConfirmedByUserId = confirmedByUserId;
@@ -207,6 +213,7 @@ public sealed class Estimate : ITenantOwned
         PayableMin = totals.Payable.Min;
         PayableMax = totals.Payable.Max;
         Digest = digest;
+        DigestVersion = digestVersion;
     }
 
     /// <summary>A re-quote: this confirmed estimate is replaced by the one that was just confirmed. Its record is kept.</summary>
@@ -284,6 +291,8 @@ public sealed class EstimateLine : ITenantOwned
         UnitMax = draft.UnitMax;
         LineMin = draft.UnitMin * draft.Quantity;
         LineMax = draft.UnitMax * draft.Quantity;
+        PartId = draft.PartId;
+        PartSku = draft.PartSku;
     }
 
     public Guid Id { get; private set; }
@@ -314,8 +323,15 @@ public sealed class EstimateLine : ITenantOwned
     public decimal? LineMin { get; private set; }
 
     public decimal? LineMax { get; private set; }
+
+    /// <summary>The catalogue part a part line uses. Null for every other kind (ADR 0027).</summary>
+    public Guid? PartId { get; private set; }
+
+    /// <summary>The part's SKU when the line was written. Never changes: a SKU is immutable (ADR 0027, D17).</summary>
+    public string? PartSku { get; private set; }
 }
 
 /// <summary>A line as it will be stored: validated by <see cref="EstimateRules"/>, with the service's terms already copied.</summary>
 public sealed record LineDraft(
-    LineKind Kind, string Description, Guid? ServiceId, int Quantity, decimal? UnitMin, decimal? UnitMax);
+    LineKind Kind, string Description, Guid? ServiceId, int Quantity, decimal? UnitMin, decimal? UnitMax,
+    Guid? PartId = null, string? PartSku = null);

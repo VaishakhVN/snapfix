@@ -55,4 +55,60 @@ internal static class TenantDatabase
 
         Assert.Fail("The request never waited for the row lock.");
     }
+
+    /// <summary>
+    /// Waits until at least <paramref name="expected"/> sessions are queued behind the blocker, and returns their process IDs. Each request
+    /// must still be running while it waits. The wait is bounded, so a request that never reaches the lock fails the test.
+    /// </summary>
+    public static async Task<int[]> WaitUntilQueuedAsync(
+        this IntegrationFixture fixture, int blocker, int expected, CancellationToken cancellationToken, params Task[] requests)
+    {
+        await using var observer = new NpgsqlConnection(fixture.AppConnectionString());
+        await observer.OpenAsync(cancellationToken);
+        for (var attempt = 0; attempt < 400; attempt++)
+        {
+            var waiting = await WaitersAsync(observer, blocker, cancellationToken);
+            if (waiting.Length >= expected)
+            {
+                return waiting;
+            }
+
+            foreach (var request in requests)
+            {
+                Assert.False(request.IsCompleted, "A request finished without waiting for the lock it was meant to wait for.");
+            }
+
+            await Task.Delay(25, cancellationToken);
+        }
+
+        Assert.Fail($"Expected {expected} request(s) to wait for session {blocker}, but they did not.");
+        return [];
+    }
+
+    /// <summary>
+    /// The sessions queued behind the blocker, directly or through another queued session. PostgreSQL makes a second waiter for a row wait
+    /// on the first waiter, so it reports the first one, not the holder, as its blocker.
+    /// </summary>
+    private static async Task<int[]> WaitersAsync(NpgsqlConnection observer, int blocker, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            WITH RECURSIVE waiters AS (
+                SELECT pid FROM pg_stat_activity WHERE @blocker = ANY (pg_blocking_pids(pid))
+                UNION
+                SELECT a.pid FROM pg_stat_activity a JOIN waiters w ON w.pid = ANY (pg_blocking_pids(a.pid))
+            )
+            SELECT pid FROM waiters ORDER BY pid
+            """,
+            observer);
+        command.Parameters.AddWithValue("blocker", blocker);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var pids = new List<int>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            pids.Add(reader.GetInt32(0));
+        }
+
+        return [.. pids];
+    }
 }

@@ -106,4 +106,33 @@ public sealed class WorkOrderTests
         Assert.Equal(At.AddMinutes(4), work.CollectedAt);
         Assert.Equal(5L, work.Version);
     }
+
+    [Theory]
+    [InlineData(WorkOrderEventKind.PartsUsed)]
+    [InlineData(WorkOrderEventKind.PartsReturned)]
+    [InlineData(WorkOrderEventKind.ShortfallWaived)]
+    public void A_part_change_adds_one_version_and_one_event_that_names_its_movement(WorkOrderEventKind kind)
+    {
+        var work = NewWorkOrder();
+        var (movement, actor) = (Guid.NewGuid(), Guid.NewGuid());
+
+        var change = work.RecordPartChange(kind, movement, actor, At.AddMinutes(1));
+
+        Assert.Equal((kind, 2L, movement, actor), (change.Event.Kind, change.Event.Version, change.Event.PartMovementId, change.Event.ActorUserId));
+        Assert.Equal((2L, WorkOrderStatus.Intake), (work.Version, work.Status));
+    }
+
+    [Theory]
+    [InlineData(WorkOrderEventKind.StatusChanged)]
+    [InlineData(WorkOrderEventKind.NoteAdded)]
+    [InlineData(WorkOrderEventKind.EstimateApproved)]
+    public void Only_a_part_event_is_recorded_as_a_part_change(WorkOrderEventKind kind)
+    {
+        var work = NewWorkOrder();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => work.RecordPartChange(kind, Guid.NewGuid(), Guid.NewGuid(), At));
+        Assert.Throws<ArgumentOutOfRangeException>(() => work.RecordEstimateChange(
+            WorkOrderEventKind.PartsUsed, 1, 1, null, null, null, Guid.NewGuid(), At, null, null));
+        Assert.Equal(1L, work.Version);
+    }
 }

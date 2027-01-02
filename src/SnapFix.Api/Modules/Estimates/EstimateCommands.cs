@@ -4,6 +4,7 @@ using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Estimates.Contracts;
 using SnapFix.Api.Modules.Estimates.Domain;
+using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.Api.Modules.Shops.Contracts;
 using SnapFix.Api.Modules.WorkOrders.Contracts;
 
@@ -50,6 +51,9 @@ internal enum EstimateOutcome
 
     /// <summary>The pilot flags do not allow confirmation here.</summary>
     NotEnabled,
+
+    /// <summary>A part on the draft was archived after it was added, so the estimate could not be approved (ADR 0027, F7).</summary>
+    PartArchived,
 }
 
 /// <param name="Outcome">How the change ended.</param>
@@ -74,6 +78,7 @@ internal sealed class EstimateCommands(
     IWorkOrderTimeline timeline,
     IShopConfigurationReader shopConfiguration,
     IShopCurrencyReader shopCurrency,
+    IStockLedger stock,
     TimeProvider time,
     IOptions<EstimateOptions> options)
 {
@@ -331,6 +336,14 @@ internal sealed class EstimateCommands(
             return new EstimateResult(EstimateOutcome.NotEnabled);
         }
 
+        // An archived part cannot be approved, so it is refused here too. Its flag is read under its shared lock, taken after the terms:
+        // an archive either finished first and is seen, or waits until this confirmation ends (ADR 0027, F7 and F16).
+        var parts = await stock.ReadPartsSharedAsync(PartsOf(lines.Select(l => l.PartId)), cancellationToken);
+        if (parts.Values.Any(p => p.Archived))
+        {
+            return new EstimateResult(EstimateOutcome.PartArchived);
+        }
+
         // Totals are computed from the stored lines, in decimal, and each is checked against the column's limit (ADR 0026, section 3).
         var subtotal = new AmountRange(lines.Sum(l => l.LineMin!.Value), lines.Sum(l => l.LineMax!.Value));
         var totals = EstimateMoney.Totals(pricing.TaxMode, pricing.TaxRateBasisPoints, subtotal);
@@ -366,8 +379,10 @@ internal sealed class EstimateCommands(
             estimate.NoChargeReason,
             estimate.NoChargeNote,
             [.. lines.Select(l => new DigestLine(
-                l.Position, l.Kind, l.Description, l.Quantity, l.UnitMin!.Value, l.UnitMax!.Value, l.LineMin!.Value, l.LineMax!.Value))],
-            totals);
+                l.Position, l.Kind, l.Description, l.Quantity, l.UnitMin!.Value, l.UnitMax!.Value, l.LineMin!.Value, l.LineMax!.Value,
+                l.PartId, l.PartSku))],
+            totals,
+            EstimateDigest.CurrentVersion);
         var digest = EstimateDigest.Compute(binding);
 
         // The confirmed estimate is superseded first, and saved, so that the one-confirmed index holds when the new one is confirmed.
@@ -385,7 +400,7 @@ internal sealed class EstimateCommands(
         estimate.Confirm(
             actorUserId, now, validity, currency,
             new TaxTerms(pricing.PricingVersion, pricing.TaxMode, pricing.TaxRateBasisPoints, pricing.TaxLabel),
-            totals, digest);
+            totals, digest, EstimateDigest.CurrentVersion);
         await timeline.RecordEstimateAsync(
             work.Id,
             new EstimateTimelineEntry(
@@ -517,7 +532,9 @@ internal sealed class EstimateCommands(
 
         if (requests.Count > EstimateRules.MaxLines)
         {
+            // Refused before the lines are read, so an oversized draft cannot hold the locks of many parts.
             errors["lines"] = [$"An estimate has at most {EstimateRules.MaxLines} lines."];
+            return Prepared.Refuse(new EstimateResult(EstimateOutcome.Invalid, Errors: errors));
         }
 
         var serviceIds = requests
@@ -529,6 +546,10 @@ internal sealed class EstimateCommands(
             ? new Dictionary<Guid, Shops.Contracts.ServiceTerms>()
             : (await shopConfiguration.ReadServicesAsync(serviceIds, cancellationToken)).ToDictionary(s => s.Key, s => s.Value);
 
+        // Each part's archived flag is read under its shared lock, all of them in one order (ADR 0027, F7).
+        var parts = await stock.ReadPartsSharedAsync(
+            PartsOf(requests.Where(r => r.Kind == nameof(LineKind.Part)).Select(r => r.PartId)), cancellationToken);
+
         var copyRefused = false;
         var lines = new List<LineDraft>();
         for (var index = 0; index < requests.Count; index++)
@@ -537,7 +558,7 @@ internal sealed class EstimateCommands(
             var prefix = $"lines[{index}]";
             if (!Enum.TryParse<LineKind>(request.Kind, ignoreCase: false, out var kind) || !Enum.IsDefined(kind))
             {
-                errors[$"{prefix}.kind"] = ["Choose Labour or Other."];
+                errors[$"{prefix}.kind"] = ["Choose Labour, Other or Part."];
                 continue;
             }
 
@@ -577,6 +598,28 @@ internal sealed class EstimateCommands(
                 continue;
             }
 
+            // A part line names a catalogue part. It copies the part's name and SKU now, so the estimate shows and binds what was chosen
+            // (ADR 0027, F4). Staff enter its price, as a part has none. An archived part takes no new line (ADR 0027, R8).
+            if (kind == LineKind.Part)
+            {
+                if (request.PartId is not { } partId)
+                {
+                    errors[$"{prefix}.partId"] = ["Choose the part this line is for."];
+                    continue;
+                }
+
+                if (!parts.TryGetValue(partId, out var part) || part.Archived)
+                {
+                    errors[$"{prefix}.partId"] = ["Choose a part SnapFix knows, which is not archived."];
+                    continue;
+                }
+
+                var partLine = new LineDraft(kind, part.Name, null, quantity, request.UnitMin, request.UnitMax, part.PartId, part.Sku);
+                lines.Add(partLine);
+                MergeErrors(errors, EstimateRules.LineErrors(partLine, index));
+                continue;
+            }
+
             var draft = new LineDraft(kind, (request.Description ?? string.Empty).Trim(), null, quantity, request.UnitMin, request.UnitMax);
             lines.Add(draft);
             MergeErrors(errors, EstimateRules.LineErrors(draft, index));
@@ -610,6 +653,8 @@ internal sealed class EstimateCommands(
 
         return Prepared.Accept(mode, reason, note, lines);
     }
+
+    private static List<Guid> PartsOf(IEnumerable<Guid?> partIds) => [.. partIds.OfType<Guid>().Distinct()];
 
     private static void MergeErrors(Dictionary<string, string[]> into, Dictionary<string, string[]> from)
     {

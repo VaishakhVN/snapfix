@@ -18,7 +18,7 @@ public sealed record PricingTermsRequest(int Version, string TaxMode, int TaxRat
 /// labour line takes the amounts staff enter here.
 /// </summary>
 public sealed record EstimateLineRequest(
-    string Kind, Guid? ServiceId, string? Description, int? Quantity, decimal? UnitMin, decimal? UnitMax);
+    string Kind, Guid? ServiceId, string? Description, int? Quantity, decimal? UnitMin, decimal? UnitMax, Guid? PartId = null);
 
 /// <summary>Starts a draft for a work order. <paramref name="ExpectedVersion"/> is the work order's version the caller saw.</summary>
 public sealed record DraftRequest(long ExpectedVersion);
@@ -50,7 +50,9 @@ public sealed record EstimateLineResponse(
     decimal? UnitMin,
     decimal? UnitMax,
     decimal? LineMin,
-    decimal? LineMax);
+    decimal? LineMax,
+    Guid? PartId = null,
+    string? PartSku = null);
 
 /// <summary>One estimate with its terms, totals and lines. Staff see every estimate of a work order.</summary>
 public sealed record EstimateResponse(

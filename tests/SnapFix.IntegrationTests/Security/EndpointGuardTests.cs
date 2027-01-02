@@ -19,6 +19,13 @@ public sealed class EndpointGuardTests(IntegrationFixture fixture)
         "ResumeAssistant", "CorrectIntake", "ConfirmProposal", "RejectProposal", "CancelAppointment", "CheckInAppointment",
         "StartCounterSession", "RecordCounterIntake", "FindCounterTimes", "RequestCounterAppointment", "CloseCounterSession",
 
+        // Stock (ADR 0027): receipts by owners and staff; counts and write-offs by owners only, through ManageShopConfiguration.
+        "ReceiveStock", "CountStockUp", "CountStockDown", "WriteOffStock",
+
+        // A work order's parts (ADR 0027): used by its technician or an owner, which the command checks; put back and waived by owners
+        // only, through ManageShopConfiguration.
+        "UseWorkOrderParts", "ReturnWorkOrderParts", "WaiveWorkOrderShortfall",
+
         // Owners and staff only, through the default policy; each is checked for who may act (ADR 0025).
         "AssignWorkOrder", "AddWorkOrderNote", "TransitionWorkOrder",
 

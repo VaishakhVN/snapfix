@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore;
 using SnapFix.Api.Infrastructure.Tenancy;
 using SnapFix.Api.Modules.Estimates.Domain;
 using SnapFix.Api.Modules.Identity;
+using SnapFix.Api.Modules.Inventory.Domain;
 using SnapFix.Api.Modules.Shops.Domain;
+using SnapFix.Api.Modules.WorkOrders.Domain;
 
 namespace SnapFix.Api.Infrastructure.Persistence;
 
@@ -38,6 +40,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
 
     public DbSet<EstimateLine> EstimateLines => Set<EstimateLine>();
 
+    public DbSet<EstimatePartDemand> EstimatePartDemands => Set<EstimatePartDemand>();
+
     public DbSet<PricingTerms> ShopPricingTerms => Set<PricingTerms>();
 
     public DbSet<PricingTermsChange> ShopPricingTermsChanges => Set<PricingTermsChange>();
@@ -45,6 +49,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     public DbSet<CounterApprovalSession> CounterApprovalSessions => Set<CounterApprovalSession>();
 
     public DbSet<EstimateDecision> EstimateDecisions => Set<EstimateDecision>();
+
+    public DbSet<Part> Parts => Set<Part>();
+
+    public DbSet<StockBalance> StockBalances => Set<StockBalance>();
+
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
         options
@@ -55,6 +65,32 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+        // Part references are wired here, the persistence composition root, so that no module's configuration names another module's
+        // types (ArchitectureTests). A part line and an estimate demand name a part of their own shop (ADR 0027, decision 14).
+        builder.Entity<EstimateLine>().HasOne<Part>().WithMany()
+            .HasPrincipalKey(p => new { p.TenantId, p.Id })
+            .HasForeignKey(l => new { l.TenantId, l.PartId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<EstimatePartDemand>().HasOne<Part>().WithMany()
+            .HasPrincipalKey(p => new { p.TenantId, p.Id })
+            .HasForeignKey(d => new { d.TenantId, d.PartId })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // A movement for a work order names that work order's own estimate, and a use names a line of that estimate (ADR 0027, F10).
+        // A part event on the timeline names a movement of its own shop (D16).
+        builder.Entity<StockMovement>().HasOne<Estimate>().WithMany()
+            .HasPrincipalKey(e => new { e.TenantId, e.Id, e.WorkOrderId })
+            .HasForeignKey(m => new { m.TenantId, m.EstimateId, m.WorkOrderId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<StockMovement>().HasOne<EstimateLine>().WithMany()
+            .HasPrincipalKey(l => new { l.TenantId, l.Id, l.EstimateId })
+            .HasForeignKey(m => new { m.TenantId, m.EstimateLineId, m.EstimateId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<WorkOrderEvent>().HasOne<StockMovement>().WithMany()
+            .HasPrincipalKey(m => new { m.TenantId, m.Id })
+            .HasForeignKey(e => new { e.TenantId, e.PartMovementId })
+            .OnDelete(DeleteBehavior.Restrict);
 
         // Users are platform-level rows (login happens before a tenant is known), but each one
         // belongs to exactly one shop.

@@ -24,13 +24,23 @@ public enum WorkOrderEventKind
 
     /// <summary>A session closed without a decision, by the device or by staff.</summary>
     ApprovalClosed,
+
+    /// <summary>Parts were used on the repair (ADR 0027, decision 6).</summary>
+    PartsUsed,
+
+    /// <summary>The owner put used parts back into stock (ADR 0027, decision 7).</summary>
+    PartsReturned,
+
+    /// <summary>The owner waived a shortfall, so the repair does not wait for it (ADR 0027, D16).</summary>
+    ShortfallWaived,
 }
 
 /// <summary>
 /// One change to a work order, in order by version. Append-only (a database trigger refuses changes), and it holds no free
 /// text: a note is referenced by its ID and its words stay in the note (ADR 0025, decision 8). An estimate event carries the
 /// estimate's number and version, and for a confirmed estimate its currency, its price limit and any number it superseded; an
-/// approval event also names the counter device's account (ADR 0026, section 15). It never carries line text.
+/// approval event also names the counter device's account (ADR 0026, section 15). It never carries line text. A part event names the
+/// stock movement it wrote, which holds the part, the quantity and the owner's reason (ADR 0027, D16).
 /// </summary>
 public sealed class WorkOrderEvent : ITenantOwned
 {
@@ -42,7 +52,8 @@ public sealed class WorkOrderEvent : ITenantOwned
         Guid tenantId, Guid workOrderId, long version, WorkOrderEventKind kind, Guid actorUserId, DateTimeOffset occurredAt,
         WorkOrderStatus? fromStatus, WorkOrderStatus? toStatus, Guid? technicianBefore, Guid? technicianAfter,
         RepairOutcome? outcome, Guid? noteId, int? estimateNumber, long? estimateVersion, string? estimateCurrency,
-        decimal? estimatePayableMax, int? estimateSupersededNumber, Guid? counterDeviceUserId, ApprovalClosedReason? closedReason = null)
+        decimal? estimatePayableMax, int? estimateSupersededNumber, Guid? counterDeviceUserId, ApprovalClosedReason? closedReason = null,
+        Guid? partMovementId = null)
     {
         TenantId = tenantId;
         WorkOrderId = workOrderId;
@@ -63,6 +74,7 @@ public sealed class WorkOrderEvent : ITenantOwned
         EstimateSupersededNumber = estimateSupersededNumber;
         CounterDeviceUserId = counterDeviceUserId;
         ClosedReason = closedReason;
+        PartMovementId = partMovementId;
     }
 
     public Guid TenantId { get; private set; }
@@ -109,6 +121,9 @@ public sealed class WorkOrderEvent : ITenantOwned
 
     /// <summary>Why the approval was closed without a decision, for an ApprovalClosed event.</summary>
     public ApprovalClosedReason? ClosedReason { get; private set; }
+
+    /// <summary>The stock movement a part event wrote: the use, the return or the waiver.</summary>
+    public Guid? PartMovementId { get; private set; }
 
     /// <summary>The check-in, which is version 1.</summary>
     public static WorkOrderEvent CheckedIn(Guid tenantId, Guid workOrderId, Guid actorUserId, DateTimeOffset occurredAt) =>
@@ -161,4 +176,12 @@ public sealed class WorkOrderEvent : ITenantOwned
             null, null, null, null, null, null, number, estimateVersion, currency, payableMax, supersededNumber,
             counterDeviceUserId, closedReason);
     }
+
+    /// <summary>A part event: it names the stock movement and nothing else (ADR 0027, D16).</summary>
+    public static WorkOrderEvent Parts(
+        Guid tenantId, Guid workOrderId, long version, WorkOrderEventKind kind, Guid actorUserId, DateTimeOffset occurredAt,
+        Guid movementId) =>
+        new(
+            tenantId, workOrderId, version, kind, actorUserId, occurredAt,
+            null, null, null, null, null, null, null, null, null, null, null, null, closedReason: null, movementId);
 }

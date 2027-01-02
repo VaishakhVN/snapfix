@@ -439,3 +439,24 @@ The build of PR 1 (`m9-pr1-estimates-backend`) confirmed these points. They are 
 - A second open draft for one work order is refused with `estimate-draft-exists` (409), a problem type in section 17.
 - A line total above the cap is refused at every save, not only at confirmation (section 2).
 - The staff screen for a work order shows why a change to `ReadyForCollection` is refused while an estimate is open (section 12, PR 3).
+
+## Amendments for M12, from ADR 0027 (2026-12-30)
+
+ADR 0027 (inventory and spare parts) changes five parts of this decision. Each amendment takes effect with the M12 pull request
+named against it, and none changes the estimate flow before that PR. Until then the text above stands.
+
+- **Section 6 (lifecycle).** An estimate line may be a part line (kind `Part`) as well as `Labour` and `Other`. Approving an
+  estimate with part lines reserves their stock in the approval transaction, and a shortfall is recorded, not refused (ADR 0027,
+  decision 5). Confirming reserves nothing, so a decline, or a withdrawal before the decision, has nothing to release. Once an
+  approval is replaced, or ends with `NotRepaired` or `Closed`, its unconsumed reservations are released. Takes effect in PR 3.
+- **Section 8 (changes that make an estimate unapprovable).** An archived part on a line, and a revision that lists less of a part
+  than was already consumed on the work order, are refusals with a defined reason (ADR 0027, R4 and F7). Takes effect in PR 3.
+- **Section 11 (the binding).** The digest covers each part line's part ID, the SKU as it stood at confirmation, and its quantity,
+  under a new version (`digest_version` 2). A version 1 digest is recomputed as before. The counter shows each part line's name and
+  SKU, never its cost, so the customer accepts the part that is bound (ADR 0027, F4 and F15). Takes effect in PR 3.
+- **Section 12 (repair gates).** `InRepair` is refused while any part line is not covered by reserved or consumed stock, and so is a
+  `Repaired` return that would skip `InRepair`. A shortfall is covered only by a fill or by an owner waiver with a reason that the
+  timeline records. A waiver never allows negative stock, unreserved consumption, or work outside the approved scope; a change of
+  scope needs a revised approval (ADR 0027, decision 12 and D16). Takes effect in PR 3.
+- **Section 10 (lock order).** The approval's order is the one in ADR 0027, R7: the work order, the device's start lock, the counter
+  sessions, the estimate, then the shared shop profile and pricing terms, then the parts in ascending ID order. Takes effect in PR 3.

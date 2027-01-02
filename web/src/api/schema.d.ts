@@ -733,6 +733,290 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/work-orders/{id}/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the work order needs of each part, what is missing, and each use with what can still come back. */
+        get: operations["GetWorkOrderParts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders/{id}/parts/consumptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Uses reserved parts. Only while the work is InRepair, and never more than the customer approved. */
+        post: operations["UseWorkOrderParts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders/{id}/parts/consumptions/{consumptionId}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Puts units of one use back into stock, at the cost they left with. Owners only, in any status. */
+        post: operations["ReturnWorkOrderParts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-orders/{id}/parts/waivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Waives units that are missing, so that the repair does not wait for them. Owners only. It adds no stock. */
+        post: operations["WaiveWorkOrderShortfall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The shop's active parts or, with archived, its archived ones, by SKU. It never has a cost. */
+        get: operations["GetParts"];
+        put?: never;
+        /** Adds a part. Owners only. A part has no price and no cost; the SKU is unique within the shop, ignoring case. */
+        post: operations["CreatePart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stock quantities of every active part. Staff shape: no cost. */
+        get: operations["GetStock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/stock/low": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLowStock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Records a receipt. The response carries the stock level without any cost, so staff never see one (ADR 0027, R11). */
+        post: operations["ReceiveStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/parts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["UpdatePart"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/parts/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ArchivePart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/parts/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restores the normal rules for an archived part (ADR 0027, R8). Owners only. */
+        post: operations["UnarchivePart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/parts/{id}/count-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CountStockUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/parts/{id}/count-down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CountStockDown"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/parts/{id}/write-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["WriteOffStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/parts/{id}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The movement history of one part, newest first, with cost and with who made each change. Owner only. */
+        get: operations["GetStockMovements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/stock/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stock with value and average cost. Owner only. */
+        get: operations["GetStockWithCost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Checks each balance, and each work order's record of what it needs, against the movements (ADR 0027, R9). Owner only. */
+        get: operations["ReconcileStock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -1099,6 +1383,14 @@ export interface components {
             /** @description Whether failed sign-ins locked it for a while. Independent of Disabled. */
             lockedOut: boolean;
         };
+        /** @description A count correction or write-off. Owner only. Adjustments that add stock carry the unit cost the owner enters. */
+        AdjustStockRequest: {
+            /** Format: int32 */
+            quantity: number;
+            reason: string;
+            /** Format: double */
+            unitCost: null | number | string;
+        };
         AntiforgeryTokenResponse: {
             token: string;
             headerName: string;
@@ -1436,6 +1728,7 @@ export interface components {
             lineMin: null | number | string;
             /** Format: double */
             lineMax: null | number | string;
+            partSku?: null | string;
         };
         /** @description The one estimate a counter device shows, with the digest its decision sends back (ADR 0026, sections 10 and 11). It carries the estimate's terms and lines, and no customer data. */
         CounterApprovalResponse: {
@@ -1636,6 +1929,15 @@ export interface components {
             /** @description Optional internal note, one line of at most 200 characters. Omitted or null means no reason, also when replacing a closure that had one. Do not enter health or personal details. */
             reason?: null | string;
         };
+        /** @description A new part. The SKU is unique within the shop, ignoring case. A part has no price (ADR 0027, decision 1). */
+        CreatePartRequest: {
+            /** @description 1-40 letters, digits or hyphens, starting with a letter or digit. */
+            sku: string;
+            /** @description 1-120 characters. */
+            name: string;
+            /** Format: int32 */
+            reorderLevel: null | number | string;
+        };
         /** @description A new service. Both prices must be present: null for price on request, "0" for free. Leaving them out by mistake must not change what the service costs. */
         CreateServiceRequest: {
             /** @description One line of 1-200 characters, without control characters. Surrounding spaces are removed. */
@@ -1710,6 +2012,8 @@ export interface components {
             unitMin: null | number | string;
             /** Format: double */
             unitMax: null | number | string;
+            /** Format: uuid */
+            partId?: null | string;
         };
         EstimateLineResponse: {
             /** Format: int32 */
@@ -1728,6 +2032,9 @@ export interface components {
             lineMin: null | number | string;
             /** Format: double */
             lineMax: null | number | string;
+            /** Format: uuid */
+            partId?: null | string;
+            partSku?: null | string;
         };
         /** @description A work order's estimates, newest first. */
         EstimateList: {
@@ -1937,6 +2244,131 @@ export interface components {
             /** Format: int64 */
             expectedVersion: number | string;
         };
+        /** @description One movement as the owner sees it, with its cost, the value it moved and who made it. Owner only (ADR 0027, F5). */
+        OwnerMovementResponse: {
+            /**
+             * Format: uuid
+             * @description The movement.
+             */
+            id: string;
+            /** @description Receipt, AdjustIn, AdjustOut, WriteOff, Reserve, Release, Consume, Return or Waive. A Waive is the record of the owner's decision and changes no stock. */
+            kind: string;
+            /**
+             * Format: int32
+             * @description Always positive: the kind gives the direction.
+             */
+            quantity: number;
+            /**
+             * Format: double
+             * @description The cost entered, or for a use and its return the average cost the units left at.
+             */
+            unitCost: null | number | string;
+            /**
+             * Format: double
+             * @description The change in the stock's value.
+             */
+            valueDelta: number | string;
+            /**
+             * Format: double
+             * @description The stock's value after it.
+             */
+            valueAfter: number | string;
+            /**
+             * Format: int32
+             * @description The stock on hand after it.
+             */
+            onHandAfter: number;
+            /** @description Why, where a person must say so. */
+            reason: null | string;
+            /**
+             * Format: date-time
+             * @description When.
+             */
+            occurredAt: string;
+            /** @description Who made it. Null when SnapFix filled a shortfall by itself. */
+            actorEmail: null | string;
+            /**
+             * Format: uuid
+             * @description The work order it was for, if it was for one.
+             */
+            workOrderId: null | string;
+            /**
+             * Format: uuid
+             * @description For a return: the use it reverses.
+             */
+            consumptionId: null | string;
+        };
+        /** @description Stock as the owner sees it: the quantities and the stock's value and average cost. */
+        OwnerStockLevelResponse: {
+            /** Format: uuid */
+            partId: string;
+            sku: string;
+            name: string;
+            /** Format: int32 */
+            onHand: number;
+            /** Format: int32 */
+            reserved: number;
+            /** Format: int32 */
+            available: number;
+            /** Format: int32 */
+            reorderLevel: null | number | string;
+            low: boolean;
+            /** Format: double */
+            value: number | string;
+            /** Format: double */
+            averageCost: number | string;
+        };
+        /** @description A part as the shop sees it. Carries no cost to anyone: a part has no price and no cost of its own. */
+        PartResponse: {
+            /** Format: uuid */
+            id: string;
+            sku: string;
+            name: string;
+            /** Format: int32 */
+            reorderLevel: null | number | string;
+            /** Format: int64 */
+            version: number;
+            archived: boolean;
+        };
+        /** @description One use of a part, with what came back of it. A return names it. */
+        PartUseResponse: {
+            /**
+             * Format: uuid
+             * @description The use.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The part.
+             */
+            partId: string;
+            /** @description Its SKU. */
+            sku: string;
+            /** @description Its name. */
+            name: string;
+            /**
+             * Format: int32
+             * @description The units used.
+             */
+            quantity: number | string;
+            /**
+             * Format: int32
+             * @description The units that came back.
+             */
+            returned: number | string;
+            /**
+             * Format: int32
+             * @description The units that can still come back.
+             */
+            outstanding: number | string;
+            /** @description Who recorded it. */
+            usedByEmail: null | string;
+            /**
+             * Format: date-time
+             * @description When.
+             */
+            usedAt: string;
+        };
         /** @description Its link comes from a separate route. */
         PhotoResponse: {
             /** Format: uuid */
@@ -2021,6 +2453,28 @@ export interface components {
              */
             createdAt: string;
         };
+        /** @description A receipt. Staff enter the quantity and the unit cost; the response never returns the cost to staff (ADR 0027, R11). */
+        ReceiveStockRequest: {
+            /** Format: uuid */
+            partId: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: double */
+            unitCost: number;
+        };
+        ReconciliationFinding: {
+            /** Format: uuid */
+            partId: string;
+            sku: string;
+            /** Format: uuid */
+            workOrderId: null | string;
+            problem: string;
+        };
+        /** @description The result of the reconciliation check (ADR 0027, R9). Each finding names a stored figure that its movements do not explain: a part's balance or, when it names a work order, what that work order needs of the part. */
+        ReconciliationResponse: {
+            balanced: boolean;
+            findings: components["schemas"]["ReconciliationFinding"][];
+        };
         ReplyRequest: {
             /**
              * Format: uuid
@@ -2037,6 +2491,18 @@ export interface components {
         ResetAccountPasswordRequest: {
             /** @description The new password. A staff member must change it at their next sign-in; a counter device keeps it. */
             password: string;
+        };
+        /** @description Puts units of one use back into stock (ADR 0027, decision 7). Owners only, with a reason. */
+        ReturnPartsRequest: {
+            /**
+             * Format: int32
+             * @description Whole units, 1 or more.
+             */
+            quantity: number;
+            /** @description 1-200 characters. */
+            reason: string;
+            /** Format: int64 */
+            expectedVersion: number;
         };
         /** @description A repair service. Both prices null means price on request; "0" to "0" means genuinely free. */
         ServiceResponse: {
@@ -2136,6 +2602,22 @@ export interface components {
              */
             counterDeviceUserId: string;
         };
+        /** @description Stock as staff see it: quantities only. Cost, value and average cost are owner-only (ADR 0027, AC-K). */
+        StockLevelResponse: {
+            /** Format: uuid */
+            partId: string;
+            sku: string;
+            name: string;
+            /** Format: int32 */
+            onHand: number;
+            /** Format: int32 */
+            reserved: number;
+            /** Format: int32 */
+            available: number;
+            /** Format: int32 */
+            reorderLevel: null | number | string;
+            low: boolean;
+        };
         /** @description An owner or staff account that may be given work. */
         Technician: {
             /** Format: uuid */
@@ -2213,6 +2695,14 @@ export interface components {
             /** @description Optional internal note, one line of at most 200 characters. Omitted or null means no reason, also when replacing a closure that had one. Do not enter health or personal details. */
             reason?: null | string;
         };
+        /** @description An edit. The SKU cannot change (D17). The version must be the one the edit was based on. */
+        UpdatePartRequest: {
+            /** Format: int64 */
+            version: number;
+            name: string;
+            /** Format: int32 */
+            reorderLevel: null | number | string;
+        };
         /** @description A complete replacement. Version is the one the edit was based on; a stale one is refused. */
         UpdateServiceRequest: {
             /** Format: int32 */
@@ -2264,12 +2754,38 @@ export interface components {
              */
             outstandingCalls: number | string;
         };
+        /** @description Uses approved parts on a repair (ADR 0027, decision 6). The assigned technician, or an owner. ExpectedVersion is the work order's version the person saw. */
+        UsePartsRequest: {
+            /** Format: uuid */
+            partId: string;
+            /**
+             * Format: int32
+             * @description Whole units, 1 or more.
+             */
+            quantity: number;
+            /** Format: int64 */
+            expectedVersion: number;
+        };
         /** @description Discards a draft, or names the versions the caller saw for any other estimate action without a body of its own. */
         VersionRequest: {
             /** Format: int64 */
             expectedVersion: number | string;
             /** Format: int64 */
             estimateVersion: number | string;
+        };
+        /** @description Waives units that are missing, so that the repair does not wait for them (ADR 0027, D16). Owners only, with a reason. */
+        WaiveShortfallRequest: {
+            /** Format: uuid */
+            partId: string;
+            /**
+             * Format: int32
+             * @description Whole units, 1 or more.
+             */
+            quantity: number;
+            /** @description 1-200 characters. */
+            reason: string;
+            /** Format: int64 */
+            expectedVersion: number;
         };
         /** @description The complete week. A weekday without periods is closed. */
         WeeklyHoursResponse: {
@@ -2340,7 +2856,7 @@ export interface components {
             canAddNote: string[];
             notesNeeded: string[];
         };
-        /** @description One change in a work order's timeline. It holds no note text: Guid? WorkOrderEventItem.NoteId refers to the note. */
+        /** @description One change in a work order's timeline. It holds no note text: Guid? WorkOrderEventItem.NoteId refers to the note. WorkOrderEventPart? WorkOrderEventItem.Part is set for the kinds PartsUsed, PartsReturned and ShortfallWaived. */
         WorkOrderEventItem: {
             /** Format: int64 */
             version: number | string;
@@ -2365,6 +2881,17 @@ export interface components {
             /** Format: int32 */
             estimateSupersededNumber: null | number | string;
             closedReason: null | string;
+            part: null | components["schemas"]["WorkOrderEventPart"];
+        };
+        /** @description What a part event was about: which part, how many units and, for a return or a waiver, the owner's reason. It has no cost (ADR 0027, F5). */
+        WorkOrderEventPart: {
+            /** Format: uuid */
+            partId: string;
+            sku: string;
+            name: string;
+            /** Format: int32 */
+            quantity: number | string;
+            reason: null | string;
         };
         /** @description Work orders, newest check-in first. HasMore says whether more exist. */
         WorkOrderList: {
@@ -2394,6 +2921,56 @@ export interface components {
              * @description The work order's version after the note was added.
              */
             version: number | string;
+        };
+        /** @description What a work order needs of one part, and how much of it is covered. Never a cost (ADR 0027, F5). */
+        WorkOrderPartResponse: {
+            /**
+             * Format: uuid
+             * @description The part.
+             */
+            partId: string;
+            /** @description Its SKU. */
+            sku: string;
+            /** @description Its name. */
+            name: string;
+            /** @description Whether it is archived, so that a shortfall is not filled until an owner restores it. */
+            archived: boolean;
+            /** @description Whether an approval holds the part now. When not, only what was used still counts. */
+            open: boolean;
+            /**
+             * Format: int32
+             * @description The quantity the customer approved.
+             */
+            approved: number | string;
+            /**
+             * Format: int32
+             * @description The quantity reserved and not yet used.
+             */
+            reserved: number | string;
+            /**
+             * Format: int32
+             * @description The quantity used, less what came back.
+             */
+            used: number | string;
+            /**
+             * Format: int32
+             * @description The quantity the owner waived.
+             */
+            waived: number | string;
+            /**
+             * Format: int32
+             * @description What is approved but is none of these. The repair cannot start while it is above zero.
+             */
+            shortfall: number | string;
+        };
+        /** @description A work order's parts, at the version the next change must name. Staff and owners see the same, and neither sees a cost. */
+        WorkOrderPartsResponse: {
+            /** Format: uuid */
+            workOrderId: string;
+            /** Format: int64 */
+            version: number | string;
+            parts: components["schemas"]["WorkOrderPartResponse"][];
+            uses: components["schemas"]["PartUseResponse"][];
         };
         /** @description A work order after a change: its new version and state. */
         WorkOrderState: {
@@ -5377,6 +5954,1039 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetWorkOrderParts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderPartsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UseWorkOrderParts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsePartsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderPartsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReturnWorkOrderParts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                consumptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnPartsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderPartsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    WaiveWorkOrderShortfall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaiveShortfallRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderPartsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetParts: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreatePart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePartRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLevelResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetLowStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLevelResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReceiveStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiveStockRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLevelResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdatePart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePartRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ArchivePart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UnarchivePart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CountStockUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustStockRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerStockLevelResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CountStockDown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustStockRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerStockLevelResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    WriteOffStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustStockRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerStockLevelResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetStockMovements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerMovementResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetStockWithCost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerStockLevelResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReconcileStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

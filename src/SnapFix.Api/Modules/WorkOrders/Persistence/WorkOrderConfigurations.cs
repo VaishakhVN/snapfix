@@ -82,7 +82,10 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
     private const string KindList =
         "'CheckedIn', 'TechnicianAssigned', 'NoteAdded', 'StatusChanged', 'EstimateDrafted', 'EstimateChanged',"
         + " 'EstimateDiscarded', 'EstimateConfirmed', 'EstimateApproved', 'EstimateDeclined', 'EstimateWithdrawn',"
-        + " 'ApprovalSent', 'ApprovalClosed'";
+        + " 'ApprovalSent', 'ApprovalClosed', " + PartKinds;
+
+    /// <summary>The kinds that name a stock movement (ADR 0027, D16).</summary>
+    private const string PartKinds = "'PartsUsed', 'PartsReturned', 'ShortfallWaived'";
 
     /// <summary>The estimate fields, which a work-order kind never sets.</summary>
     private const string NoEstimateFields =
@@ -140,6 +143,10 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
                 "ck_work_order_events_closed_reason",
                 "(kind = 'ApprovalClosed' AND closed_reason IS NOT NULL AND closed_reason IN ('Closed', 'Cancelled')) OR (kind <> 'ApprovalClosed' AND closed_reason IS NULL)");
 
+            // A part event names its movement, and no other event names one.
+            table.HasCheckConstraint(
+                "ck_work_order_events_part_movement", $"(kind IN ({PartKinds})) = (part_movement_id IS NOT NULL)");
+
             // Each kind has exactly the fields it needs, so a row cannot describe a change it did not make.
             table.HasCheckConstraint(
                 "ck_work_order_events_shape",
@@ -156,7 +163,8 @@ internal sealed class WorkOrderEventConfiguration : IEntityTypeConfiguration<Wor
                 + " AND estimate_superseded_number IS NULL AND " + NoWorkFields + ")"
                 + " OR (kind = 'EstimateApproved' AND version >= 2 AND " + DeviceTermsFields + " AND " + NoWorkFields + ")"
                 + " OR (kind IN ('EstimateDeclined', 'ApprovalSent', 'ApprovalClosed') AND version >= 2 AND "
-                + DeviceTermsFields + " AND estimate_superseded_number IS NULL AND " + NoWorkFields + ")");
+                + DeviceTermsFields + " AND estimate_superseded_number IS NULL AND " + NoWorkFields + ")"
+                + " OR (kind IN (" + PartKinds + ") AND version >= 2 AND " + NoEstimateFields + " AND " + NoWorkFields + ")");
         });
         builder.HasKey(e => new { e.TenantId, e.WorkOrderId, e.Version });
         builder.Property(e => e.Kind).HasConversion<string>().HasMaxLength(30);

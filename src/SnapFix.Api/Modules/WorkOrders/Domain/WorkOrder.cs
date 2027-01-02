@@ -130,7 +130,7 @@ public sealed class WorkOrder : ITenantOwned
         Guid actorUserId, DateTimeOffset at, Guid? counterDeviceUserId = null, ApprovalClosedReason? closedReason = null)
     {
         if (kind is WorkOrderEventKind.CheckedIn or WorkOrderEventKind.TechnicianAssigned
-            or WorkOrderEventKind.NoteAdded or WorkOrderEventKind.StatusChanged)
+            or WorkOrderEventKind.NoteAdded or WorkOrderEventKind.StatusChanged || IsPartEvent(kind))
         {
             throw new ArgumentOutOfRangeException(nameof(kind), "Only an estimate event can be recorded this way.");
         }
@@ -139,6 +139,22 @@ public sealed class WorkOrder : ITenantOwned
         return new WorkOrderChange(WorkOrderEvent.Estimate(
             TenantId, Id, version, kind, actorUserId, at, number, estimateVersion, currency, payableMax, supersededNumber,
             counterDeviceUserId, closedReason));
+    }
+
+    /// <summary>
+    /// One change to the work order's parts: a use, a return or a waiver. It adds exactly one event, which names the stock movement,
+    /// and advances the version by one (ADR 0027, D16). The Estimates module checks the rules first. A return may come after the work
+    /// order closed, because the part itself has come back (R7), so this does not ask for a status.
+    /// </summary>
+    public WorkOrderChange RecordPartChange(WorkOrderEventKind kind, Guid movementId, Guid actorUserId, DateTimeOffset at)
+    {
+        if (!IsPartEvent(kind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), "Only a part event can be recorded this way.");
+        }
+
+        var version = Advance(at);
+        return new WorkOrderChange(WorkOrderEvent.Parts(TenantId, Id, version, kind, actorUserId, at, movementId));
     }
 
     /// <summary>
@@ -188,6 +204,9 @@ public sealed class WorkOrder : ITenantOwned
         return new WorkOrderChange(
             WorkOrderEvent.StatusChanged(TenantId, Id, version, actorUserId, at, from, to, Outcome, endedEstimate));
     }
+
+    private static bool IsPartEvent(WorkOrderEventKind kind) =>
+        kind is WorkOrderEventKind.PartsUsed or WorkOrderEventKind.PartsReturned or WorkOrderEventKind.ShortfallWaived;
 
     private long Advance(DateTimeOffset at)
     {

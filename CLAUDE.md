@@ -114,6 +114,12 @@ Requirements: docs/plan.md.
   row is locked `FOR NO KEY UPDATE`. Reactivating revives no turn, sign-in or reply. An inactive shop is checked uncached at sign-in,
   on every request, at ingestion (opt-outs only), in turns (after the hazard check) and before every hand-over. List limits
   are counted under `ListLimits.LockAsync`. Inbox paging polls only the newest page and fills gaps; never refetch every page.
+- Stock (ADR 0027): a balance changes only with its movement, under `StockBalanceLock`; `stock_movements` is append-only. Parts are
+  locked last (after the work order, sessions, estimate and terms), all of them in one `PartOrder` sort. Only an approval and
+  `StockFillJob` reserve; whatever frees or adds stock enqueues a `StockFill` job in its own transaction. A use takes only units
+  reserved for its work order, within what was approved over all its revisions; a return names the use it reverses; an owner's waiver
+  opens the repair gate and nothing else: no stock, and nothing is used against it. Repair does not start with a shortfall. Costs are
+  for owners: never in a work order, estimate, counter or other staff response. Keep four decimals; round only what is shown.
 - Sign-in keys and limits (ADR 0023): in production the Data Protection keys are encrypted with their own certificate
   (`signin-keys.pfx`, never the HTTPS one); at start the API removes any key not encrypted to it. Never log, back up or
   commit the certificate or `SNAPFIX_SIGNIN_KEY_PASSWORD`. Sign-ins are limited per normalised account (bounded, keyed
