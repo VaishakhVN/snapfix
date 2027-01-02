@@ -17,6 +17,7 @@ public enum InventoryRefusal
     SkuTaken,
     PartArchived,
     InsufficientStock,
+    TooMuchStock,
     ListFull,
 }
 
@@ -91,8 +92,9 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
     }
 
     /// <summary>
-    /// Archives a part (ADR 0027, R8): it takes no new receipts, and its existing stock and history stay. Archiving is final and
-    /// idempotent. It takes the balance lock, so a receipt that is already reading the part's status finishes first.
+    /// Archives a part (ADR 0027, R8): it takes no new receipt, estimate line or reservation, and its stock, its reservations and its
+    /// history stay. Repeating it changes nothing. It takes the balance lock, so whoever is already relying on the part's status (a
+    /// receipt, a confirmation, an approval) finishes first.
     /// </summary>
     public async Task<InventoryResult<Part>> ArchivePartAsync(Guid id, CancellationToken ct)
     {
@@ -103,13 +105,61 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
 
         await StockBalanceLock.LockAsync(db, tenant.TenantId, id, ct);
         var part = await db.Parts.SingleAsync(p => p.Id == id, ct);
-        if (!part.IsArchived)
+        if (part.IsArchived)
         {
-            part.Archive(time.GetUtcNow());
-            await db.SaveChangesAsync(ct);
+            return InventoryResult.Success(part);
         }
 
-        return InventoryResult.Success(part);
+        part.Archive(time.GetUtcNow());
+        return await SaveStatusAsync(part, ct);
+    }
+
+    /// <summary>
+    /// Restores the normal rules for an archived part (ADR 0027, R8). Repeating it changes nothing. The part counts toward the shop's
+    /// limit again, and its open shortfalls may be filled again, so it asks for a fill.
+    /// </summary>
+    public async Task<InventoryResult<Part>> UnarchivePartAsync(Guid id, CancellationToken ct)
+    {
+        await ListLimits.LockAsync(db, tenant.TenantId, "parts", ct);
+        if (!await db.Parts.AnyAsync(p => p.Id == id, ct))
+        {
+            return InventoryResult.Refused<Part>(InventoryRefusal.NotFound);
+        }
+
+        await StockBalanceLock.LockAsync(db, tenant.TenantId, id, ct);
+        var part = await db.Parts.SingleAsync(p => p.Id == id, ct);
+        if (!part.IsArchived)
+        {
+            return InventoryResult.Success(part);
+        }
+
+        if (await db.Parts.CountAsync(p => p.ArchivedAt == null, ct) >= ListLimits.ActiveParts)
+        {
+            return InventoryResult.Refused<Part>(InventoryRefusal.ListFull);
+        }
+
+        part.Unarchive();
+        var saved = await SaveStatusAsync(part, ct);
+        if (saved.Succeeded)
+        {
+            await jobs.EnqueueAsync(StockFill.Kind, id, orderingKey: null, delay: TimeSpan.Zero, ct);
+        }
+
+        return saved;
+    }
+
+    /// <summary>Saves an archive or its undo. An edit of the part's name takes no balance lock, so it can still win the race.</summary>
+    private async Task<InventoryResult<Part>> SaveStatusAsync(Part part, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return InventoryResult.Success(part);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return InventoryResult.Refused<Part>(InventoryRefusal.Stale);
+        }
     }
 
     /// <summary>Receives goods: on hand rises and the average is recomputed (ADR 0027, decisions 2 and 8). Refused for an archived part.</summary>
@@ -128,6 +178,11 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
             return InventoryResult.Refused<(Part, StockBalance)>(InventoryRefusal.PartArchived);
         }
 
+        if (balance.OnHand > StockLimits.MaxOnHand - quantity)
+        {
+            return InventoryResult.Refused<(Part, StockBalance)>(InventoryRefusal.TooMuchStock);
+        }
+
         db.StockMovements.Add(StockMovement.Receipt(balance, partId, quantity, unitCost, actorUserId, time.GetUtcNow()));
         await db.SaveChangesAsync(ct);
 
@@ -138,22 +193,21 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
 
     /// <summary>A count correction upward. The owner enters the unit cost of the units found (ADR 0027, F6).</summary>
     public Task<InventoryResult<StockBalance>> AdjustUpAsync(Guid partId, int quantity, decimal unitCost, string reason, Guid actorUserId, CancellationToken ct) =>
-        ChangeAsync(partId, balance => StockMovement.AdjustIn(balance, partId, quantity, unitCost, reason, actorUserId, time.GetUtcNow()), ct);
-
+        ChangeAsync(partId, quantity, takesOut: false, balance => StockMovement.AdjustIn(balance, partId, quantity, unitCost, reason, actorUserId, time.GetUtcNow()), ct);
 
     /// <summary>A count correction downward, or a write-off. Refused if it would take on hand below what is reserved (AC-C).</summary>
     public Task<InventoryResult<StockBalance>> AdjustDownAsync(Guid partId, int quantity, string reason, Guid actorUserId, CancellationToken ct) =>
-        ChangeAsync(partId, balance => StockMovement.AdjustOut(balance, partId, quantity, reason, actorUserId, time.GetUtcNow()), ct, quantity);
+        ChangeAsync(partId, quantity, takesOut: true, balance => StockMovement.AdjustOut(balance, partId, quantity, reason, actorUserId, time.GetUtcNow()), ct);
 
     public Task<InventoryResult<StockBalance>> WriteOffAsync(Guid partId, int quantity, string reason, Guid actorUserId, CancellationToken ct) =>
-        ChangeAsync(partId, balance => StockMovement.WriteOff(balance, partId, quantity, reason, actorUserId, time.GetUtcNow()), ct, quantity);
+        ChangeAsync(partId, quantity, takesOut: true, balance => StockMovement.WriteOff(balance, partId, quantity, reason, actorUserId, time.GetUtcNow()), ct);
 
     /// <summary>
     /// Shared path for every change that takes stock out or puts it in. The quantity check runs under the balance lock. A
     /// downward change must leave on hand at or above what is reserved; the database refuses the rest.
     /// </summary>
     private async Task<InventoryResult<StockBalance>> ChangeAsync(
-        Guid partId, Func<StockBalance, StockMovement> change, CancellationToken ct, int? leaving = null)
+        Guid partId, int quantity, bool takesOut, Func<StockBalance, StockMovement> change, CancellationToken ct)
     {
         if (!await db.Parts.AnyAsync(p => p.Id == partId, ct))
         {
@@ -161,18 +215,24 @@ public sealed class InventoryCommands(AppDbContext db, ITenantContext tenant, Ti
         }
 
         var balance = await StockBalanceLock.LockAsync(db, tenant.TenantId, partId, ct);
-        if (leaving is { } quantity && balance.OnHand - balance.Reserved < quantity)
+        if (takesOut && quantity > balance.Available)
         {
             return InventoryResult.Refused<StockBalance>(InventoryRefusal.InsufficientStock);
         }
 
+        if (!takesOut && balance.OnHand > StockLimits.MaxOnHand - quantity)
+        {
+            return InventoryResult.Refused<StockBalance>(InventoryRefusal.TooMuchStock);
+        }
+
         db.StockMovements.Add(change(balance));
         await db.SaveChangesAsync(ct);
-        if (leaving is null)
+        if (!takesOut)
         {
             // An upward count frees the shortfalls of approved estimates, as a receipt does.
             await jobs.EnqueueAsync(StockFill.Kind, partId, orderingKey: null, delay: TimeSpan.Zero, ct);
         }
+
         return InventoryResult.Success(balance);
     }
 

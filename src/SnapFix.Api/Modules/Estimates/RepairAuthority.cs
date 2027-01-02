@@ -8,7 +8,7 @@ namespace SnapFix.Api.Modules.Estimates;
 
 /// <summary>
 /// The gates WorkOrders declares, implemented from the estimates (ADR 0026, section 12). WorkOrders calls them under the work order's
-/// own lock. The two reads take no lock of their own. <see cref="EndAuthorityAsync"/> changes the approved estimate in the caller's
+/// own lock. The reads take no lock of their own. <see cref="EndAuthorityAsync"/> changes the approved estimate in the caller's
 /// transaction, and the caller saves it with the work order's change.
 /// </summary>
 internal sealed class RepairAuthority(AppDbContext db, ITenantContext tenant, PartReservations reservations, TimeProvider time)
@@ -34,7 +34,17 @@ internal sealed class RepairAuthority(AppDbContext db, ITenantContext tenant, Pa
             cancellationToken);
     }
 
-    public async Task<EndedEstimate?> EndAuthorityAsync(Guid workOrderId, AuthorityEnd reason, CancellationToken cancellationToken)
+    public Task<bool> HasShortfallAsync(Guid workOrderId, CancellationToken cancellationToken)
+    {
+        var tenantId = tenant.TenantId;
+        return db.EstimatePartDemands.AsNoTracking().AnyAsync(
+            d => d.TenantId == tenantId && d.WorkOrderId == workOrderId && d.ReleasedAt == null
+                && d.ApprovedTotal > d.ReservedTotal + d.ConsumedTotal + d.WaivedTotal,
+            cancellationToken);
+    }
+
+    public async Task<EndedEstimate?> EndAuthorityAsync(
+        Guid workOrderId, AuthorityEnd reason, Guid actorUserId, CancellationToken cancellationToken)
     {
         var tenantId = tenant.TenantId;
         var approved = await db.Estimates.SingleOrDefaultAsync(
@@ -48,7 +58,7 @@ internal sealed class RepairAuthority(AppDbContext db, ITenantContext tenant, Pa
         var now = time.GetUtcNow();
 
         // Ending the authority ends the approved estimate's reservations too (ADR 0027, F3). The work order's lock is held.
-        await reservations.ReleaseAsync(approved.Id, actorUserId: null, now, cancellationToken);
+        await reservations.ReleaseAllAsync(workOrderId, actorUserId, now, cancellationToken);
         if (reason == AuthorityEnd.ReturnedUnrepaired)
         {
             approved.Withdraw(ReturnedUnrepairedReason, now);

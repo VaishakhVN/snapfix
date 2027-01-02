@@ -212,6 +212,7 @@ api.MapAvailabilityEndpoints();
 api.MapBookingEndpoints();
 api.MapWorkOrderEndpoints();
 api.MapEstimateEndpoints();
+api.MapPartUseEndpoints();
 api.MapInventoryEndpoints();
 api.MapConversationEndpoints();
 api.MapAssistantEndpoints();

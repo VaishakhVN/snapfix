@@ -118,8 +118,10 @@ public sealed class StockValuationTests
     [InlineData("brake-pad-40", true)]
     [InlineData("-leading", false)]
     [InlineData("has space", false)]
+    [InlineData("line-feed\n", false)]
     [InlineData("", false)]
+    [InlineData(null, false)]
     [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFG", false)]
-    public void A_sku_is_letters_digits_and_hyphens_up_to_forty_characters(string sku, bool valid) =>
+    public void A_sku_is_letters_digits_and_hyphens_up_to_forty_characters(string? sku, bool valid) =>
         Assert.Equal(valid, Part.IsValidSku(sku));
 }

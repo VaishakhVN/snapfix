@@ -87,6 +87,11 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                 name: "ck_estimate_lines_part",
                 table: "estimate_lines");
 
+            // The release before this one renders the first digest format only, so an estimate confirmed in the second could never be verified
+            // again. This refuses the undo while there is one, and goes with the column. A query would see no row: row-level security hides
+            // them all from the migrator.
+            migrationBuilder.Sql("ALTER TABLE estimates ADD CONSTRAINT ck_estimates_first_digest CHECK (digest_version = 1);");
+
             migrationBuilder.DropColumn(
                 name: "digest_version",
                 table: "estimates");

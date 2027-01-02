@@ -7,6 +7,7 @@ using SnapFix.Api.Modules.Estimates.Domain;
 using SnapFix.Api.Modules.Identity;
 using SnapFix.Api.Modules.Inventory.Domain;
 using SnapFix.Api.Modules.Shops.Domain;
+using SnapFix.Api.Modules.WorkOrders.Domain;
 
 namespace SnapFix.Api.Infrastructure.Persistence;
 
@@ -74,6 +75,21 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext
         builder.Entity<EstimatePartDemand>().HasOne<Part>().WithMany()
             .HasPrincipalKey(p => new { p.TenantId, p.Id })
             .HasForeignKey(d => new { d.TenantId, d.PartId })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // A movement for a work order names that work order's own estimate, and a use names a line of that estimate (ADR 0027, F10).
+        // A part event on the timeline names a movement of its own shop (D16).
+        builder.Entity<StockMovement>().HasOne<Estimate>().WithMany()
+            .HasPrincipalKey(e => new { e.TenantId, e.Id, e.WorkOrderId })
+            .HasForeignKey(m => new { m.TenantId, m.EstimateId, m.WorkOrderId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<StockMovement>().HasOne<EstimateLine>().WithMany()
+            .HasPrincipalKey(l => new { l.TenantId, l.Id, l.EstimateId })
+            .HasForeignKey(m => new { m.TenantId, m.EstimateLineId, m.EstimateId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<WorkOrderEvent>().HasOne<StockMovement>().WithMany()
+            .HasPrincipalKey(m => new { m.TenantId, m.Id })
+            .HasForeignKey(e => new { e.TenantId, e.PartMovementId })
             .OnDelete(DeleteBehavior.Restrict);
 
         // Users are platform-level rows (login happens before a tenant is known), but each one

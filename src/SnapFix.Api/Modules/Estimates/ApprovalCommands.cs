@@ -46,6 +46,9 @@ internal enum ApprovalOutcome
 
     /// <summary>A part on the estimate is archived: it cannot be reserved, so the estimate cannot be approved (ADR 0027, R8).</summary>
     PartArchived,
+
+    /// <summary>The estimate lists less of a part than the work order has already used (ADR 0027, R4).</summary>
+    OmitsConsumedPart,
 }
 
 /// <summary>The outcome of an approval step, with what the endpoint returns for it.</summary>
@@ -59,7 +62,8 @@ internal sealed record ApprovalResult(
 /// Approval sessions (ADR 0026, sections 9 to 11). Staff start and cancel a session on a confirmed estimate; a counter device reads its
 /// own open session, records the customer's decision, or closes the session without one.
 /// Lock order (ADR 0026, section 10): the work order, then the device's start lock, then the session rows, then the estimate row, then
-/// the shop profile and the pricing terms, both shared. A decision takes no device start lock.
+/// the shop profile and the pricing terms, both shared, and last the estimate's parts in <see cref="Inventory.Contracts.PartOrder"/> (ADR
+/// 0027, R7 and F16). A decision takes no device start lock.
 /// </summary>
 internal sealed class ApprovalCommands(
     AppDbContext db,
@@ -319,28 +323,30 @@ internal sealed class ApprovalCommands(
         int? supersededNumber = null;
         if (decision == DecisionKind.Approve)
         {
-            // An archived part refuses the approval, before anything is superseded: the answer must hold for the whole change (ADR 0027, R8).
-            if (!await reservations.AllPartsAvailableAsync(lines, cancellationToken))
+            // Every part this approval touches, old and new, is locked in one sort and checked before anything changes, so the answer
+            // holds for the whole change (ADR 0027, R4, R8 and F3).
+            var parts = await reservations.PrepareAsync(work.Id, lines, cancellationToken);
+            if (parts.Refusal is { } refusal)
             {
-                return new ApprovalResult(ApprovalOutcome.PartArchived);
+                return new ApprovalResult(
+                    refusal == PartRefusal.Archived ? ApprovalOutcome.PartArchived : ApprovalOutcome.OmitsConsumedPart);
             }
 
-            // The approval this one replaces is ended, its stock given back, and saved first, so that the one-approved index holds
-            // when this one is approved.
+            // The approval this one replaces is ended and saved first, so that the one-approved index holds when this one is approved.
             var previous = await db.Estimates.SingleOrDefaultAsync(
                 e => e.TenantId == tenantId && e.WorkOrderId == work.Id && e.Status == EstimateStatus.Approved, cancellationToken);
             if (previous is not null)
             {
                 previous.Supersede(estimate.Id, now);
-                await reservations.ReleaseAsync(previous.Id, counterDeviceUserId, now, cancellationToken);
                 supersededNumber = previous.Number;
                 await db.SaveChangesAsync(cancellationToken);
             }
 
             estimate.Approve();
 
-            // The shortfall, if any, is recorded: the approval stands and the fill runs later (ADR 0027, decision 5).
-            await reservations.ReserveAsync(work.Id, estimate.Id, lines, counterDeviceUserId, now, cancellationToken);
+            // The earlier approval's stock goes back and this one's is reserved. A shortfall is recorded: the approval stands, and a
+            // fill runs later (ADR 0027, decision 5).
+            await reservations.ApplyAsync(parts, work.Id, estimate.Id, counterDeviceUserId, now, cancellationToken);
         }
         else
         {

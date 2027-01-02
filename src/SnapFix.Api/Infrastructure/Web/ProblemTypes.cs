@@ -125,4 +125,28 @@ public static class ProblemTypes
 
     /// <summary>The quantity is more than the stock that can leave: on hand less what is reserved (ADR 0027, AC-C).</summary>
     public const string InsufficientStock = "urn:snapfix:problem:insufficient-stock";
+
+    /// <summary>
+    /// Approved parts are missing. The repair cannot start until each is reserved, used or waived, and a part can be used only once it is
+    /// reserved (ADR 0027, decisions 6 and 12).
+    /// </summary>
+    public const string PartsNotReserved = "urn:snapfix:problem:parts-not-reserved";
+
+    /// <summary>The part is not on the work order's approved estimate. Revise the estimate first (ADR 0027, decision 6).</summary>
+    public const string PartNotApproved = "urn:snapfix:problem:part-not-approved";
+
+    /// <summary>More would be used than the customer approved. Revise the estimate first (ADR 0027, decision 6).</summary>
+    public const string PartsExceedApproval = "urn:snapfix:problem:parts-exceed-approval";
+
+    /// <summary>The estimate lists less of a part than was already used on the work order (ADR 0027, R4).</summary>
+    public const string EstimateOmitsConsumedPart = "urn:snapfix:problem:estimate-omits-consumed-part";
+
+    /// <summary>Parts are used only while the work order is InRepair (ADR 0027, decision 6).</summary>
+    public const string WorkOrderNotInRepair = "urn:snapfix:problem:work-order-not-in-repair";
+
+    /// <summary>More would come back than is still out from that use (ADR 0027, R10 and F14).</summary>
+    public const string ReturnExceedsUse = "urn:snapfix:problem:return-exceeds-use";
+
+    /// <summary>More would be waived than is missing (ADR 0027, D16).</summary>
+    public const string WaiverExceedsShortfall = "urn:snapfix:problem:waiver-exceeds-shortfall";
 }

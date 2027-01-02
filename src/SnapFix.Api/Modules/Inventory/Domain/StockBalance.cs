@@ -81,4 +81,30 @@ public sealed class StockBalance : ITenantOwned
         Reserved -= quantity;
         Version++;
     }
+
+    /// <summary>
+    /// Uses reserved units: they leave the shelf and the reservation together (ADR 0027, decision 6), so nothing unreserved can be
+    /// used. Returns the value removed.
+    /// </summary>
+    public decimal Consume(int quantity)
+    {
+        if (quantity < 1 || quantity > Reserved)
+        {
+            throw new InvalidOperationException("Only reserved stock can be used.");
+        }
+
+        // Both fall before the row is saved, so the database never sees a reservation above the stock on hand.
+        Reserved -= quantity;
+        return Remove(quantity);
+    }
+
+    /// <summary>Puts used units back on the shelf at the value they left with (ADR 0027, R10). They come back unreserved.</summary>
+    public void TakeBack(int quantity, decimal value)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(quantity, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(value);
+        OnHand += quantity;
+        Value += value;
+        Version++;
+    }
 }

@@ -17,6 +17,9 @@ public static class EstimatesModule
         services.AddScoped<ApprovalCommands>();
         services.AddScoped<IApprovalSessionCloser, ApprovalSessionCloser>();
         services.AddScoped<PartReservations>();
+        services.AddScoped<PartUseCommands>();
+        services.AddScoped<WorkOrderPartsView>();
+        services.AddScoped<IPartDemands, PartDemands>();
         services.AddJobHandler<StockFillJob>(StockFill.Kind, label: "Stock fill");
         return services;
     }

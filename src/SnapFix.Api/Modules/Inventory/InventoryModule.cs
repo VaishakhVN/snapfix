@@ -8,6 +8,8 @@ public static class InventoryModule
     {
         services.AddScoped<InventoryCommands>();
         services.AddScoped<IStockLedger, StockLedger>();
+        services.AddScoped<IWorkOrderParts, WorkOrderParts>();
+        services.AddScoped<StockReconciliation>();
         return services;
     }
 }

@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Estimates.Contracts;
 using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
 using SnapFix.IntegrationTests.Scheduling;
 using static SnapFix.IntegrationTests.Estimates.ApprovalScenario;
+using static SnapFix.IntegrationTests.WorkOrders.RepairScenario;
 
 namespace SnapFix.IntegrationTests.Estimates;
 
@@ -62,6 +64,30 @@ public sealed class PartLineTests(IntegrationFixture fixture)
 
         var refused = await TryDraftAsync(fixture, shop, owner, foreign, 1, 9m);
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_part_archived_after_the_draft_refuses_the_confirmation_until_it_is_restored()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await shop.SignInAsync();
+        await owner.RefreshAntiforgeryTokenAsync(Ct);
+        await SetTermsAsync(owner);
+        var part = await CreatePartAsync(owner, "ARC-4", "Seal");
+        var (work, draft) = await DraftWithPartLineAsync(fixture, shop, owner, part, quantity: 1, unitPrice: 5m);
+        async Task<HttpResponseMessage> ConfirmAsync() => await owner.Http.PostAsJsonAsync(
+            $"/api/estimates/{draft.Id}/confirm",
+            new ConfirmRequest(await VersionAsync(owner, work), draft.Version, DateTimeOffset.UtcNow.AddDays(7)),
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsync($"/api/inventory/parts/{part}/archive", null, Ct)).StatusCode);
+
+        var refused = await ConfirmAsync();
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(ProblemTypes.PartArchived, await ProblemTypeAsync(refused));
+        Assert.Equal("Draft", await fixture.ReadAsTenantAsync(shop.TenantId, "SELECT status FROM estimates", Ct));
+        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsync($"/api/inventory/parts/{part}/unarchive", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync()).StatusCode);
     }
 
     private static async Task<Guid> CreatePartAsync(ApiClient client, string sku, string name)

@@ -60,16 +60,22 @@ public sealed record OwnerStockLevelResponse(
     decimal Value,
     decimal AverageCost);
 
-/// <summary>One movement as staff see it: no cost.</summary>
-public sealed record StaffMovementResponse(
-    Guid Id,
-    string Kind,
-    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity,
-    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int OnHandAfter,
-    string? Reason,
-    DateTimeOffset OccurredAt);
-
-/// <summary>One movement as the owner sees it, with its cost and the value it moved.</summary>
+/// <summary>One movement as the owner sees it, with its cost, the value it moved and who made it. Owner only (ADR 0027, F5).</summary>
+/// <param name="Id">The movement.</param>
+/// <param name="Kind">
+/// Receipt, AdjustIn, AdjustOut, WriteOff, Reserve, Release, Consume, Return or Waive. A Waive is the record of the owner's decision and
+/// changes no stock.
+/// </param>
+/// <param name="Quantity">Always positive: the kind gives the direction.</param>
+/// <param name="UnitCost">The cost entered, or for a use and its return the average cost the units left at.</param>
+/// <param name="ValueDelta">The change in the stock's value.</param>
+/// <param name="ValueAfter">The stock's value after it.</param>
+/// <param name="OnHandAfter">The stock on hand after it.</param>
+/// <param name="Reason">Why, where a person must say so.</param>
+/// <param name="OccurredAt">When.</param>
+/// <param name="ActorEmail">Who made it. Null when SnapFix filled a shortfall by itself.</param>
+/// <param name="WorkOrderId">The work order it was for, if it was for one.</param>
+/// <param name="ConsumptionId">For a return: the use it reverses.</param>
 public sealed record OwnerMovementResponse(
     Guid Id,
     string Kind,
@@ -79,9 +85,15 @@ public sealed record OwnerMovementResponse(
     decimal ValueAfter,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] int OnHandAfter,
     string? Reason,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    string? ActorEmail,
+    Guid? WorkOrderId,
+    Guid? ConsumptionId);
 
-/// <summary>The result of the reconciliation check (ADR 0027, R9). Each finding names a part whose balance disagrees with its ledger.</summary>
+/// <summary>
+/// The result of the reconciliation check (ADR 0027, R9). Each finding names a stored figure that its movements do not explain: a part's
+/// balance or, when it names a work order, what that work order needs of the part.
+/// </summary>
 public sealed record ReconciliationResponse(bool Balanced, IReadOnlyList<ReconciliationFinding> Findings);
 
-public sealed record ReconciliationFinding(Guid PartId, string Sku, string Problem);
+public sealed record ReconciliationFinding(Guid PartId, string Sku, Guid? WorkOrderId, string Problem);

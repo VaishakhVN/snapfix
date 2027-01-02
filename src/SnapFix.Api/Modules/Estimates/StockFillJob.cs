@@ -8,66 +8,83 @@ using SnapFix.Api.Modules.WorkOrders.Contracts;
 namespace SnapFix.Api.Modules.Estimates;
 
 /// <summary>
-/// Reserves stock for the oldest open shortfall of one part (ADR 0027, D14). It runs after a receipt, an upward count or a release, in
-/// a job of the same transaction, so a failed or repeated run changes nothing twice: each run re-reads the shortfall under its locks.
+/// Reserves stock for the oldest open shortfall of one part (ADR 0027, D14). Whatever frees or adds stock adds this job in its own
+/// transaction, so the fill is as durable as the stock.
 /// </summary>
 /// <remarks>
-/// The lock order is the work order, then the part, then the demand row (ADR 0027, R7). The first read takes no lock; the locks
-/// follow, and the row is read again under them. A run fills one shortfall and requeues only if it reserved something, so a part with
-/// no stock ends its fills without looping.
+/// All of it runs in the job's completion: the reservation, its movement and the job's own success commit together or not at all. A
+/// crash, a lost lease or an error leaves nothing behind, and a rerun starts again from what is stored. The lock order is the work
+/// order, then the part (R7). The candidate is first read without a lock, so it is read again under both.
 /// </remarks>
-internal sealed class StockFillJob(
-    AppDbContext db, ITenantContext tenant, TenantUnitOfWork unitOfWork, IWorkOrderTimeline timeline, IStockLedger stock, JobLease lease)
-    : IJobHandler
+internal sealed class StockFillJob(AppDbContext db, ITenantContext tenant, IWorkOrderTimeline timeline, IStockLedger stock) : IJobHandler
 {
-    public async Task<JobCompletion> HandleAsync(JobContext job, CancellationToken cancellationToken)
-    {
-        var partId = job.SubjectId;
-        var tenantId = tenant.TenantId;
-        await using (var transaction = await unitOfWork.BeginAsync(cancellationToken))
-        {
-            var candidate = await db.EstimatePartDemands.AsNoTracking()
-                .Where(d => d.TenantId == tenantId && d.PartId == partId && d.ReleasedAt == null && d.ApprovedTotal > d.ReservedTotal)
-                .OrderBy(d => d.ApprovedAt).ThenBy(d => d.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (candidate is not null)
-            {
-                await timeline.LockAsync(candidate.WorkOrderId, cancellationToken);
-                var part = await stock.LockPartAsync(partId, cancellationToken);
-                if (part is not null)
-                {
-                    var demand = await db.EstimatePartDemands
-                        .FromSql($"SELECT * FROM estimate_part_demands WHERE tenant_id = {tenantId} AND id = {candidate.Id} FOR UPDATE")
-                        .SingleAsync(cancellationToken);
-                    if (demand.Shortfall > 0)
-                    {
-                        // The ledger reserves no more than is available, so a short part fills what it can.
-                        var reserved = await stock.ReserveAsync(
-                            partId, demand.Shortfall, demand.WorkOrderId, demand.EstimateId, actorUserId: null, cancellationToken);
-                        if (reserved > 0)
-                        {
-                            demand.Reserve(reserved);
-                            await db.SaveChangesAsync(cancellationToken);
-                            // The part may still have shortfalls and stock. Another run fills the next one.
-                            await stock.RequestFillAsync(partId, cancellationToken);
-                        }
-                    }
-                }
-            }
+    public Task<JobCompletion> HandleAsync(JobContext job, CancellationToken cancellationToken) =>
+        Task.FromResult<JobCompletion>(ct => FillAsync(job.SubjectId, ct));
 
-            // Last, so that as little as possible lies between the reads and the commit.
-            if (!await lease.IsHeldAsync(cancellationToken))
-            {
-                throw new InvalidOperationException("The job's lease was lost before the fill was saved.");
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-        }
-
-        return _ => Task.CompletedTask;
-    }
-
-    /// <summary>Nothing to record: a dead fill is retried by hand, and the next receipt or release requests a fresh one.</summary>
+    /// <summary>
+    /// Nothing to record: the shortfall is still stored, and it still blocks its repair. The owner sees the dead job and can only mark it
+    /// handled (ADR 0020); the next receipt, count, return or release of the part asks for a new fill.
+    /// </summary>
     public Task<JobCompletion> DeadLetterAsync(JobContext job, CancellationToken cancellationToken) =>
         Task.FromResult<JobCompletion>(_ => Task.CompletedTask);
+
+    private async Task FillAsync(Guid partId, CancellationToken cancellationToken)
+    {
+        if (await FindOldestShortfallAsync(partId, cancellationToken) is not { } candidate)
+        {
+            return;
+        }
+
+        var work = await timeline.LockAsync(candidate.WorkOrderId, cancellationToken);
+        var part = await stock.LockPartAsync(partId, cancellationToken);
+
+        // An archived part takes no new reservation, so its shortfalls wait until it is unarchived (ADR 0027, R8).
+        if (part is null || part.Archived || part.Available == 0)
+        {
+            return;
+        }
+
+        // The shortfall may have been filled, waived or released, or the device collected, while this waited for the locks.
+        var tenantId = tenant.TenantId;
+        var demand = await db.EstimatePartDemands.SingleAsync(d => d.TenantId == tenantId && d.Id == candidate.DemandId, cancellationToken);
+        var reserved = work is { AwaitsParts: true }
+            ? await stock.ReserveAsync(
+                partId, demand.Shortfall, demand.WorkOrderId, demand.EstimateId, actorUserId: null, cancellationToken)
+            : 0;
+        if (reserved > 0)
+        {
+            demand.Reserve(reserved);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        // One run fills one shortfall, because no work order may be locked after a part. While stock is left, another run looks for the
+        // next one, also when this candidate no longer needed anything. Each run either reserves stock or lost its candidate to a
+        // change that the next one will see, so the runs end.
+        if (part.Available > reserved)
+        {
+            await stock.RequestFillAsync(partId, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// The part's oldest open shortfall, by approval time and then ID (ADR 0027, R2), of a work order that still waits for parts. It
+    /// reads without a lock.
+    /// </summary>
+    private async Task<(Guid DemandId, Guid WorkOrderId)?> FindOldestShortfallAsync(Guid partId, CancellationToken cancellationToken)
+    {
+        var tenantId = tenant.TenantId;
+        var shortfalls = await db.EstimatePartDemands.AsNoTracking()
+            .Where(d => d.TenantId == tenantId && d.PartId == partId && d.ReleasedAt == null
+                && d.ApprovedTotal > d.ReservedTotal + d.ConsumedTotal + d.WaivedTotal)
+            .OrderBy(d => d.ApprovedAt).ThenBy(d => d.Id)
+            .Select(d => new { d.Id, d.WorkOrderId })
+            .ToListAsync(cancellationToken);
+        if (shortfalls.Count == 0)
+        {
+            return null;
+        }
+
+        var waiting = await timeline.ReadAwaitingPartsAsync([.. shortfalls.Select(s => s.WorkOrderId)], cancellationToken);
+        return shortfalls.FirstOrDefault(s => waiting.Contains(s.WorkOrderId)) is { } oldest ? (oldest.Id, oldest.WorkOrderId) : null;
+    }
 }

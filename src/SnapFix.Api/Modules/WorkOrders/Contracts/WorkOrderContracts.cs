@@ -45,7 +45,16 @@ public sealed record LinkedPhoto(Guid Id, int Width, int Height);
 public sealed record WorkOrderNoteItem(
     Guid Id, string Kind, string Body, string? AuthorEmail, DateTimeOffset CreatedAt, long Version);
 
-/// <summary>One change in a work order's timeline. It holds no note text: <see cref="NoteId"/> refers to the note.</summary>
+/// <summary>
+/// What a part event was about: which part, how many units and, for a return or a waiver, the owner's reason. It has no cost (ADR
+/// 0027, F5).
+/// </summary>
+public sealed record WorkOrderEventPart(Guid PartId, string Sku, string Name, int Quantity, string? Reason);
+
+/// <summary>
+/// One change in a work order's timeline. It holds no note text: <see cref="NoteId"/> refers to the note. <see cref="Part"/> is set for
+/// the kinds PartsUsed, PartsReturned and ShortfallWaived.
+/// </summary>
 public sealed record WorkOrderEventItem(
     long Version,
     string Kind,
@@ -62,7 +71,8 @@ public sealed record WorkOrderEventItem(
     string? EstimateCurrency,
     decimal? EstimatePayableMax,
     int? EstimateSupersededNumber,
-    string? ClosedReason);
+    string? ClosedReason,
+    WorkOrderEventPart? Part);
 
 /// <summary>
 /// A work order with what staff reviewed, its repair so far and what this caller may do now. The <c>Available*</c>,

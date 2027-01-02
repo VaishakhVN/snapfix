@@ -136,7 +136,8 @@ internal sealed class EstimateLineConfiguration : IEntityTypeConfiguration<Estim
             table.HasCheckConstraint("ck_estimate_lines_kind", "kind IN ('Labour', 'Other', 'Part')");
             table.HasCheckConstraint(
                 "ck_estimate_lines_part",
-                "(kind = 'Part') = (part_id IS NOT NULL AND part_sku IS NOT NULL) AND (part_sku IS NULL OR part_sku ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,39}$')");
+                "(kind = 'Part') = (part_id IS NOT NULL) AND (kind = 'Part') = (part_sku IS NOT NULL)"
+                + " AND (part_sku IS NULL OR part_sku ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,39}$')");
             table.HasCheckConstraint("ck_estimate_lines_description", "char_length(description) BETWEEN 1 AND 200");
             table.HasCheckConstraint("ck_estimate_lines_quantity", "quantity BETWEEN 1 AND 99");
             table.HasCheckConstraint("ck_estimate_lines_service", "(kind = 'Labour') = (service_id IS NOT NULL)");

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
@@ -212,8 +213,8 @@ public sealed class InventoryTests(IntegrationFixture fixture)
         await using var shop = await BookingTests.StartAsync(fixture);
         using var owner = await SignedInAsync(shop, shop.Account.OwnerEmail);
         var part = await CreatePartAsync(owner, "REC-1", null);
-        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, 7, 1.3333m), Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/count-up", new AdjustStockRequest(2, "Found", 0.6667m), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, 7, 1.33m), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/count-up", new AdjustStockRequest(2, "Found", 0.67m), Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/count-down", new AdjustStockRequest(4, "Lost", null), Ct)).StatusCode);
 
         var report = await owner.Http.GetFromJsonAsync<ReconciliationResponse>("/api/inventory/reconciliation", Ct);
@@ -234,6 +235,107 @@ public sealed class InventoryTests(IntegrationFixture fixture)
         Assert.Equal(5m, receipt.UnitCost);
         Assert.Equal(10m, receipt.ValueDelta);
         Assert.Equal(2, receipt.OnHandAfter);
+    }
+
+    [Fact]
+    public async Task A_restored_part_takes_stock_again_and_archived_parts_are_listed_apart()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        await using var other = await BookingTests.StartAsync(fixture);
+        using var owner = await SignedInAsync(shop, shop.Account.OwnerEmail);
+        using var staff = await SignedInAsync(shop, await shop.Account.AddStaffAsync(fixture.Api.Services));
+        using var intruder = await SignedInAsync(other, other.Account.OwnerEmail);
+        var part = await CreatePartAsync(owner, "RST-1", null);
+        var active = await CreatePartAsync(owner, "RST-2", null);
+        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsync($"/api/inventory/parts/{part}/archive", null, Ct)).StatusCode);
+
+        // Everyone who reads the catalogue may see which parts are archived, and only the owner restores one.
+        Assert.Equal([part], (await staff.Http.GetFromJsonAsync<List<PartResponse>>("/api/inventory/parts?archived=true", Ct))!.Select(p => p.Id));
+        Assert.Equal([active], (await staff.Http.GetFromJsonAsync<List<PartResponse>>("/api/inventory/parts", Ct))!.Select(p => p.Id));
+        var restore = $"/api/inventory/parts/{part}/unarchive";
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.Http.PostAsync(restore, null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await intruder.Http.PostAsync(restore, null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.Http.PostAsync($"/api/inventory/parts/{Guid.NewGuid()}/unarchive", null, Ct)).StatusCode);
+
+        // Restoring it twice is restoring it once.
+        var versions = new List<long>();
+        for (var time = 0; time < 2; time++)
+        {
+            var restored = (await (await owner.Http.PostAsync(restore, null, Ct)).Content.ReadFromJsonAsync<PartResponse>(Ct))!;
+            Assert.False(restored.Archived);
+            versions.Add(restored.Version);
+        }
+
+        Assert.Equal([3L, 3L], versions);
+        Assert.Equal(HttpStatusCode.OK, (await staff.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, 1, 1m), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_limit_of_active_parts_holds_for_a_new_part_and_for_a_restored_one()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await SignedInAsync(shop, shop.Account.OwnerEmail);
+        var archived = await CreatePartAsync(owner, "FULL-1", null);
+        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsync($"/api/inventory/parts/{archived}/archive", null, Ct)).StatusCode);
+        await shop.SqlAsync($"""
+            INSERT INTO parts (id, tenant_id, sku, name, version, created_at)
+            SELECT gen_random_uuid(), '{shop.TenantId}', 'N-' || n, 'Part ' || n, 1, now() FROM generate_series(1, {ListLimits.ActiveParts}) n
+            """);
+
+        var created = await owner.Http.PostAsJsonAsync("/api/inventory/parts", new CreatePartRequest("FULL-2", "One more", null), Ct);
+        var restored = await owner.Http.PostAsync($"/api/inventory/parts/{archived}/unarchive", null, Ct);
+
+        Assert.Equal([HttpStatusCode.Conflict, HttpStatusCode.Conflict], new[] { created.StatusCode, restored.StatusCode });
+        Assert.Equal([archived], (await owner.Http.GetFromJsonAsync<List<PartResponse>>("/api/inventory/parts?archived=true", Ct))!.Select(p => p.Id));
+    }
+
+    [Fact]
+    public async Task What_a_person_enters_for_stock_is_bounded_and_nothing_else_is_stored()
+    {
+        await using var shop = await BookingTests.StartAsync(fixture);
+        using var owner = await SignedInAsync(shop, shop.Account.OwnerEmail);
+        var part = await CreatePartAsync(owner, "MAX-1", null);
+
+        // The part exists and the owner may do all of this, so each answer is about the body alone.
+        var long201 = new string('x', 201);
+        (string Path, string Body)[] refused =
+        [
+            ("receipts", $$"""{"partId":"{{part}}","quantity":0,"unitCost":1}"""),
+            ("receipts", $$"""{"partId":"{{part}}","quantity":1000001,"unitCost":1}"""),
+            ("receipts", $$"""{"partId":"{{part}}","quantity":1,"unitCost":-0.01}"""),
+            ("receipts", $$"""{"partId":"{{part}}","quantity":1,"unitCost":1.005}"""),
+            ("receipts", $$"""{"partId":"{{part}}","quantity":1,"unitCost":1000000.01}"""),
+            ("receipts", $$"""{"partId":"{{part}}","quantity":1}"""),
+            ($"parts/{part}/count-up", """{"quantity":1,"reason":"Found"}"""),
+            ($"parts/{part}/count-up", """{"quantity":1,"reason":"Found","unitCost":0.001}"""),
+            ($"parts/{part}/count-up", """{"quantity":1,"reason":null,"unitCost":1}"""),
+            ($"parts/{part}/count-down", """{"quantity":1,"reason":"   "}"""),
+            ($"parts/{part}/count-down", $$"""{"quantity":1,"reason":"{{long201}}"}"""),
+            ($"parts/{part}/write-off", """{"quantity":1,"reason":"two\nlines"}"""),
+            ($"parts/{part}/write-off", """{"quantity":1,"reason":"nul \u0000"}"""),
+            ("parts", """{"sku":null,"name":"Part"}"""),
+            ("parts", """{"sku":"MAX-2\n","name":"Part"}"""),
+            ("parts", """{"sku":"MAX-2","name":null}"""),
+            ("parts", """{"sku":"MAX-2","name":"nul \u0000"}"""),
+            ("parts", """{"sku":"MAX-2","name":"Part","reorderLevel":-1}"""),
+        ];
+        foreach (var (path, body) in refused)
+        {
+            using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            var response = await owner.Http.PostAsync($"/api/inventory/{path}", content, Ct);
+            Assert.True(HttpStatusCode.BadRequest == response.StatusCode, $"{path} {body} got {(int)response.StatusCode}.");
+        }
+
+        Assert.Equal("1/0", await fixture.ReadAsTenantAsync(
+            shop.TenantId, "SELECT (SELECT count(*) FROM parts) || '/' || (SELECT count(*) FROM stock_movements)", Ct));
+
+        // The largest stock at the highest cost is stored exactly, and not one unit more.
+        Assert.Equal(HttpStatusCode.OK, (await owner.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, 1_000_000, 1_000_000m), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.Http.PostAsJsonAsync("/api/inventory/receipts", new ReceiveStockRequest(part, 1, 1m), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.Http.PostAsJsonAsync($"/api/inventory/parts/{part}/count-up", new AdjustStockRequest(1, "Found", 1m), Ct)).StatusCode);
+        var level = Assert.Single((await owner.Http.GetFromJsonAsync<List<OwnerStockLevelResponse>>("/api/inventory/stock/costs", Ct))!);
+        Assert.Equal((1_000_000, 1_000_000_000_000m), (level.OnHand, level.Value));
+        Assert.Single((await owner.Http.GetFromJsonAsync<List<OwnerMovementResponse>>($"/api/inventory/parts/{part}/movements", Ct))!);
     }
 
     private static async Task<Guid> CreatePartAsync(ApiClient owner, string sku, int? reorderLevel)

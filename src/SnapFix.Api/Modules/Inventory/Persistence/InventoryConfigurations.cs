@@ -55,27 +55,48 @@ internal sealed class StockBalanceConfiguration : IEntityTypeConfiguration<Stock
 
 internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockMovement>
 {
+    /// <summary>Changes to the shelf alone. They name no work order.</summary>
+    private const string ShelfKinds = "'Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff'";
+
+    /// <summary>Changes for a whole estimate of a work order.</summary>
+    private const string EstimateKinds = "'Reserve', 'Release', 'Waive'";
+
     public void Configure(EntityTypeBuilder<StockMovement> builder)
     {
         builder.ToTable("stock_movements", table =>
         {
-            table.HasCheckConstraint(
-                "ck_stock_movements_kind",
-                "kind IN ('Receipt', 'AdjustIn', 'AdjustOut', 'WriteOff', 'Reserve', 'Release')");
+            table.HasCheckConstraint("ck_stock_movements_kind", $"kind IN ({ShelfKinds}, {EstimateKinds}, 'Consume', 'Return')");
             table.HasCheckConstraint("ck_stock_movements_quantity", "quantity > 0");
+
+            // Each kind names exactly what it was for (ADR 0027, decision 15, F10 and F14): a use names the estimate line an invoice
+            // will cite, and a return names the use it reverses.
             table.HasCheckConstraint(
                 "ck_stock_movements_link",
-                "(kind IN ('Reserve', 'Release') AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL)"
-                + " OR (kind NOT IN ('Reserve', 'Release') AND work_order_id IS NULL AND estimate_id IS NULL)");
+                $"(kind IN ({ShelfKinds}) AND work_order_id IS NULL AND estimate_id IS NULL"
+                + " AND estimate_line_id IS NULL AND consumption_id IS NULL)"
+                + $" OR (kind IN ({EstimateKinds}) AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL"
+                + " AND estimate_line_id IS NULL AND consumption_id IS NULL)"
+                + " OR (kind = 'Consume' AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL"
+                + " AND estimate_line_id IS NOT NULL AND consumption_id IS NULL)"
+                + " OR (kind = 'Return' AND work_order_id IS NOT NULL AND estimate_id IS NOT NULL"
+                + " AND estimate_line_id IS NOT NULL AND consumption_id IS NOT NULL)");
+
+            // The sign of the value, the cost it carries, and a reason exactly where a person must give one.
             table.HasCheckConstraint(
                 "ck_stock_movements_cost",
                 "(kind = 'Receipt' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NULL)"
                 + " OR (kind = 'AdjustIn' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NOT NULL)"
                 + " OR (kind IN ('AdjustOut', 'WriteOff') AND unit_cost IS NULL AND value_delta <= 0 AND reason IS NOT NULL)"
-                + " OR (kind IN ('Reserve', 'Release') AND unit_cost IS NULL AND value_delta = 0 AND reason IS NULL)");
+                + " OR (kind IN ('Reserve', 'Release') AND unit_cost IS NULL AND value_delta = 0 AND reason IS NULL)"
+                + " OR (kind = 'Consume' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta <= 0 AND reason IS NULL)"
+                + " OR (kind = 'Return' AND unit_cost IS NOT NULL AND unit_cost >= 0 AND value_delta >= 0 AND reason IS NOT NULL)"
+                + " OR (kind = 'Waive' AND unit_cost IS NULL AND value_delta = 0 AND reason IS NOT NULL)");
             table.HasCheckConstraint(
                 "ck_stock_movements_reason",
                 "reason IS NULL OR char_length(reason) BETWEEN 1 AND 200");
+
+            // Only a fill, which a background job makes, has no person behind it, and a fill only reserves.
+            table.HasCheckConstraint("ck_stock_movements_actor", "kind = 'Reserve' OR actor_user_id IS NOT NULL");
             table.HasCheckConstraint("ck_stock_movements_after", "on_hand_after >= 0 AND value_after >= 0");
         });
         builder.HasKey(m => m.Id);
@@ -83,6 +104,17 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
             .HasPrincipalKey(p => new { p.TenantId, p.Id })
             .HasForeignKey(m => new { m.TenantId, m.PartId })
             .OnDelete(DeleteBehavior.Restrict);
+
+        // A return names a use of its own shop and its own part, so it cannot move value between parts (ADR 0027, F14).
+        builder.HasOne<StockMovement>().WithMany()
+            .HasPrincipalKey(m => new { m.TenantId, m.Id, m.PartId })
+            .HasForeignKey(m => new { m.TenantId, m.ConsumptionId, m.PartId })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // What happened to parts on one work order, for its timeline and its parts list.
+        builder.HasIndex(m => new { m.TenantId, m.WorkOrderId, m.OccurredAt })
+            .HasFilter("work_order_id IS NOT NULL")
+            .HasDatabaseName("ix_stock_movements_work_order");
         builder.Property(m => m.UnitCost).HasPrecision(18, 4);
         builder.Property(m => m.ValueDelta).HasPrecision(18, 4);
         builder.Property(m => m.ValueAfter).HasPrecision(18, 4);

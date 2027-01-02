@@ -7,6 +7,7 @@ using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Assistant.Contracts;
 using SnapFix.Api.Modules.Conversations.Contracts;
 using SnapFix.Api.Modules.Identity.Contracts;
+using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.Api.Modules.Scheduling.Contracts;
 using SnapFix.Api.Modules.WorkOrders.Contracts;
 using SnapFix.Api.Modules.WorkOrders.Domain;
@@ -206,6 +207,7 @@ public static class WorkOrderEndpoints
         IAppointmentCheckIn appointments,
         IBookingConversations conversations,
         ICheckInIntake intake,
+        IWorkOrderParts parts,
         IStaffDirectory staff,
         ClaimsPrincipal user,
         HttpResponse response,
@@ -237,6 +239,7 @@ public static class WorkOrderEndpoints
             .Where(e => e.WorkOrderId == id)
             .OrderBy(e => e.Version)
             .ToListAsync(cancellationToken);
+        var partChanges = (await parts.ReadMovementsAsync(id, cancellationToken)).ToDictionary(m => m.Id);
 
         var people = PeopleIn(work, notes, events);
         var emails = await staff.ReadEmailsAsync([.. people], cancellationToken);
@@ -305,7 +308,8 @@ public static class WorkOrderEndpoints
                 e.EstimateCurrency,
                 e.EstimatePayableMax,
                 e.EstimateSupersededNumber,
-                e.ClosedReason?.ToString()))],
+                e.ClosedReason?.ToString(),
+                PartOf(e, partChanges)))],
             transitions,
             user.IsInRole(Roles.Owner) && WorkOrderRules.AcceptsAssignment(work.Status),
             noteKinds,
@@ -474,6 +478,12 @@ public static class WorkOrderEndpoints
         return people;
     }
 
+    /// <summary>The part, the quantity and the reason of a part event, from its stock movement. It never has a cost.</summary>
+    private static WorkOrderEventPart? PartOf(WorkOrderEvent change, Dictionary<Guid, WorkOrderPartMovement> movements) =>
+        change.PartMovementId is { } id && movements.TryGetValue(id, out var movement)
+            ? new WorkOrderEventPart(movement.PartId, movement.Sku, movement.Name, movement.Quantity, movement.Reason)
+            : null;
+
     private static TechnicianRef? TechnicianOf(Guid? technicianUserId, IReadOnlyDictionary<Guid, string> emails) =>
         technicianUserId is { } technician ? new TechnicianRef(technician, emails.GetValueOrDefault(technician)) : null;
 
@@ -510,6 +520,10 @@ public static class WorkOrderEndpoints
             StatusCodes.Status409Conflict,
             "The customer has not approved an estimate for this work. Record the approval at the counter first.",
             ProblemTypes.EstimateApprovalRequired),
+        ChangeOutcome.PartsNotReserved => Problem(
+            StatusCodes.Status409Conflict,
+            "The approved parts are not all in stock for this work order. Receive them, or ask the owner to waive the shortfall.",
+            ProblemTypes.PartsNotReserved),
         ChangeOutcome.Finished => Problem(
             StatusCodes.Status409Conflict,
             "A collected work order takes no more assignments.",

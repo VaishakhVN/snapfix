@@ -16,8 +16,6 @@ namespace SnapFix.Api.Modules.Inventory;
 /// </summary>
 public static class InventoryEndpoints
 {
-    public const int MaxNoteLength = 200;
-
     public static void MapInventoryEndpoints(this RouteGroupBuilder api)
     {
         var group = api.MapGroup("/inventory")
@@ -56,12 +54,20 @@ public static class InventoryEndpoints
             .WithName("ArchivePart")
             .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
             .ClassifyWrite(WriteKind.Configuration)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapPost("/parts/{id:guid}/unarchive", UnarchivePart)
+            .WithName("UnarchivePart")
+            .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
+            .ClassifyWrite(WriteKind.Configuration)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPost("/parts/{id:guid}/count-up", CountUp)
             .WithName("CountStockUp")
             .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration)
             .ClassifyWrite(WriteKind.Other)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesValidationProblem();
         group.MapPost("/parts/{id:guid}/count-down", CountDown)
             .WithName("CountStockDown")
@@ -89,10 +95,12 @@ public static class InventoryEndpoints
             .RequireAuthorization(AuthorizationPolicies.ManageShopConfiguration);
     }
 
-    internal static async Task<Ok<List<PartResponse>>> ListParts(AppDbContext db, CancellationToken ct)
+    /// <summary>The shop's active parts or, with <paramref name="archived"/>, its archived ones, by SKU. It never has a cost.</summary>
+    internal static async Task<Ok<List<PartResponse>>> ListParts(bool? archived, AppDbContext db, CancellationToken ct)
     {
+        var onlyArchived = archived == true;
         var parts = await db.Parts.AsNoTracking()
-            .Where(p => p.ArchivedAt == null)
+            .Where(p => (p.ArchivedAt != null) == onlyArchived)
             .OrderBy(p => p.Sku).ThenBy(p => p.Id)
             .Take(ListLimits.ActiveParts)
             .ToListAsync(ct);
@@ -116,17 +124,7 @@ public static class InventoryEndpoints
     internal static async Task<Results<Ok<StockLevelResponse>, ValidationProblem, ProblemHttpResult>> Receive(
         ReceiveStockRequest request, InventoryCommands commands, ClaimsPrincipal user, CancellationToken ct)
     {
-        var errors = new Dictionary<string, string[]>();
-        if (request.Quantity <= 0)
-        {
-            errors["quantity"] = ["Enter a quantity above zero."];
-        }
-
-        if (request.UnitCost < 0)
-        {
-            errors["unitCost"] = ["Enter a unit cost of zero or more."];
-        }
-
+        var errors = StockErrors(request.Quantity, request.UnitCost);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -146,7 +144,12 @@ public static class InventoryEndpoints
     internal static async Task<Results<Created<PartResponse>, ValidationProblem, ProblemHttpResult>> CreatePart(
         CreatePartRequest request, InventoryCommands commands, CancellationToken ct)
     {
-        var errors = PartErrors(request.Sku, request.Name, request.ReorderLevel);
+        var errors = PartErrors(request.Name, request.ReorderLevel);
+        if (!Part.IsValidSku(request.Sku))
+        {
+            errors["sku"] = ["Use 1-40 letters, digits or hyphens, starting with a letter or digit."];
+        }
+
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -165,7 +168,7 @@ public static class InventoryEndpoints
     internal static async Task<Results<Ok<PartResponse>, ValidationProblem, ProblemHttpResult>> UpdatePart(
         Guid id, UpdatePartRequest request, InventoryCommands commands, CancellationToken ct)
     {
-        var errors = PartErrors(null, request.Name, request.ReorderLevel);
+        var errors = PartErrors(request.Name, request.ReorderLevel);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -184,6 +187,19 @@ public static class InventoryEndpoints
         Guid id, InventoryCommands commands, CancellationToken ct)
     {
         var result = await commands.ArchivePartAsync(id, ct);
+        if (!result.Succeeded)
+        {
+            return Refusal(result.Refusal!.Value);
+        }
+
+        return TypedResults.Ok(ToPart(result.Value!));
+    }
+
+    /// <summary>Restores the normal rules for an archived part (ADR 0027, R8). Owners only.</summary>
+    internal static async Task<Results<Ok<PartResponse>, ProblemHttpResult>> UnarchivePart(
+        Guid id, InventoryCommands commands, CancellationToken ct)
+    {
+        var result = await commands.UnarchivePartAsync(id, ct);
         if (!result.Succeeded)
         {
             return Refusal(result.Refusal!.Value);
@@ -246,9 +262,9 @@ public static class InventoryEndpoints
         return await OwnerLevelAsync(db, id, result.Value!, ct);
     }
 
-    /// <summary>The movement history of one part, newest first, with cost. Owner only.</summary>
+    /// <summary>The movement history of one part, newest first, with cost and with who made each change. Owner only.</summary>
     internal static async Task<Results<Ok<List<OwnerMovementResponse>>, ProblemHttpResult>> ListMovements(
-        Guid id, AppDbContext db, CancellationToken ct)
+        Guid id, AppDbContext db, IStaffDirectory staff, CancellationToken ct)
     {
         if (!await db.Parts.AnyAsync(p => p.Id == id, ct))
         {
@@ -260,53 +276,17 @@ public static class InventoryEndpoints
             .OrderByDescending(m => m.OccurredAt).ThenByDescending(m => m.Id)
             .Take(200)
             .ToListAsync(ct);
+        var emails = await staff.ReadEmailsAsync([.. movements.Select(m => m.ActorUserId).OfType<Guid>().Distinct()], ct);
         return TypedResults.Ok(movements.Select(m => new OwnerMovementResponse(
-            m.Id, m.Kind.ToString(), m.Quantity, m.UnitCost, m.ValueDelta, m.ValueAfter, m.OnHandAfter, m.Reason, m.OccurredAt)).ToList());
+            m.Id, m.Kind.ToString(), m.Quantity, m.UnitCost, m.ValueDelta, m.ValueAfter, m.OnHandAfter, m.Reason, m.OccurredAt,
+            m.ActorUserId is { } actor ? emails.GetValueOrDefault(actor) : null, m.WorkOrderId, m.ConsumptionId)).ToList());
     }
 
     /// <summary>
-    /// Checks each balance against its ledger (ADR 0027, R9): on hand must equal the signed sum of its movements, and the value must
-    /// equal the sum of the movements' value changes. Owner only.
+    /// Checks each balance, and each work order's record of what it needs, against the movements (ADR 0027, R9). Owner only.
     /// </summary>
-    internal static async Task<Ok<ReconciliationResponse>> Reconcile(AppDbContext db, CancellationToken ct)
-    {
-        var parts = await db.Parts.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Sku, ct);
-        var balances = await db.StockBalances.AsNoTracking().ToListAsync(ct);
-        var ledger = await db.StockMovements.AsNoTracking()
-            .GroupBy(m => m.PartId)
-            .Select(g => new
-            {
-                PartId = g.Key,
-                OnHand = g.Sum(m => m.Kind == StockMovementKind.Receipt || m.Kind == StockMovementKind.AdjustIn ? m.Quantity
-                    : m.Kind == StockMovementKind.AdjustOut || m.Kind == StockMovementKind.WriteOff ? -m.Quantity : 0),
-                Reserved = g.Sum(m => m.Kind == StockMovementKind.Reserve ? m.Quantity : m.Kind == StockMovementKind.Release ? -m.Quantity : 0),
-                Value = g.Sum(m => m.ValueDelta),
-            })
-            .ToDictionaryAsync(x => x.PartId, ct);
-
-        var findings = new List<ReconciliationFinding>();
-        foreach (var balance in balances)
-        {
-            var sku = parts.GetValueOrDefault(balance.PartId, "(unknown)");
-            var recorded = ledger.GetValueOrDefault(balance.PartId);
-            if (balance.OnHand != (recorded?.OnHand ?? 0))
-            {
-                findings.Add(new ReconciliationFinding(balance.PartId, sku, $"on hand is {balance.OnHand}; the ledger says {recorded?.OnHand ?? 0}"));
-            }
-
-            if (balance.Reserved != (recorded?.Reserved ?? 0))
-            {
-                findings.Add(new ReconciliationFinding(balance.PartId, sku, $"reserved is {balance.Reserved}; the ledger says {recorded?.Reserved ?? 0}"));
-            }
-
-            if (balance.Value != (recorded?.Value ?? 0m))
-            {
-                findings.Add(new ReconciliationFinding(balance.PartId, sku, $"value is {balance.Value}; the ledger says {recorded?.Value ?? 0m}"));
-            }
-        }
-
-        return TypedResults.Ok(new ReconciliationResponse(findings.Count == 0, findings));
-    }
+    internal static async Task<Ok<ReconciliationResponse>> Reconcile(StockReconciliation reconciliation, CancellationToken ct) =>
+        TypedResults.Ok(await reconciliation.CheckAsync(ct));
 
     private static async Task<List<(Part Part, StockBalance? Balance)>> ReadStockAsync(AppDbContext db, CancellationToken ct)
     {
@@ -342,17 +322,12 @@ public static class InventoryEndpoints
     private static PartResponse ToPart(Part part) =>
         new(part.Id, part.Sku, part.Name, part.ReorderLevel, part.Version, part.IsArchived);
 
-    private static Dictionary<string, string[]> PartErrors(string? sku, string name, int? reorderLevel)
+    private static Dictionary<string, string[]> PartErrors(string? name, int? reorderLevel)
     {
         var errors = new Dictionary<string, string[]>();
-        if (sku is not null && !Part.IsValidSku(sku))
+        if (!Part.IsValidName(name))
         {
-            errors["sku"] = ["Use 1-40 letters, digits or hyphens, starting with a letter or digit."];
-        }
-
-        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > Part.MaxNameLength)
-        {
-            errors["name"] = [$"Enter a name of 1-{Part.MaxNameLength} characters."];
+            errors["name"] = [$"Enter a name of 1-{Part.MaxNameLength} characters, on one line."];
         }
 
         if (reorderLevel is < 0)
@@ -363,27 +338,34 @@ public static class InventoryEndpoints
         return errors;
     }
 
-    private static Dictionary<string, string[]> AdjustErrors(AdjustStockRequest request, bool requireCost)
+    /// <summary>What is wrong with a quantity and, where there is one, a unit cost. The problem names the limits, never the amounts.</summary>
+    private static Dictionary<string, string[]> StockErrors(int quantity, decimal? unitCost)
     {
         var errors = new Dictionary<string, string[]>();
-        if (request.Quantity <= 0)
+        if (!StockLimits.IsQuantity(quantity))
         {
-            errors["quantity"] = ["Enter a quantity above zero."];
+            errors["quantity"] = [$"Enter a quantity from 1 to {StockLimits.MaxOnHand}."];
         }
 
-        var reason = request.Reason.Trim();
-        if (reason.Length is < 1 or > MaxNoteLength)
+        if (unitCost is { } cost && !StockLimits.IsUnitCost(cost))
         {
-            errors["reason"] = [$"Enter a reason of 1-{MaxNoteLength} characters."];
+            errors["unitCost"] = [$"Enter a unit cost from 0 to {StockLimits.MaxUnitCost}, with at most two decimals."];
+        }
+
+        return errors;
+    }
+
+    private static Dictionary<string, string[]> AdjustErrors(AdjustStockRequest request, bool requireCost)
+    {
+        var errors = StockErrors(request.Quantity, request.UnitCost);
+        if (!StockReason.IsValid(request.Reason))
+        {
+            errors["reason"] = [$"Enter a reason of 1-{StockReason.MaxLength} characters, on one line."];
         }
 
         if (requireCost && request.UnitCost is null)
         {
             errors["unitCost"] = ["Enter the unit cost of the stock found."];
-        }
-        else if (request.UnitCost is < 0)
-        {
-            errors["unitCost"] = ["Enter a unit cost of zero or more."];
         }
 
         return errors;
@@ -408,6 +390,9 @@ public static class InventoryEndpoints
             statusCode: StatusCodes.Status409Conflict,
             title: "There is not enough stock on hand for that change.",
             type: ProblemTypes.InsufficientStock),
+        InventoryRefusal.TooMuchStock => TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: $"A part can have at most {StockLimits.MaxOnHand} units on hand."),
         InventoryRefusal.ListFull => ListLimits.Reached("active parts", ListLimits.ActiveParts),
         _ => throw new ArgumentOutOfRangeException(nameof(refusal)),
     };

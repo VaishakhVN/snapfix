@@ -360,6 +360,10 @@ public static class EstimateEndpoints
             StatusCodes.Status503ServiceUnavailable,
             "Confirming estimates is not yet enabled for this shop.",
             ProblemTypes.EstimatesNotEnabled),
+        EstimateOutcome.PartArchived => Problem(
+            StatusCodes.Status409Conflict,
+            "A part on the estimate is archived. Change the draft, or ask the owner to restore the part.",
+            ProblemTypes.PartArchived),
         _ => Problem(StatusCodes.Status500InternalServerError, "The estimate change could not be completed.", null),
     };
 
@@ -561,6 +565,10 @@ public static class EstimateEndpoints
             StatusCodes.Status409Conflict,
             "A part on the estimate is archived, so it cannot be approved.",
             ProblemTypes.PartArchived),
+        ApprovalOutcome.OmitsConsumedPart => Problem(
+            StatusCodes.Status409Conflict,
+            "The estimate leaves out parts that were already used, so it cannot be approved. Staff must revise it.",
+            ProblemTypes.EstimateOmitsConsumedPart),
         _ => Problem(StatusCodes.Status500InternalServerError, "The approval could not be completed.", null),
     };
 

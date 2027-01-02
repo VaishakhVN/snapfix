@@ -127,20 +127,9 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                 name: "ck_stock_movements_link",
                 table: "stock_movements");
 
-            // Stock movements are append-only, so this undo cannot rewrite history: it refuses while any reservation, release or
-            // fill-made movement exists, and while any movement has no actor. Restoring NOT NULL without a default avoids the UPDATE
-            // that a default would make, and the append-only trigger refuses that UPDATE even on an empty table.
-            migrationBuilder.Sql(
-                """
-                DO $$
-                BEGIN
-                    IF EXISTS (SELECT 1 FROM stock_movements WHERE kind IN ('Reserve', 'Release') OR actor_user_id IS NULL) THEN
-                        RAISE EXCEPTION 'Undo refused: stock movements record reservations or fills, which are append-only.';
-                    END IF;
-                END
-                $$;
-                """);
-
+            // Stock movements are append-only, so this undo cannot rewrite history. The narrower checks below, and NOT NULL, refuse it while
+            // any reservation, release or fill-made movement exists, and the transaction keeps everything. They are constraints and not a
+            // query, because row-level security hides every shop's rows from the migrator.
             migrationBuilder.DropColumn(
                 name: "estimate_id",
                 table: "stock_movements");
@@ -149,6 +138,7 @@ namespace SnapFix.Api.Infrastructure.Persistence.Migrations
                 name: "work_order_id",
                 table: "stock_movements");
 
+            // Without a default: that would make an UPDATE, which the append-only trigger refuses even on an empty table.
             migrationBuilder.AlterColumn<Guid>(
                 name: "actor_user_id",
                 table: "stock_movements",

@@ -54,6 +54,11 @@ internal enum ChangeOutcome
     /// </summary>
     EstimateApprovalRequired,
 
+    /// <summary>
+    /// The approved estimate lists parts that are not all reserved, used or waived, so the repair waits (ADR 0027, decision 12).
+    /// </summary>
+    PartsNotReserved,
+
     /// <summary>The outcome or the collector's name does not fit this transition.</summary>
     InvalidInput,
 }
@@ -220,15 +225,23 @@ internal sealed class WorkOrderCommands(
             return new ChangeResult(ChangeOutcome.EstimateApprovalRequired, work);
         }
 
+        // The repair waits for its parts: every approved quantity must be reserved, used or waived before it starts, or starts again
+        // (ADR 0027, decision 12). A repaired return from a status other than InRepair would pass this by, so it is held to the same
+        // rule. Work already in repair may finish: what it did not use goes back when it closes.
+        if (needsAuthority && work.Status != WorkOrderStatus.InRepair && await estimates.HasShortfallAsync(id, cancellationToken))
+        {
+            return new ChangeResult(ChangeOutcome.PartsNotReserved, work);
+        }
+
         // An unrepaired return withdraws the approved estimate, and closing completes it, in this same change. The event names it.
         EndedEstimate? ended = null;
         if (to == WorkOrderStatus.ReadyForCollection && outcome == RepairOutcome.NotRepaired)
         {
-            ended = await estimates.EndAuthorityAsync(id, AuthorityEnd.ReturnedUnrepaired, cancellationToken);
+            ended = await estimates.EndAuthorityAsync(id, AuthorityEnd.ReturnedUnrepaired, actorUserId, cancellationToken);
         }
         else if (to == WorkOrderStatus.Closed)
         {
-            ended = await estimates.EndAuthorityAsync(id, AuthorityEnd.Completed, cancellationToken);
+            ended = await estimates.EndAuthorityAsync(id, AuthorityEnd.Completed, actorUserId, cancellationToken);
         }
 
         var change = work.MoveTo(to, outcome, collectorName, actorUserId, time.GetUtcNow(), ended);

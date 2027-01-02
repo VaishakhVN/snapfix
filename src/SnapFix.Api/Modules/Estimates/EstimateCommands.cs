@@ -51,6 +51,9 @@ internal enum EstimateOutcome
 
     /// <summary>The pilot flags do not allow confirmation here.</summary>
     NotEnabled,
+
+    /// <summary>A part on the draft was archived after it was added, so the estimate could not be approved (ADR 0027, F7).</summary>
+    PartArchived,
 }
 
 /// <param name="Outcome">How the change ended.</param>
@@ -333,6 +336,14 @@ internal sealed class EstimateCommands(
             return new EstimateResult(EstimateOutcome.NotEnabled);
         }
 
+        // An archived part cannot be approved, so it is refused here too. Its flag is read under its shared lock, taken after the terms:
+        // an archive either finished first and is seen, or waits until this confirmation ends (ADR 0027, F7 and F16).
+        var parts = await stock.ReadPartsSharedAsync(PartsOf(lines.Select(l => l.PartId)), cancellationToken);
+        if (parts.Values.Any(p => p.Archived))
+        {
+            return new EstimateResult(EstimateOutcome.PartArchived);
+        }
+
         // Totals are computed from the stored lines, in decimal, and each is checked against the column's limit (ADR 0026, section 3).
         var subtotal = new AmountRange(lines.Sum(l => l.LineMin!.Value), lines.Sum(l => l.LineMax!.Value));
         var totals = EstimateMoney.Totals(pricing.TaxMode, pricing.TaxRateBasisPoints, subtotal);
@@ -521,7 +532,9 @@ internal sealed class EstimateCommands(
 
         if (requests.Count > EstimateRules.MaxLines)
         {
+            // Refused before the lines are read, so an oversized draft cannot hold the locks of many parts.
             errors["lines"] = [$"An estimate has at most {EstimateRules.MaxLines} lines."];
+            return Prepared.Refuse(new EstimateResult(EstimateOutcome.Invalid, Errors: errors));
         }
 
         var serviceIds = requests
@@ -532,6 +545,10 @@ internal sealed class EstimateCommands(
         var services = serviceIds.Count == 0
             ? new Dictionary<Guid, Shops.Contracts.ServiceTerms>()
             : (await shopConfiguration.ReadServicesAsync(serviceIds, cancellationToken)).ToDictionary(s => s.Key, s => s.Value);
+
+        // Each part's archived flag is read under its shared lock, all of them in one order (ADR 0027, F7).
+        var parts = await stock.ReadPartsSharedAsync(
+            PartsOf(requests.Where(r => r.Kind == nameof(LineKind.Part)).Select(r => r.PartId)), cancellationToken);
 
         var copyRefused = false;
         var lines = new List<LineDraft>();
@@ -591,8 +608,7 @@ internal sealed class EstimateCommands(
                     continue;
                 }
 
-                var part = await stock.FindPartAsync(partId, cancellationToken);
-                if (part is null || part.Archived)
+                if (!parts.TryGetValue(partId, out var part) || part.Archived)
                 {
                     errors[$"{prefix}.partId"] = ["Choose a part SnapFix knows, which is not archived."];
                     continue;
@@ -637,6 +653,8 @@ internal sealed class EstimateCommands(
 
         return Prepared.Accept(mode, reason, note, lines);
     }
+
+    private static List<Guid> PartsOf(IEnumerable<Guid?> partIds) => [.. partIds.OfType<Guid>().Distinct()];
 
     private static void MergeErrors(Dictionary<string, string[]> into, Dictionary<string, string[]> from)
     {

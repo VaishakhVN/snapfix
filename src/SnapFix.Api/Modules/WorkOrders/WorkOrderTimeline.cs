@@ -21,7 +21,13 @@ internal sealed class WorkOrderTimeline(AppDbContext db, ITenantContext tenant, 
             .SingleOrDefaultAsync(w => w.TenantId == tenantId && w.Id == workOrderId, cancellationToken);
         return work is null
             ? null
-            : new LockedWorkOrder(work.Id, work.Version, AcceptsEstimateChanges(work.Status), work.TechnicianUserId);
+            : new LockedWorkOrder(
+                work.Id,
+                work.Version,
+                AcceptsEstimateChanges(work.Status),
+                work.TechnicianUserId,
+                AcceptsPartUse: work.Status == WorkOrderStatus.InRepair,
+                AwaitsParts: work.Status is not (WorkOrderStatus.Collected or WorkOrderStatus.Closed));
     }
 
     public Task<bool> ExistsAsync(Guid workOrderId, CancellationToken cancellationToken)
@@ -29,6 +35,15 @@ internal sealed class WorkOrderTimeline(AppDbContext db, ITenantContext tenant, 
         var tenantId = tenant.TenantId;
         return db.Set<WorkOrder>().AsNoTracking()
             .AnyAsync(w => w.TenantId == tenantId && w.Id == workOrderId, cancellationToken);
+    }
+
+    public Task<long?> ReadVersionAsync(Guid workOrderId, CancellationToken cancellationToken)
+    {
+        var tenantId = tenant.TenantId;
+        return db.Set<WorkOrder>().AsNoTracking()
+            .Where(w => w.TenantId == tenantId && w.Id == workOrderId)
+            .Select(w => (long?)w.Version)
+            .SingleOrDefaultAsync(cancellationToken);
     }
 
     public async Task RecordEstimateAsync(
@@ -54,6 +69,34 @@ internal sealed class WorkOrderTimeline(AppDbContext db, ITenantContext tenant, 
             kind, entry.EstimateNumber, entry.EstimateVersion, entry.Currency, entry.PayableMax, entry.SupersededNumber,
             actorUserId, time.GetUtcNow(), entry.CounterDeviceUserId, entry.ClosedReason);
         db.Add(change.Event);
+    }
+
+    public async Task RecordPartAsync(
+        Guid workOrderId, PartTimelineKind kind, Guid movementId, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        var tenantId = tenant.TenantId;
+        var work = await db.Set<WorkOrder>()
+            .SingleAsync(w => w.TenantId == tenantId && w.Id == workOrderId, cancellationToken);
+        var eventKind = kind switch
+        {
+            PartTimelineKind.Used => WorkOrderEventKind.PartsUsed,
+            PartTimelineKind.Returned => WorkOrderEventKind.PartsReturned,
+            PartTimelineKind.ShortfallWaived => WorkOrderEventKind.ShortfallWaived,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "An unknown part timeline kind."),
+        };
+        db.Add(work.RecordPartChange(eventKind, movementId, actorUserId, time.GetUtcNow()).Event);
+    }
+
+    public async Task<IReadOnlySet<Guid>> ReadAwaitingPartsAsync(
+        IReadOnlyCollection<Guid> workOrderIds, CancellationToken cancellationToken)
+    {
+        var tenantId = tenant.TenantId;
+        var waiting = await db.Set<WorkOrder>().AsNoTracking()
+            .Where(w => w.TenantId == tenantId && workOrderIds.Contains(w.Id)
+                && w.Status != WorkOrderStatus.Collected && w.Status != WorkOrderStatus.Closed)
+            .Select(w => w.Id)
+            .ToListAsync(cancellationToken);
+        return waiting.ToHashSet();
     }
 
     /// <summary>Drafting, editing, confirming and withdrawing are open while the work is being diagnosed or repaired (ADR 0026, sections 6 and 9).</summary>
