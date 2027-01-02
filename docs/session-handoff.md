@@ -1,4 +1,4 @@
-# SnapFix: session handoff (M7 and M8 closed; M9 merged; M6 pilot readiness open)
+# SnapFix: session handoff (M7 and M8 closed; M9 merged; M12 in draft PRs; M6 pilot readiness open)
 
 Written 2026-12-10, after M6 Part B PR 12 and #86 were merged; M7 closed the same day. **Live state beats this file:** check Git, CI and open PRs
 first. Part B's PR-by-PR history, with each review's findings, is in the PRs and in this file's Git history (at
@@ -255,8 +255,36 @@ request waits for a lock (the API's `TimeProvider` makes it possible), and a dat
 `JsonSerializerDefaults.Web` reads numbers from strings, globally, and 23 integer properties already opt out with
 `[JsonNumberHandling(Strict)]`. Normalising it is its own change.
 
-**M12 proposal (docs only, awaiting the owner).** ADR [0027](adr/0027-inventory-and-spare-parts.md) and
-[`m12-inventory-and-spare-parts.md`](m12-inventory-and-spare-parts.md). No implementation.
+## M12: inventory and spare parts (backend in draft PRs; nothing merged)
+
+**Status, 2027-01-01.** ADR [0027](adr/0027-inventory-and-spare-parts.md) is accepted (D1 to D17). Its section "As built in PR 3"
+(B1 to B13) is the authority on current behaviour. Plan: [`m12-inventory-and-spare-parts.md`](m12-inventory-and-spare-parts.md).
+
+| PR | Branch | State | Content |
+|---|---|---|---|
+| [#125](https://github.com/VaishakhVN/snapfix/pull/125) | `docs/m12-inventory-proposal` | Draft | The ADR, the plan and this handoff (docs only) |
+| [#127](https://github.com/VaishakhVN/snapfix/pull/127) (PR 2) | `m12-pr2-inventory-core` | Draft, CI green | Parts, balances, the append-only ledger |
+| [#128](https://github.com/VaishakhVN/snapfix/pull/128) (PR 3) | `m12-pr3-estimate-parts` | Draft; its CI status is on the PR | Reserving, fills, uses, returns, waivers, the repair gate |
+| PR 4, PR 5 | none | Not started | Web screens; stories, property test, margins. PR 4 waits for PR 3's CI to be green |
+
+**How it works, in short.** An approval reserves what is in stock and records the rest as a shortfall. Anything that adds or frees
+stock also writes a fill job in the same transaction, and the job later reserves for the oldest approval that waits. A repair does not
+start or resume while an approved unit is not reserved, used or waived.
+
+**Four choices approved by the owner, 2027-01-01 (B1 to B4).** A `Repaired` return straight from diagnosis needs its parts, but a running
+repair may finish without them. Unused reservations go back on `NotRepaired` or at closing, not at ready for collection. A returned unit
+may be reserved again for the same repair if it is next in line. The limits are 1,000,000 units on hand per part and 1,000,000 per
+unit cost.
+
+**Before M12 merges.**
+- The counter screen must show each part line's SKU, which the digest binds. Only the API returns it today (PR 4).
+- The estimate editor must keep a part line a part line, and the timeline must name the part events (PR 4).
+- PR 2 alone lacks fixes that only PR 3 has: limits on receipts and counts, refusal of text the database cannot store, and restoring an
+  archived part. Do not merge PR 2 without PR 3.
+- #125 and #127 both add a section at the end of ADR 0026, so the second to merge has a conflict there. Keep both sections.
+
+**Known limits.** A fill job that fails 5 times is dead, and its shortfall waits for the next change of that part's stock. Staff learn that a
+revision omits used parts at the approval, not at the confirmation.
 
 ## Remaining roadmap (plan section 7)
 | Milestone | State | What remains |
@@ -268,7 +296,7 @@ request waits for a lock (the API's `TimeProvider` makes it possible), and a dat
 | Hosted deployment | Optional, not numbered | It has a recurring cost, so it waits for the owner |
 | M8, repair lifecycle and technicians | Closed (merged) | Nothing |
 | M9, estimates and customer approval | Merged to `main` in #115, #116, #118 | The pilot gates above, and the owner decisions listed under M9 |
-| M10 to M15 | Not started | Each needs its own approval. M10 needs the owner's approval first: a real messaging channel costs the shop money. M12 (inventory): no implementation yet, per the owner. Its docs-only proposal is the next step the owner's plan names once M9 completes |
+| M10 to M15 | Not started, except M12 | Each needs its own approval. M10 needs the owner's approval first: a real messaging channel costs the shop money. M12 (inventory) is in draft PRs: see its section above |
 
 ## Next action
 **Recommended:**

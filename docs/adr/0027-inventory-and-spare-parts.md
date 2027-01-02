@@ -1,7 +1,8 @@
 # ADR 0027: Inventory and spare parts (Milestone 12)
 
 Status: **Accepted** by the owner on 2026-12-30: D1 to D13 as proposed, with the resolutions at the end of this document, which
-amend decisions 5 and 12. Implementation follows the PR plan in
+amend decisions 5 and 12. **PR 3 is implemented; [As built in PR 3](#as-built-in-pr-3-2027-01-01) replaces the earlier text where
+they differ**, and marks such as *(B5)* point to it. Implementation follows the PR plan in
 [`m12-inventory-and-spare-parts.md`](../m12-inventory-and-spare-parts.md).
 
 ## Context
@@ -44,7 +45,7 @@ Constraints from the existing decisions:
    quantity that is available at that moment, in the same transaction as the approval. Approval succeeds even when stock is short.
    The unreserved remainder is the line's **shortfall**, recorded and shown. Declining, withdrawing, superseding, or ending the
    approval with `NotRepaired` releases the reservations that were not consumed. *(amended 2026-12-30, from "each line is reserved
-   in full".)*
+   in full". When they are released, as built: B2.)*
 
 6. **Consumption is bounded by the approval.** A technician records parts used against a work order. A consumption is refused
    unless the part is on the work order's approved estimate and the total consumed is within the approved quantity. Otherwise a
@@ -73,7 +74,8 @@ Constraints from the existing decisions:
 
 12. **A shortfall blocks the repair until it is filled.** `InRepair` needs every part line of the approved estimate to be fully
     covered: reserved or consumed for the whole approved quantity. A shortfall is shown on the work order and refused with
-    `parts-not-reserved` (409). A shortfall fills itself when stock is received (resolution R2). *(amended 2026-12-30.)*
+    `parts-not-reserved` (409). A shortfall fills itself when stock is received (resolution R2). *(amended 2026-12-30. The gate as
+    built, with waivers: B1.)*
 
 13. **Lock order.** Work order, then the device and its sessions, then the estimate, then the part balances in ascending part ID,
     then the shop profile and pricing terms shared. Every multi-part operation sorts its part IDs first, so two operations cannot
@@ -131,11 +133,11 @@ Each answer below is a yes or no to the default, or a choice where the default i
 
 These answer the owner's questions on the proposal. They are part of the accepted decision.
 
-**R1. Allocations.** Each approved part line has one **allocation** row per estimate line: `approved_qty`, `reserved_qty` and
+**R1. Allocations.** *(Replaced by F1 and B7: there is no allocation table.)* Each approved part line has one **allocation** row per estimate line: `approved_qty`, `reserved_qty` and
 `consumed_qty`, with `0 <= consumed_qty <= reserved_qty + consumed_qty <= approved_qty`. The allocation is what the work order
 reads, and what reconciliation checks (R9). Its shortfall is `approved_qty - consumed_qty - reserved_qty`.
 
-**R2. Replenishment.** A receipt raises `on_hand` and nothing else, in its own transaction. A second transaction then fills
+**R2. Replenishment.** *(As built: B5 and B6.)* A receipt raises `on_hand` and nothing else, in its own transaction. A second transaction then fills
 shortfalls of approved estimates on open work orders, in order of approval time and then allocation ID, until the stock runs out.
 Each fill writes a `Reserve` movement against the allocation. The fill runs under the lock order in R7, so it never holds a part
 lock while it waits for a work order. A shortfall on an ended estimate cannot exist, because ending releases it (decision 5).
@@ -167,7 +169,7 @@ pricing terms, shared. Each operation takes only the prefix it needs, in this or
 - receipt: part balance only (R2 handles the fill separately);
 - fill: work orders of the affected allocations in ascending ID, then their estimates, then parts;
 - adjustment, write-off, archive, return: part balance only. A return reads its consumption movement, which is immutable, so it
-  needs no work order lock. A return is allowed after the work order closes: the physical part has come back.
+  needs no work order lock *(as built, a return locks the work order first: B9)*. A return is allowed after the work order closes: the physical part has come back.
 
 **R8. Archive.** An archived part takes no new receipt, no new estimate line, and no new reservation. Its existing allocations on
 approved estimates continue, so an open repair can finish. Its shortfalls are not filled, and it is excluded from low-stock lists.
@@ -207,7 +209,8 @@ so a part revised into a second line, or split across lines, cannot be consumed 
 are a breakdown, and their sums must equal the demand row (checked in reconciliation). A part may appear on several lines of one
 estimate.
 
-**F2 (major). Every release or increase of available stock fills shortfalls.** The fill runs after receipts, positive
+**F2 (major). Every release or increase of available stock fills shortfalls.** *(The inline fill below was not built. Every fill is a
+job: B5.)* The fill runs after receipts, positive
 adjustments, returns, declines, withdrawals, supersession, `NotRepaired` and completion. Where the work order's locks are already
 held (the release paths and the approval), the fill runs inline in the same transaction. Where only a part is locked (receipts,
 adjustments, returns), the transaction enqueues a fill job, in the same transaction, in the job lane for deliveries. The job takes
@@ -229,7 +232,7 @@ shapes, and a test asserts that staff responses have no cost, average, value or 
 omits cost. Margin for a line is the line's price minus the sum of its net consumption costs (consumptions minus returns, at their
 snapshots), and it is owner-only.
 
-**F6 (major). A positive adjustment carries cost.** A positive adjustment needs an owner-entered unit cost and a reason. Each
+**F6 (major). A positive adjustment carries cost.** *(Stored fields and precision as built: B12 and D15.)* A positive adjustment needs an owner-entered unit cost and a reason. Each
 costed movement stores the average before and after. Stock value is tracked and reconciled: the stored value equals the sum of
 signed quantity times recorded unit cost, rounded to two decimals per movement, and AC-I checks it. **New decision D15:** the
 rounding rule above (default). The average is stored to four decimals.
@@ -246,7 +249,7 @@ stock and the shortfall is recorded.
 **F9 (minor). Allocation invariant.** The checks are `reserved >= 0`, `consumed >= 0` and `reserved + consumed <= approved`,
 on the demand row (F1).
 
-**F10 (minor). Reconciliation covers every kind.** Each movement has a kind and a positive quantity, and the kind sets its effects:
+**F10 (minor). Reconciliation covers every kind.** *(Direction as built: B12.)* Each movement has a kind and a positive quantity, and the kind sets its effects:
 `Receipt` and `Return` raise `on_hand`; `Reserve` raises `reserved`; `Release` lowers `reserved`; `Consume` lowers `on_hand` and
 `reserved`; `Adjust` raises or lowers `on_hand` by its direction; `WriteOff` lowers `on_hand`. A CHECK enforces a positive quantity,
 and the direction of an adjustment is a separate column with its own CHECK. Reconciliation sums the effects, including `Return`.
@@ -298,3 +301,89 @@ The owner approved D14 to D17 with these safeguards. They are binding on the imp
 **Implementation order, as agreed.** PR 2 backend core; PR 3 backend integration (allocations, approvals, consumption, returns,
 waivers, fills); PR 4 web screens; PR 5 end-to-end stories, mutation checks and hardening. Each PR stays unmerged until the owner's
 final review. M13 is not started.
+
+## As built in PR 3, 2027-01-01
+
+PR 3 implements the reservation, use, return, waiver and repair-gate flow. This section says what the code does where the text
+above was open, or where the implementation differs from it. **Where they differ, this section replaces the earlier text.** B1 to
+B4 are the four choices that the owner approved on 2027-01-01.
+
+**B1. The repair gate (decision 12, approved choice).** An approved unit is covered when it is reserved, used or waived. The gate
+refuses `parts-not-reserved` (409) in three cases: a repair starts, a repair resumes from `ReadyForCollection`, or a device goes
+from `Diagnosing` straight to `ReadyForCollection` as `Repaired`. The last case would otherwise be a way around the gate. A repair
+that is already `InRepair` may finish with a part missing, because the technician may not have needed it. *Example: a revision adds
+a second battery during the repair. The technician cannot use that battery until it is reserved, but can still finish the work.*
+
+**B2. When unused reservations go back (decision 5, approved choice).** They are released when a new approval replaces the old one,
+on `NotRepaired`, and when the work order becomes `Closed`. They are **not** released at `ReadyForCollection` or `Collected`. A device
+that is ready can still go back to `InRepair`, and its part should still be there. Until it is collected, such a work order can also
+still receive a fill. *Cost of this choice: an unused screen stays held until someone closes the work order, so a shop that forgets
+to close finished jobs sees less stock as available.* A decline, or the withdrawal of an estimate that was not yet approved, has
+nothing to release, because only an approval reserves.
+
+**B3. A returned unit may serve the same repair again (R7, approved choice).** A return puts the unit on the shelf, unreserved, and
+asks for a fill. While the approval is open, the unit is a shortfall of its work order again, so the fill may reserve it for that
+same repair if that approval is the oldest one waiting. Nothing keeps the unit aside for that repair. *Example: a technician takes
+two screws and the owner returns one. If an older repair waits for that screw, the older repair gets it.*
+
+**B4. Limits on what a person enters (approved choice).** A receipt or an upward count may not leave more than 1,000,000 units of a
+part on hand, and a unit cost is at most 1,000,000 with at most two decimals. A mistyped number is refused with a message. At both
+limits together, the value still fits its column. A return is not held to the first limit, because those units were already counted.
+
+**B5. Every fill is a durable background job (replaces the inline fill in F2).** No path fills inline. Whatever adds or frees stock
+writes an `inventory.fill-part` job row in its own transaction: a receipt, an upward count, a return, a release, and the restoring of
+an archived part. Stock and its fill therefore commit together or not at all.
+- The job runs in the delivery lane. All it writes (the reservation, its `Reserve` movement and the job's own success) commits in one
+  transaction. A crash or a lost lease leaves nothing half done, and a rerun starts from what is stored.
+- One run locks one work order and then the part, re-reads both, and fills one shortfall: the oldest approval first, then the
+  demand's ID. If stock is left, it enqueues the next run. It works one at a time because no work order may be locked after a part.
+- A fill has no person behind it, so its movement has no actor. It does not advance the work order's version, so nobody loses an edit.
+- It skips an archived part, and a device that was collected.
+- *Why not inline:* an approval that releases parts holds its own work order and its parts. Filling another work order from there
+  would lock a work order after a part, which is the order that deadlocks.
+- *What it costs:* for a moment, stock is on the shelf and a shortfall is still shown. The gate reads reservations, never stock, so
+  the delay can only make a repair wait. It can never let one start early.
+- *If it keeps failing:* after 5 attempts the job is dead and visible to the owner, who can only mark it handled (ADR 0020). The
+  shortfall stays recorded and keeps blocking its repair until the next receipt, upward count, return, release or restore of that
+  part asks for a new fill.
+
+**B6. Who gets stock first.** Waiting repairs are served by approval time. An approval takes what is available at its own moment,
+so it can take a unit that arrived a moment earlier and whose fill has not run yet. A revised approval gives back and re-reserves its
+own units in one transaction, so it does not lose them, but its approval time is the new one: for units it still misses, it moves
+behind repairs approved before the revision.
+
+**B7. One demand row, and no allocation table (replaces the per-line allocations of R1 and F1).** `estimate_part_demands` has one row
+per work order and part for good, with `approved_total`, `reserved_total`, `consumed_total` and `waived_total`. A CHECK keeps the last
+three together at or below the first. A revision changes the row, so what was used under an earlier estimate still counts. Reservations
+are not split by line. Each `Consume` names one estimate line, for the invoice, and a use that spans two lines writes two movements.
+
+**B8. Uses.** The assigned technician or an owner uses parts, only `InRepair`, only units reserved for that work order, and only
+within the approved total (`part-not-approved`, `parts-exceed-approval` or `parts-not-reserved`, all 409). Use, return and waiver each
+name the work order's version, so the same request sent twice counts once.
+
+**B9. Returns also lock the work order (changes R7).** R7 let a return lock the part alone. It locks the work order first, so that the
+gate cannot read a demand while a return changes it, and so that the return is on the timeline. Owners only, with a reason, in any
+status. A return in several parts gives back exactly the value that left.
+
+**B10. Waivers (D16).** An owner waives at most the current shortfall, with a reason, until the device is collected. It is a `Waive`
+movement with no effect on stock or value, and a `ShortfallWaived` entry on the timeline. It ends with the approval it was given under, so
+a revision starts without it. Stock that arrives later does not fill waived units.
+
+**B11. Revisions.** An approval that lists less of a part than the work order has used is refused with
+`estimate-omits-consumed-part`. The check runs at the approval, not at the confirmation, so staff learn of it when the customer tries to
+approve.
+
+**B12. Ledger shape (changes F6 and F10).** An adjustment's direction is its kind, `AdjustIn` or `AdjustOut`, not a separate column.
+A movement stores the value and the stock on hand after it, from which the average follows, rather than the average before and after.
+Values are kept to four decimals (D15), not rounded to two per movement.
+
+**B13. Migrations (refines R12).** Besides new tables and nullable columns, M12 adds columns with constant defaults, makes a movement's
+actor nullable (B5), and replaces CHECK constraints with wider ones. No existing row is rewritten, and a test upgrades a copied shop to
+show it. Undoing a migration is refused while the shop's history needs what it would remove.
+
+**Not in PR 3. Required before M12 merges:**
+- The counter API returns each part line's SKU, but the counter **screen** does not show it yet. The digest binds the SKU, and F15 says
+  the customer sees what is bound. PR 4 must show it.
+- The estimate editor would save a part line as an `Other` line, and the timeline shows the new part events by their raw names. PR 4
+  fixes both. No screen can create a part line until then.
+- Margins (F5), and the random-sequence property test over the whole flow (AC-I), are in PR 5.
