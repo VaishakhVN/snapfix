@@ -433,6 +433,31 @@ describe("a part, for its owner", () => {
     ]);
   });
 
+  it("saves an edit against the version it began with, even when the page has read a newer one since", async () => {
+    const state = await open();
+    const versions: number[] = [];
+    server.use(
+      http.put("*/api/inventory/parts/:id", async ({ request }) => {
+        versions.push(((await request.json()) as { version: number }).version);
+        return problem(409, "The part changed since you opened it. Reload it and try again.", STALE_EDIT);
+      }),
+    );
+    await type("Name", "Screen 14");
+
+    // A colleague renames the part, and a count makes this page read it again.
+    state.parts = [BATTERY_PART, { ...SCREEN_PART, name: "Screen OLED", version: 7 }];
+    await choose("I found fewer than recorded");
+    await type("Quantity", "1");
+    await type("Reason", "Shelf count");
+    await press("Save the count");
+    expect(await screen.findByRole("heading", { name: "Screen OLED" })).toBeVisible();
+    expect(screen.getByLabelText("Name")).toHaveValue("Screen 14");
+
+    await press("Save details");
+    expect(await screen.findByText(/The part changed since you opened it/)).toBeVisible();
+    expect(versions).toEqual([3]);
+  });
+
   it("archives a part only after asking, offers it no delivery, and restores it", async () => {
     const state = await open();
     await press("Archive part");

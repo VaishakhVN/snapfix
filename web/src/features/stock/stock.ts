@@ -64,6 +64,7 @@ export function useMovements(id: string) {
   return useQuery({
     queryKey: [...stockQueryKey, "movements", id],
     queryFn: ({ signal }) => apiFetch<StockMovement[]>(`${partPath(id)}/movements`, { signal: withTimeout(signal) }),
+    refetchInterval: REFRESH_MS, // with the figures, so that both tell the same story
   });
 }
 
