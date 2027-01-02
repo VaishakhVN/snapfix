@@ -164,6 +164,21 @@ public sealed class PartUseTests(IntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task A_reservation_that_outlived_its_approval_is_not_used()
+    {
+        await using var shop = await PartShop.StartAsync(fixture);
+        var part = await shop.PartAsync("USE-12", (5, 2m));
+        var work = await shop.InRepairAsync((part, 1));
+
+        // No command ends an approval and leaves its reservation, so the rows are changed past them.
+        await shop.Shop.SqlAsync("UPDATE estimates SET status = 'Completed', ended_at = now()");
+        Assert.Equal((true, 1), ((await shop.NeedAsync(work, part)).Open, (await shop.NeedAsync(work, part)).Reserved));
+
+        await shop.ExpectNothingWrittenAsync(
+            () => shop.UseAsync(shop.Technician, work, part, 1), HttpStatusCode.Conflict, ProblemTypes.PartNotApproved);
+    }
+
+    [Fact]
     public async Task Parts_are_used_only_while_the_work_is_in_repair()
     {
         await using var shop = await PartShop.StartAsync(fixture);

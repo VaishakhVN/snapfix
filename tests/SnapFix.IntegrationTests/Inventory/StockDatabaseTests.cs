@@ -1,4 +1,5 @@
 using Npgsql;
+using SnapFix.Api.Modules.Estimates.Contracts;
 using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
 using static SnapFix.IntegrationTests.WorkOrders.RepairScenario;
@@ -11,6 +12,28 @@ namespace SnapFix.IntegrationTests.Inventory;
 /// </summary>
 public sealed class StockDatabaseTests(IntegrationFixture fixture)
 {
+    [Fact]
+    public async Task A_part_and_its_balance_keep_their_own_limits()
+    {
+        await using var shop = await PartShop.StartAsync(fixture);
+        await using var other = await PartShop.StartAsync(fixture);
+        var part = await shop.PartAsync("DB-0", (1, 1m));
+        var foreign = await other.PartAsync("DB-0");
+
+        await ExpectAsync(shop, "ck_parts_sku", "UPDATE parts SET sku = 'DB 0'");
+        await ExpectAsync(shop, "ck_parts_name", "UPDATE parts SET name = ''");
+        await ExpectAsync(shop, "ck_parts_reorder", "UPDATE parts SET reorder_level = -1");
+        await ExpectAsync(shop, "ck_parts_version", "UPDATE parts SET version = 0");
+        await ExpectAsync(
+            shop, "ux_parts_sku_ci",
+            "INSERT INTO parts (id, tenant_id, sku, name, version, created_at) SELECT gen_random_uuid(), tenant_id, 'db-0', name, 1, now() FROM parts");
+        await ExpectAsync(shop, "ck_stock_balances_on_hand", "UPDATE stock_balances SET on_hand = -1, value = 0");
+        await ExpectAsync(shop, "ck_stock_balances_version", $"UPDATE stock_balances SET version = 0 WHERE part_id = '{part}'");
+        await ExpectAsync(
+            shop, "fk_stock_balances_parts_tenant_id_part_id",
+            $"INSERT INTO stock_balances (tenant_id, part_id, on_hand, reserved, value, version) VALUES ('{shop.TenantId}', '{foreign}', 0, 0, 0, 1)");
+    }
+
     [Fact]
     public async Task A_balance_is_never_negative_nor_reserved_beyond_the_shelf()
     {
@@ -42,6 +65,7 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
             shop, "ck_estimate_part_demands_totals",
             "UPDATE estimate_part_demands SET reserved_total = 1, consumed_total = 1, waived_total = 1");
         await ExpectAsync(shop, "ck_estimate_part_demands_approved", "UPDATE estimate_part_demands SET reserved_total = 0, approved_total = 0");
+        await ExpectAsync(shop, "ck_estimate_part_demands_version", "UPDATE estimate_part_demands SET version = 0");
         await ExpectAsync(shop, "ck_estimate_part_demands_released", "UPDATE estimate_part_demands SET released_at = now()");
         await ExpectAsync(
             shop, "ck_estimate_part_demands_released",
@@ -54,6 +78,50 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
             INSERT INTO estimate_part_demands (id, tenant_id, estimate_id, work_order_id, part_id, approved_total, reserved_total, approved_at, released_at)
             SELECT gen_random_uuid(), tenant_id, estimate_id, work_order_id, part_id, 2, 0, now(), now()
             FROM estimate_part_demands WHERE work_order_id = '{work}'
+            """);
+
+        // It belongs to an estimate of its own work order, and to a part of its own shop.
+        await using var other = await PartShop.StartAsync(fixture);
+        var foreign = await other.PartAsync("DB-2");
+        var second = await shop.DiagnosedAsync();
+        await ExpectAsync(
+            shop, "fk_estimate_part_demands_estimates_tenant_id_estimate_id_work_",
+            $"UPDATE estimate_part_demands SET work_order_id = '{second}'");
+        await ExpectAsync(
+            shop, "fk_estimate_part_demands_parts_tenant_id_part_id", $"UPDATE estimate_part_demands SET part_id = '{foreign}'");
+    }
+
+    [Fact]
+    public async Task Only_a_part_line_names_a_part_and_it_names_one_of_its_own_shop()
+    {
+        await using var shop = await PartShop.StartAsync(fixture);
+        await using var other = await PartShop.StartAsync(fixture);
+        var part = await shop.PartAsync("DB-3");
+        var foreign = await other.PartAsync("DB-3");
+
+        // Lines change only in a draft, so that nothing but the rule itself can refuse these.
+        await shop.DraftLinesAsync(await shop.DiagnosedAsync(), [new EstimateLineRequest("Part", null, null, 1, 10m, 10m, part)]);
+
+        foreach (var wrong in new[]
+        {
+            "part_id = NULL", "part_sku = NULL", "part_id = NULL, part_sku = NULL", "part_sku = 'DB 3'",
+            "kind = 'Other'", "kind = 'Other', part_id = NULL", "kind = 'Other', part_sku = NULL",
+        })
+        {
+            await ExpectAsync(shop, "ck_estimate_lines_part", $"UPDATE estimate_lines SET {wrong}");
+        }
+
+        await ExpectAsync(shop, "ck_estimate_lines_service", "UPDATE estimate_lines SET service_id = gen_random_uuid()");
+        await ExpectAsync(shop, "ck_estimate_lines_kind", "UPDATE estimate_lines SET kind = 'Bundle'");
+        await ExpectAsync(shop, "fk_estimate_lines_parts_tenant_id_part_id", $"UPDATE estimate_lines SET part_id = '{foreign}'");
+        await shop.Shop.SqlAsync("UPDATE estimate_lines SET kind = 'Other', part_id = NULL, part_sku = NULL");
+
+        // A digest has one of the two formats the application can render.
+        await ExpectAsync(
+            shop, "ck_estimates_digest_version",
+            """
+            INSERT INTO estimates (id, tenant_id, work_order_id, number, status, version, charge_mode, created_by_user_id, created_at, digest_version)
+            SELECT gen_random_uuid(), tenant_id, work_order_id, 9, 'Draft', 1, 'Charge', created_by_user_id, now(), 3 FROM estimates
             """);
     }
 
@@ -113,6 +181,8 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
         await shop.Shop.SqlAsync((row.Of("Reserve") with { Actor = null }).Insert());
         await ExpectAsync(shop, "ck_stock_movements_cost", (row.Of("Consume") with { UnitCost = "-1" }).Insert());
         await ExpectAsync(shop, "ck_stock_movements_reason", (row.Of("Waive") with { Reason = "" }).Insert());
+        await ExpectAsync(shop, "ck_stock_movements_after", (row.Of("Receipt") with { After = "-0.0001, 0" }).Insert());
+        await ExpectAsync(shop, "ck_stock_movements_after", (row.Of("Receipt") with { After = "0, -1" }).Insert());
     }
 
     [Fact]
@@ -164,6 +234,8 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
             await ExpectAsync(
                 shop, "fk_work_order_events_stock_movements_tenant_id_part_movement_id", Event(kind, $"'{Guid.NewGuid()}'"));
         }
+
+        await ExpectAsync(shop, "ck_work_order_events_kind", Event("PartsLost", "NULL"));
 
         // Without the movement this is a valid event of its kind, so only the movement is wrong.
         await ExpectAsync(
@@ -249,6 +321,9 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
 
         public string ValueDelta { get; init; } = "0";
 
+        /// <summary>The value and the stock on hand after the movement.</summary>
+        public string After { get; init; } = "0, 0";
+
         public string? Reason { get; init; }
 
         public string[] Links { get; init; } = [];
@@ -280,7 +355,7 @@ public sealed class StockDatabaseTests(IntegrationFixture fixture)
             return $"""
                 INSERT INTO stock_movements (id, tenant_id, part_id, kind, quantity, unit_cost, value_delta, value_after, on_hand_after,
                     reason, actor_user_id, occurred_at, work_order_id, estimate_id, estimate_line_id, consumption_id)
-                VALUES (gen_random_uuid(), '{Tenant}', '{Part}', '{Kind}', {Quantity}, {UnitCost ?? "NULL"}, {ValueDelta}, 0, 0,
+                VALUES (gen_random_uuid(), '{Tenant}', '{Part}', '{Kind}', {Quantity}, {UnitCost ?? "NULL"}, {ValueDelta}, {After},
                     {(Reason is null ? "NULL" : $"'{Reason}'")}, {(Actor is null ? "NULL" : $"'{Actor}'")}, now(),
                     {Link("work_order_id", WorkOrder)}, {Link("estimate_id", Estimate)}, {Link("estimate_line_id", Line)},
                     {Link("consumption_id", Consumption)})

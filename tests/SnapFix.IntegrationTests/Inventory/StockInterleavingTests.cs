@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SnapFix.Api.Infrastructure.Persistence;
 using SnapFix.Api.Infrastructure.Web;
 using SnapFix.Api.Modules.Inventory.Contracts;
 using SnapFix.IntegrationTests.Fixtures;
@@ -187,6 +190,26 @@ public sealed class StockInterleavingTests(IntegrationFixture fixture)
         Assert.Equal(ProblemTypes.PartArchived, await ProblemTypeAsync(responses[1]));
         Assert.Equal(0, await shop.CountAsync("estimate_part_demands", "true"));
         Assert.DoesNotContain(await shop.MovementsAsync(part), m => m.Kind == "Reserve");
+    }
+
+    [Fact]
+    public async Task A_change_that_forgot_its_lock_cannot_overwrite_a_later_one()
+    {
+        await using var shop = await PartShop.StartAsync(fixture);
+        var part = await shop.PartAsync("RACE-9", (3, 8m));
+        var work = await shop.InRepairAsync((part, 2));
+        await using var careless = await shop.Shop.BeginAsync();
+        var db = careless.Scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var balance = await db.StockBalances.SingleAsync(b => b.PartId == part, Ct);
+        var demand = await db.EstimatePartDemands.SingleAsync(d => d.WorkOrderId == work, Ct);
+
+        await shop.UsedAsync(work, part, 1);
+
+        balance.Release(1);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync(Ct));
+        db.Entry(balance).State = EntityState.Detached;
+        demand.Consume(1);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync(Ct));
     }
 
     /// <summary>What the work order has reserved of the part, and what it still misses.</summary>

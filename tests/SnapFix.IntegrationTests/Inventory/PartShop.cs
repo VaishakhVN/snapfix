@@ -144,17 +144,23 @@ internal sealed class PartShop : IAsyncDisposable
 
     public async Task<EstimateResponse> ConfirmLinesAsync(Guid work, IReadOnlyList<EstimateLineRequest> lines)
     {
+        var draft = await DraftLinesAsync(work, lines);
+        return await ApprovalScenario.ExpectOkAsync<EstimateResponse>(await Owner.Http.PostAsJsonAsync(
+            $"/api/estimates/{draft.Id}/confirm",
+            new ConfirmRequest(await VersionAsync(work), draft.Version, DateTimeOffset.UtcNow.AddDays(7)),
+            Ct));
+    }
+
+    /// <summary>An estimate of the lines that is still a draft.</summary>
+    public async Task<EstimateResponse> DraftLinesAsync(Guid work, IReadOnlyList<EstimateLineRequest> lines)
+    {
         var draft = await Owner.Http.PostAsJsonAsync(
             $"/api/work-orders/{work}/estimates", new DraftRequest(await VersionAsync(work)), Ct);
         Assert.Equal(HttpStatusCode.Created, draft.StatusCode);
         var created = (await draft.Content.ReadFromJsonAsync<EstimateResponse>(Ct))!;
-        var edited = await ApprovalScenario.ExpectOkAsync<EstimateResponse>(await Owner.Http.PutAsJsonAsync(
+        return await ApprovalScenario.ExpectOkAsync<EstimateResponse>(await Owner.Http.PutAsJsonAsync(
             $"/api/estimates/{created.Id}",
             new EditDraftRequest(await VersionAsync(work), created.Version, "Charge", null, null, lines),
-            Ct));
-        return await ApprovalScenario.ExpectOkAsync<EstimateResponse>(await Owner.Http.PostAsJsonAsync(
-            $"/api/estimates/{edited.Id}/confirm",
-            new ConfirmRequest(await VersionAsync(work), edited.Version, DateTimeOffset.UtcNow.AddDays(7)),
             Ct));
     }
 
