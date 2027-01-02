@@ -32,13 +32,16 @@ export function StockChangeForm({ part, kinds, shop, onSaved, onClose }: Props) 
   const first = useRef<HTMLInputElement>(null);
   const change = useStockChange();
   const [submissionId] = useState(newSubmissionId);
-  const [kind, setKind] = useState<ChangeKind>(kinds[0]);
+  const [chosen, setChosen] = useState<ChangeKind>(kinds[0]);
   const [quantity, setQuantity] = useState("");
   const [unitCost, setUnitCost] = useState("");
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<Partial<Record<"quantity" | "unitCost" | "reason", string>>>({});
   const [unanswered, setUnanswered] = useState(false);
   const isOpened = onClose !== undefined;
+  // What was sent stays as it is until it is answered, even when the part no longer offers that choice.
+  const isLocked = change.isPending || unanswered;
+  const kind = isLocked || kinds.includes(chosen) ? chosen : kinds[0];
 
   useEffect(() => {
     if (isOpened) first.current?.focus();
@@ -91,7 +94,7 @@ export function StockChangeForm({ part, kinds, shop, onSaved, onClose }: Props) 
 
   return (
     <form className="stack" aria-label={`Change the stock of ${part.name} (${part.sku})`} onSubmit={submit} noValidate>
-      <fieldset className="stack" disabled={change.isPending || unanswered}>
+      <fieldset className="stack" disabled={isLocked}>
         {kinds.length > 1 && (
           <>
             <label htmlFor={`${ids}-kind`}>What happened</label>
@@ -99,11 +102,11 @@ export function StockChangeForm({ part, kinds, shop, onSaved, onClose }: Props) 
               id={`${ids}-kind`}
               value={kind}
               onChange={(event) => {
-                setKind(event.target.value as ChangeKind);
+                setChosen(event.target.value as ChangeKind);
                 setErrors({});
               }}
             >
-              {kinds.map((option) => (
+              {(kinds.includes(kind) ? kinds : [kind, ...kinds]).map((option) => (
                 <option key={option} value={option}>
                   {KINDS[option].label}
                 </option>

@@ -90,7 +90,7 @@ function Figures({ part, shop }: { readonly part: Part; readonly shop: Shop }) {
 }
 
 function ChangeSection({ part, shop }: { readonly part: Part; readonly shop: Shop }) {
-  // A saved entry starts a new form, and with it a new one-time ID.
+  // Only a saved entry starts a new form, and with it a new one-time ID. Archiving must not: an unanswered entry would be lost.
   const [saved, setSaved] = useState<{ readonly count: number; readonly message: string | null }>({ count: 0, message: null });
   return (
     <section className="card" aria-labelledby="change-title">
@@ -98,7 +98,7 @@ function ChangeSection({ part, shop }: { readonly part: Part; readonly shop: Sho
       {part.archived && <p className="hint">An archived part takes no delivery. Restore it first.</p>}
       {saved.message && <p role="status">{saved.message}</p>}
       <StockChangeForm
-        key={`${part.archived}/${saved.count}`}
+        key={saved.count}
         part={part}
         kinds={part.archived ? ["count-down", "count-up", "write-off"] : ["receipt", "count-down", "count-up", "write-off"]}
         shop={shop}

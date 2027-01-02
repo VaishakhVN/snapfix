@@ -474,6 +474,27 @@ describe("a part, for its owner", () => {
     expect(within(screen.getByLabelText("What happened")).getByText("A delivery arrived")).toBeVisible();
   });
 
+  it("keeps an unanswered entry and its ID when the part is archived meanwhile, so that it still counts once", async () => {
+    const state = await open();
+    state.answers = [lost];
+    await type("Quantity", "10");
+    await type("Cost of one unit (USD)", "50");
+    await press("Receive stock");
+    await screen.findByText(/this entry may or may not have been saved/);
+
+    await press("Archive part");
+    await press("Archive it");
+    expect(await screen.findByText("Archived")).toBeVisible();
+    expect(screen.getByLabelText("What happened")).toHaveDisplayValue("A delivery arrived");
+    expect(screen.getByLabelText("Quantity")).toBeDisabled();
+
+    await press("Send again");
+    expect(await screen.findByText("Received: 10 × Screen (SCR-14). On hand now: 13.")).toBeVisible();
+    expect(state.sent).toHaveLength(2);
+    expect(state.sent[1]).toEqual(state.sent[0]);
+    expect(within(screen.getByLabelText("What happened")).queryByText("A delivery arrived")).toBeNull();
+  });
+
   it("says that a part does not exist", async () => {
     backend();
     renderApp(`/stock/${WORK_ORDER}`);
